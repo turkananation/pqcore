@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = [
+    "pqcore",
+    "pqcore-common",
+    "pqcore-mlkem",
+    "pqcore-mldsa",
+    "pqcore-slhdsa",
+    "pqcore-hybrid",
+    "pqcore-fips",
+]
+default-members = ["pqcore"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0 OR MIT"
+repository = "https://github.com/turkananation/pqcore"
+authors = ["Turkana Nation <turkananation@gmail.com>"]
+categories = ["cryptography", "no-std", "embedded"]
+keywords = ["post-quantum", "pqc", "ml-kem", "ml-dsa", "constant-time", "fips"]
+
+[workspace.dependencies]
+# Core constant-time & zeroization
+# Pinned for compatibility with the current toolchain (1.75)
+subtle = { version = "=2.5.0", default-features = false }
+zeroize = { version = "=1.7.0", default-features = false }
+
+# Randomness
+rand_core = { version = "0.6", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.bench]
+lto = true
+codegen-units = 1
