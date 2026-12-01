@@ -56,12 +56,7 @@ This repository is a **scaffold**. The public API surface, crate boundaries, con
 
 ## License
 
-Licensed under either of
-
-- Apache License, Version 2.0
-- MIT license
-
-at your option.
+Licensed under the [Apache License, Version 2.0](LICENSE).
 
 ## Security
 
