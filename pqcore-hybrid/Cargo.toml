@@ -1,0 +1,23 @@
+[package]
+name = "pqcore-hybrid"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Hybrid KEMs (X25519MLKEM768 etc.) built on pqcore-mlkem"
+categories.workspace = true
+keywords.workspace = true
+
+[features]
+default = ["alloc"]
+std = ["alloc", "pqcore-common/std", "pqcore-mlkem/std"]
+alloc = ["pqcore-common/alloc", "pqcore-mlkem/alloc"]
+
+[dependencies]
+pqcore-common = { path = "../pqcore-common", default-features = false }
+pqcore-mlkem = { path = "../pqcore-mlkem", default-features = false }
+subtle = { workspace = true }
+zeroize = { workspace = true }
+rand_core = { workspace = true }

@@ -1,0 +1,22 @@
+[package]
+name = "pqcore-slhdsa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "SLH-DSA (FIPS 205) hash-based signatures for pqcore"
+categories.workspace = true
+keywords.workspace = true
+
+[features]
+default = ["alloc"]
+std = ["alloc", "pqcore-common/std"]
+alloc = ["pqcore-common/alloc"]
+
+[dependencies]
+pqcore-common = { path = "../pqcore-common", default-features = false }
+subtle = { workspace = true }
+zeroize = { workspace = true }
+rand_core = { workspace = true }

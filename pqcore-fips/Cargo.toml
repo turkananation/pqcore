@@ -1,0 +1,20 @@
+[package]
+name = "pqcore-fips"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "FIPS 140-3 module support helpers for pqcore (self-tests, state machine, approved mode)"
+categories.workspace = true
+keywords.workspace = true
+
+[features]
+default = ["alloc"]
+std = ["alloc", "pqcore-common/std"]
+alloc = ["pqcore-common/alloc"]
+
+[dependencies]
+pqcore-common = { path = "../pqcore-common", default-features = false }
+zeroize = { workspace = true }
