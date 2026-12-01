@@ -1,0 +1,50 @@
+[package]
+name = "pqcore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Modular, constant-time post-quantum cryptography suite (ML-KEM, ML-DSA, SLH-DSA) designed with FIPS 140-3 goals"
+categories.workspace = true
+keywords.workspace = true
+readme = "README.md"
+
+[features]
+default = ["alloc", "mlkem", "mldsa"]
+std = [
+    "alloc",
+    "pqcore-common/std",
+    "pqcore-mlkem/std",
+    "pqcore-mldsa/std",
+    "pqcore-slhdsa/std",
+    "pqcore-hybrid/std",
+    "pqcore-fips/std",
+]
+alloc = [
+    "pqcore-common/alloc",
+    "pqcore-mlkem/alloc",
+    "pqcore-mldsa/alloc",
+    "pqcore-slhdsa/alloc",
+    "pqcore-hybrid/alloc",
+    "pqcore-fips/alloc",
+]
+
+# Algorithm selection
+mlkem = ["dep:pqcore-mlkem"]
+mldsa = ["dep:pqcore-mldsa"]
+slhdsa = ["dep:pqcore-slhdsa"]
+hybrid = ["dep:pqcore-hybrid", "mlkem"]
+fips = ["dep:pqcore-fips"]
+
+[dependencies]
+pqcore-common = { path = "../pqcore-common", default-features = false }
+pqcore-mlkem = { path = "../pqcore-mlkem", default-features = false, optional = true }
+pqcore-mldsa = { path = "../pqcore-mldsa", default-features = false, optional = true }
+pqcore-slhdsa = { path = "../pqcore-slhdsa", default-features = false, optional = true }
+pqcore-hybrid = { path = "../pqcore-hybrid", default-features = false, optional = true }
+pqcore-fips = { path = "../pqcore-fips", default-features = false, optional = true }
+
+[dev-dependencies]
+rand_core = { workspace = true, features = ["getrandom"] }
