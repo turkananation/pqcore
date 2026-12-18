@@ -1,0 +1,20 @@
+[package]
+name = "pqcore-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-types"
+keywords.workspace = true
+categories.workspace = true
+description = "Shared identifiers, size contracts, typed errors, and service indicators for PQCore."
+
+[lib]
+name = "pqcore_types"
+path = "src/lib.rs"
+
+[lints]
+workspace = true

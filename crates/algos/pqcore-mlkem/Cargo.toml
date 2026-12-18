@@ -1,0 +1,24 @@
+[package]
+name = "pqcore-mlkem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-mlkem"
+keywords.workspace = true
+categories.workspace = true
+description = "ML-KEM (FIPS 203) plugin scaffold for PQCore with asserted parameter metadata."
+
+[lib]
+name = "pqcore_mlkem"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-secret.workspace = true
+
+[lints]
+workspace = true

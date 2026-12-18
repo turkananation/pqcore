@@ -1,0 +1,56 @@
+# Dependencies
+
+## Boundary (owned code only)
+
+| Crate | Purpose |
+| --- | --- |
+| pqcore-types | Shared IDs, traits, errors, service indicator |
+| pqcore-ct | Constant-time masks and comparisons |
+| pqcore-secret | Volatile zeroization and secret containers |
+| pqcore-hash | SHA-2, SHA-3, SHAKE, HMAC |
+| pqcore-drbg | HMAC_DRBG (SHA-256) |
+| pqcore-registry | Generated algorithm tables |
+| pqcore-module | Lifecycle, integrity, self-tests, services |
+
+No third-party crate is inside the boundary.
+
+## Workspace crates
+
+| Crate | Depends on |
+| --- | --- |
+| pqcore-types | none |
+| pqcore-ct | none (workspace edge to types allowed but unused) |
+| pqcore-secret | pqcore-ct |
+| pqcore-hash | pqcore-types, pqcore-ct |
+| pqcore-math | pqcore-types |
+| pqcore-drbg | pqcore-types, pqcore-hash, pqcore-secret |
+| pqcore-registry | pqcore-types |
+| pqcore-module | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-drbg, pqcore-registry |
+| pqcore-mlkem | pqcore-types, pqcore-secret |
+| pqcore-mldsa | pqcore-types, pqcore-secret |
+| pqcore-slhdsa, pqcore-lms, pqcore-xmss, pqcore-fndsa, pqcore-hqc | pqcore-types |
+| pqcore-platform-std | pqcore-types, pqcore-drbg, pqcore-module |
+| pqcore-platform-wasm, pqcore-platform-baremetal | pqcore-types, pqcore-drbg, pqcore-module |
+| pqcore-hw-backend | pqcore-types, pqcore-math |
+| pqcore-ffi | pqcore-types, pqcore-module |
+| pqcore-ref | none |
+| pqcore-vectors | pqcore-types, pqcore-hash, pqcore-math, pqcore-ref |
+
+## Host-only third-party crates
+
+| Crate | Version | Used by | Purpose | License |
+| --- | --- | --- | --- | --- |
+| toml | 1.2.3 | xtask | Registry parsing | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | pqcore-vectors | KAT loading | MIT OR Apache-2.0 |
+| hex | 0.4.3 | pqcore-vectors | Vector decoding | MIT OR Apache-2.0 |
+| sha2 | 0.11.3 | pqcore-vectors | Differential oracle | MIT OR Apache-2.0 |
+| sha3 | 0.12.0 | pqcore-vectors | Differential oracle | MIT OR Apache-2.0 |
+| libfuzzer-sys | 0.4.13 | verification/fuzz | Fuzz runtime | (MIT OR Apache-2.0) AND NCSA |
+
+These crates are never linked into the boundary. `cargo-deny` checks their
+advisories, licenses, and sources.
+
+## Toolchain
+
+Rust 1.100.0 (pinned), rustfmt, clippy, `riscv32imac-unknown-none-elf`. Kani
+0.68.0 and cbindgen 0.29.4 are installed by scripts for verification.

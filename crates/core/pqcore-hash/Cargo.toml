@@ -1,0 +1,24 @@
+[package]
+name = "pqcore-hash"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-hash"
+keywords.workspace = true
+categories.workspace = true
+description = "Owned no_std SHA-2, SHA-3, SHAKE, and HMAC implementations for PQCore."
+
+[lib]
+name = "pqcore_hash"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-ct.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,25 @@
+[package]
+name = "pqcore-platform-baremetal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-platform-baremetal"
+keywords.workspace = true
+categories.workspace = true
+description = "PQCore bare-metal platform adapter with board-supplied entropy and memory integrity region."
+
+[lib]
+name = "pqcore_platform_baremetal"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-drbg.workspace = true
+pqcore-module.workspace = true
+
+[lints]
+workspace = true

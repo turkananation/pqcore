@@ -1,0 +1,23 @@
+[package]
+name = "pqcore-lms"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-lms"
+keywords.workspace = true
+categories.workspace = true
+description = "LMS/HSS (SP 800-208) verification plugin scaffold for PQCore."
+
+[lib]
+name = "pqcore_lms"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+
+[lints]
+workspace = true

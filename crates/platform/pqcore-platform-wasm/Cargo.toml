@@ -1,0 +1,25 @@
+[package]
+name = "pqcore-platform-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-platform-wasm"
+keywords.workspace = true
+categories.workspace = true
+description = "PQCore WebAssembly platform adapter with host-supplied entropy and integrity image."
+
+[lib]
+name = "pqcore_platform_wasm"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-drbg.workspace = true
+pqcore-module.workspace = true
+
+[lints]
+workspace = true

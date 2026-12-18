@@ -1,0 +1,138 @@
+//! Volatile zeroization and fixed-size secret containers.
+//!
+//! This is the only core-tier crate allowed `unsafe` (PQC-RES-001). The unsafe
+//! surface is one volatile write in [`zeroize_volatile`], justified inline.
+//! Secret types deliberately do not implement `Eq`, `Ord`, `Index`, `Copy`,
+//! `Clone`, or a content-revealing `Debug` (PQC-CT-002). Comparison goes
+//! through [`SecretBytes::ct_eq`].
+
+#![no_std]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing,
+    clippy::undocumented_unsafe_blocks,
+    clippy::multiple_unsafe_ops_per_block
+)]
+
+#[cfg(test)]
+extern crate std;
+
+use core::fmt;
+use core::sync::atomic::{Ordering, compiler_fence};
+
+use pqcore_ct::eq_bytes;
+
+/// Overwrites `bytes` with zeros using volatile writes, then fences.
+///
+/// The volatile write cannot be elided by the optimizer. This is best-effort
+/// against memory remanence; it cannot clear hardware copies or caches.
+pub fn zeroize_volatile(bytes: &mut [u8]) {
+    for byte in bytes.iter_mut() {
+        // SAFETY: `byte` is a valid, aligned, exclusive reference to one byte for
+        // the duration of the write, and a volatile write is permitted on it.
+        unsafe { core::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// A fixed-size secret byte buffer that zeroizes on drop.
+pub struct SecretBytes<const N: usize> {
+    bytes: [u8; N],
+}
+
+impl<const N: usize> SecretBytes<N> {
+    /// Creates an all-zero secret.
+    pub const fn zeroed() -> Self {
+        Self { bytes: [0; N] }
+    }
+
+    /// Takes ownership of a byte array.
+    pub const fn from_array(bytes: [u8; N]) -> Self {
+        Self { bytes }
+    }
+
+    /// Returns the fixed length.
+    pub const fn len(&self) -> usize {
+        N
+    }
+
+    /// Returns `true` for zero-length secrets.
+    pub const fn is_empty(&self) -> bool {
+        N == 0
+    }
+
+    /// Explicitly exposes secret bytes for a consuming algorithm.
+    ///
+    /// Callers must not copy these bytes into non-zeroizing storage.
+    pub fn as_secret_slice(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Explicitly exposes mutable secret bytes for a consuming algorithm.
+    pub fn as_mut_secret_slice(&mut self) -> &mut [u8] {
+        &mut self.bytes
+    }
+
+    /// Compares two secrets without early exit.
+    pub fn ct_eq(&self, other: &Self) -> bool {
+        eq_bytes(self.as_secret_slice(), other.as_secret_slice())
+    }
+
+    /// Zeroizes the secret explicitly.
+    pub fn zeroize(&mut self) {
+        zeroize_volatile(&mut self.bytes);
+    }
+}
+
+impl<const N: usize> Drop for SecretBytes<N> {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+impl<const N: usize> fmt::Debug for SecretBytes<N> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "SecretBytes<{N}>([REDACTED])")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SecretBytes, zeroize_volatile};
+
+    // REQ: PQC-FIPS-010
+    #[test]
+    fn debug_is_redacted() {
+        let secret = SecretBytes::from_array([0xAB_u8; 8]);
+        let rendered = std::format!("{secret:?}");
+        assert!(rendered.contains("REDACTED"));
+        assert!(!rendered.contains("AB"));
+    }
+
+    // REQ: PQC-FIPS-010
+    #[test]
+    fn equality_is_constant_time_but_semantically_exact() {
+        let first = SecretBytes::from_array([1_u8, 2, 3]);
+        let same = SecretBytes::from_array([1_u8, 2, 3]);
+        let different = SecretBytes::from_array([1_u8, 2, 4]);
+        assert!(first.ct_eq(&same));
+        assert!(!first.ct_eq(&different));
+    }
+
+    // REQ: PQC-FIPS-010
+    #[test]
+    fn zeroize_clears_every_byte() {
+        let mut secret = SecretBytes::from_array([0x5A_u8; 16]);
+        secret.zeroize();
+        assert!(secret.as_secret_slice().iter().all(|byte| *byte == 0));
+
+        let mut buffer = [0xFF_u8; 32];
+        zeroize_volatile(&mut buffer);
+        assert!(buffer.iter().all(|byte| *byte == 0));
+    }
+}

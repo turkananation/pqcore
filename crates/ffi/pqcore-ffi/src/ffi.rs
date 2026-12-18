@@ -1,0 +1,381 @@
+//! C ABI entry points.
+//!
+//! Pointer-taking functions are `unsafe extern "C"` and document their
+//! contracts. Each `unsafe` block performs exactly one operation.
+
+use core::slice;
+
+use pqcore_module::Module;
+use pqcore_module::integrity::SliceIntegrityRegion;
+use pqcore_types::{Entropy, Result};
+
+use crate::error::{DETAIL_NULL_POINTER, PqcoreError};
+use crate::handle::{self, with_entry};
+use crate::types::{PQCORE_ABI_VERSION, PqcoreModule, PqcoreServiceOutput};
+
+fn to_c(result: Result<()>) -> PqcoreError {
+    match result {
+        Ok(()) => PqcoreError::OK,
+        Err(error) => PqcoreError::from_error(error),
+    }
+}
+
+/// # Safety
+///
+/// `out` must be valid for writing one `T`.
+unsafe fn write_result<T>(result: Result<T>, out: *mut T) -> PqcoreError {
+    match result {
+        Ok(value) => {
+            // SAFETY: the caller guarantees `out` is valid for one write.
+            unsafe { out.write(value) };
+            PqcoreError::OK
+        }
+        Err(error) => PqcoreError::from_error(error),
+    }
+}
+
+/// # Safety
+///
+/// `out` must be valid for `source.len()` writes.
+unsafe fn write_bytes(out: *mut u8, source: &[u8]) -> PqcoreError {
+    // SAFETY: the caller guarantees the destination length and validity.
+    let target = unsafe { slice::from_raw_parts_mut(out, source.len()) };
+    target.copy_from_slice(source);
+    PqcoreError::OK
+}
+
+/// # Safety
+///
+/// `pointer` must be valid for `length` reads when non-zero.
+unsafe fn input<'a>(pointer: *const u8, length: usize) -> Result<&'a [u8]> {
+    if length == 0 {
+        return Ok(&[]);
+    }
+    if pointer.is_null() {
+        return Err(pqcore_types::Error::invalid_argument(DETAIL_NULL_POINTER));
+    }
+    // SAFETY: the caller guarantees `pointer` is valid for `length` reads.
+    Ok(unsafe { slice::from_raw_parts(pointer, length) })
+}
+
+/// # Safety
+///
+/// `pointer` must be valid for `length` writes and `length` must be non-zero.
+unsafe fn output<'a>(pointer: *mut u8, length: usize) -> Result<&'a mut [u8]> {
+    if length == 0 {
+        return Err(pqcore_types::Error::invalid_length(DETAIL_NULL_POINTER));
+    }
+    if pointer.is_null() {
+        return Err(pqcore_types::Error::invalid_argument(DETAIL_NULL_POINTER));
+    }
+    // SAFETY: the caller guarantees `pointer` is valid for `length` writes.
+    Ok(unsafe { slice::from_raw_parts_mut(pointer, length) })
+}
+
+struct SliceEntropy<'a> {
+    bytes: &'a [u8],
+    position: usize,
+}
+
+impl Entropy for SliceEntropy<'_> {
+    fn fill(&mut self, out: &mut [u8]) -> Result<()> {
+        let remaining = self.bytes.len().saturating_sub(self.position);
+        if out.len() > remaining {
+            return Err(pqcore_types::Error::entropy_failure(1));
+        }
+        let end = self.position.wrapping_add(out.len());
+        let source = self
+            .bytes
+            .get(self.position..end)
+            .ok_or(pqcore_types::Error::entropy_failure(2))?;
+        out.copy_from_slice(source);
+        self.position = end;
+        Ok(())
+    }
+}
+
+/// Returns the ABI version implemented by this library.
+#[unsafe(no_mangle)]
+pub extern "C" fn pqcore_abi_version() -> u32 {
+    PQCORE_ABI_VERSION
+}
+
+/// Creates a module and writes its handle.
+///
+/// # Safety
+///
+/// `out` must be non-null, aligned, and valid for writing one `pqcore_module_t`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_create(out: *mut PqcoreModule) -> PqcoreError {
+    if out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    // SAFETY: `out` is non-null and valid for one write per the C contract.
+    unsafe { write_result(handle::create(Module::new()), out) }
+}
+
+/// Destroys a module handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn pqcore_module_destroy(handle: PqcoreModule) -> PqcoreError {
+    to_c(handle::destroy(handle))
+}
+
+/// Reads the lifecycle state.
+///
+/// # Safety
+///
+/// `out` must be non-null and valid for writing one `uint8_t`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_state(handle: PqcoreModule, out: *mut u8) -> PqcoreError {
+    if out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    // SAFETY: `out` is non-null and valid for one write per the C contract.
+    unsafe {
+        write_result(
+            with_entry(handle, |entry| Ok(entry.module.state().raw())),
+            out,
+        )
+    }
+}
+
+/// Runs the integrity check over a caller-provided image.
+///
+/// # Safety
+///
+/// `image` must be valid for `image_len` reads, and `expected_digest` must be
+/// valid for 32 reads.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_integrity_check(
+    handle: PqcoreModule,
+    image: *const u8,
+    image_len: u32,
+    expected_digest: *const u8,
+) -> PqcoreError {
+    if expected_digest.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let length = match usize::try_from(image_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    // SAFETY: the caller guarantees `image` validity; the helper checks null.
+    let image = match unsafe { input(image, length) } {
+        Ok(image) => image,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    // SAFETY: `expected_digest` is non-null and valid for 32 reads per the
+    // caller contract; `[u8; 32]` has alignment one.
+    let expected: &[u8; 32] = unsafe { &*expected_digest.cast::<[u8; 32]>() };
+    let mut region = SliceIntegrityRegion::new(image, expected);
+    to_c(with_entry(handle, |entry| {
+        entry.module.integrity_check(&mut region)
+    }))
+}
+
+/// Runs the algorithm self-tests.
+#[unsafe(no_mangle)]
+pub extern "C" fn pqcore_module_self_test(handle: PqcoreModule) -> PqcoreError {
+    to_c(with_entry(handle, |entry| entry.module.run_self_tests()))
+}
+
+/// Instantiates the DRBG from caller-provided seed material.
+///
+/// The caller is responsible for supplying entropy from an approved source;
+/// this entry point does not assess entropy.
+///
+/// # Safety
+///
+/// `seed_material` must be valid for `seed_len` reads and `seed_len` must be
+/// at least 48 (32 entropy bytes followed by a 16-byte nonce).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_instantiate_drbg(
+    handle: PqcoreModule,
+    seed_material: *const u8,
+    seed_len: u32,
+) -> PqcoreError {
+    let length = match usize::try_from(seed_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    if length < 48 {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    // SAFETY: the caller guarantees `seed_material` validity for `length`.
+    let material = match unsafe { input(seed_material, length) } {
+        Ok(material) => material,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    let mut entropy = SliceEntropy {
+        bytes: material,
+        position: 0,
+    };
+    to_c(with_entry(handle, |entry| {
+        entry.module.instantiate_drbg(&mut entropy)
+    }))
+}
+
+/// Completes module initialization.
+#[unsafe(no_mangle)]
+pub extern "C" fn pqcore_module_finalize(handle: PqcoreModule) -> PqcoreError {
+    to_c(with_entry(handle, |entry| entry.module.finalize()))
+}
+
+/// Computes SHA-256 over `input_data`.
+///
+/// # Safety
+///
+/// `input_data` must be valid for `input_len` reads, `digest_out` must be valid
+/// for 32 writes, and `service_out` must be valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_sha256(
+    handle: PqcoreModule,
+    input_data: *const u8,
+    input_len: u32,
+    digest_out: *mut u8,
+    service_out: *mut PqcoreServiceOutput,
+) -> PqcoreError {
+    if digest_out.is_null() || service_out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let length = match usize::try_from(input_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    // SAFETY: the caller guarantees `input_data` validity; the helper checks null.
+    let input = match unsafe { input(input_data, length) } {
+        Ok(input) => input,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    let result = with_entry(handle, |entry| {
+        let mut operational = entry.module.operational()?;
+        let mut digest = [0_u8; 32];
+        let service = operational.sha256(input, &mut digest)?;
+        Ok((PqcoreServiceOutput::from_service(service), digest))
+    });
+    match result {
+        Ok((service, digest)) => {
+            // SAFETY: `digest_out` is non-null and valid for 32 writes.
+            let written = unsafe { write_bytes(digest_out, &digest) };
+            if !written.is_ok() {
+                return written;
+            }
+            // SAFETY: `service_out` is non-null and valid for one write.
+            unsafe { write_result(Ok(service), service_out) }
+        }
+        Err(error) => PqcoreError::from_error(error),
+    }
+}
+
+/// Generates random bytes from the module DRBG.
+///
+/// # Safety
+///
+/// `out` must be valid for `out_len` writes and `service_out` must be valid for
+/// one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_random_bytes(
+    handle: PqcoreModule,
+    out: *mut u8,
+    out_len: u32,
+    service_out: *mut PqcoreServiceOutput,
+) -> PqcoreError {
+    if service_out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let length = match usize::try_from(out_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    // SAFETY: the caller guarantees `out` validity for `length` writes.
+    let buffer = match unsafe { output(out, length) } {
+        Ok(buffer) => buffer,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    match with_entry(handle, |entry| {
+        let mut operational = entry.module.operational()?;
+        operational.random_bytes(buffer)
+    }) {
+        Ok(service) => {
+            // SAFETY: `service_out` is non-null and valid for one write.
+            unsafe { write_result(Ok(PqcoreServiceOutput::from_service(service)), service_out) }
+        }
+        Err(error) => PqcoreError::from_error(error),
+    }
+}
+
+/// Reseeds (or re-instantiates) the module DRBG.
+///
+/// # Safety
+///
+/// `seed_material` must be valid for `seed_len` reads, `seed_len` must be at
+/// least 32, and `service_out` must be valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_reseed(
+    handle: PqcoreModule,
+    seed_material: *const u8,
+    seed_len: u32,
+    service_out: *mut PqcoreServiceOutput,
+) -> PqcoreError {
+    if service_out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let length = match usize::try_from(seed_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    if length < 32 {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    // SAFETY: the caller guarantees `seed_material` validity for `length`.
+    let material = match unsafe { input(seed_material, length) } {
+        Ok(material) => material,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    let mut entropy = SliceEntropy {
+        bytes: material,
+        position: 0,
+    };
+    match with_entry(handle, |entry| {
+        let mut operational = entry.module.operational()?;
+        operational.reseed(&mut entropy)
+    }) {
+        Ok(service) => {
+            // SAFETY: `service_out` is non-null and valid for one write.
+            unsafe { write_result(Ok(PqcoreServiceOutput::from_service(service)), service_out) }
+        }
+        Err(error) => PqcoreError::from_error(error),
+    }
+}
+
+/// Zeroizes DRBG state; it can be re-instantiated by `reseed`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pqcore_module_zeroize(handle: PqcoreModule) -> PqcoreError {
+    to_c(with_entry(handle, |entry| {
+        entry.module.zeroize();
+        Ok(())
+    }))
+}
+
+/// Reads the latched module error, or `PQCORE_OK`.
+///
+/// # Safety
+///
+/// `out` must be non-null and valid for writing one `pqcore_error_t`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_last_error(
+    handle: PqcoreModule,
+    out: *mut PqcoreError,
+) -> PqcoreError {
+    if out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let result = with_entry(handle, |entry| {
+        Ok(match entry.module.error() {
+            Some(error) => PqcoreError::from_error(error),
+            None => PqcoreError::OK,
+        })
+    });
+    // SAFETY: `out` is non-null and valid for one write per the C contract.
+    unsafe { write_result(result, out) }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "pqcore-fndsa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-fndsa"
+keywords.workspace = true
+categories.workspace = true
+description = "FN-DSA (FIPS 206 draft) experimental plugin scaffold for PQCore."
+
+[lib]
+name = "pqcore_fndsa"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+
+[lints]
+workspace = true

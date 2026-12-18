@@ -1,0 +1,362 @@
+# Single source of truth for algorithm identity, standards, and approval.
+#
+# `approval` records THIS MODULE's evidence-backed approval status, not the
+# status of the NIST standard. FIPS 203, 204, and 205 are final standards, but
+# no CAVP/ACVP evidence is committed yet, so every row stays "draft". The rule
+# from the scaffold applies: approval = "approved" requires every listed
+# evidence file to exist, enforced by `cargo xtask registry-check`.
+#
+# Allowed approval values: approved | approved-conditional | draft | non-approved
+# Allowed kinds: kem | signature | stateful-signature | hash | mac | xof | drbg
+#
+# security_category = 0 means "not asserted yet" and must be resolved before an
+# approved status is requested.
+
+[[algorithm]]
+numeric_id = 1
+id = "ML-KEM-512"
+kind = "kem"
+standard = "FIPS 203"
+security_category = 1
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 2
+id = "ML-KEM-768"
+kind = "kem"
+standard = "FIPS 203"
+security_category = 3
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 3
+id = "ML-KEM-1024"
+kind = "kem"
+standard = "FIPS 203"
+security_category = 5
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 4
+id = "ML-DSA-44"
+kind = "signature"
+standard = "FIPS 204"
+security_category = 2
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 5
+id = "ML-DSA-65"
+kind = "signature"
+standard = "FIPS 204"
+security_category = 3
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 6
+id = "ML-DSA-87"
+kind = "signature"
+standard = "FIPS 204"
+security_category = 5
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+# The twelve FIPS 205 parameter sets. `n = 16/24/32` maps to categories 1/3/5.
+[[algorithm]]
+numeric_id = 7
+id = "SLH-DSA-SHA2-128s"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 1
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 8
+id = "SLH-DSA-SHA2-128f"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 1
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 9
+id = "SLH-DSA-SHA2-192s"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 3
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 10
+id = "SLH-DSA-SHA2-192f"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 3
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 11
+id = "SLH-DSA-SHA2-256s"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 5
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 12
+id = "SLH-DSA-SHA2-256f"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 5
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 13
+id = "SLH-DSA-SHAKE-128s"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 1
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 14
+id = "SLH-DSA-SHAKE-128f"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 1
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 15
+id = "SLH-DSA-SHAKE-192s"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 3
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 16
+id = "SLH-DSA-SHAKE-192f"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 3
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 17
+id = "SLH-DSA-SHAKE-256s"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 5
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 18
+id = "SLH-DSA-SHAKE-256f"
+kind = "signature"
+standard = "FIPS 205"
+security_category = 5
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+# SP 800-208 approves LMS/XMSS parameter sets built on SHA-256/SHAKE256 with
+# 192-bit or 256-bit outputs. These two rows are representative; the complete
+# approved list is imported in Phase 5 after re-verification against SP 800-208.
+# Key generation and signing are hardware-restricted and non-approved in
+# software; only verification can become an approved service.
+[[algorithm]]
+numeric_id = 19
+id = "LMS-SHA256-M32-H10"
+kind = "stateful-signature"
+standard = "SP 800-208 / RFC 8554"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 20
+id = "XMSS-SHA2-256-H10"
+kind = "stateful-signature"
+standard = "SP 800-208 / RFC 8391"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+# Experimental, outside the cryptographic boundary.
+[[algorithm]]
+numeric_id = 21
+id = "FN-DSA-512"
+kind = "signature"
+standard = "FIPS 206 (draft)"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 22
+id = "FN-DSA-1024"
+kind = "signature"
+standard = "FIPS 206 (draft)"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 23
+id = "HQC-128"
+kind = "kem"
+standard = "FIPS 207 (planned)"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 24
+id = "HQC-192"
+kind = "kem"
+standard = "FIPS 207 (planned)"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 25
+id = "HQC-256"
+kind = "kem"
+standard = "FIPS 207 (planned)"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+# Owned hash, MAC, XOF, and DRBG implementations inside the boundary. They stay
+# draft until CAVP evidence is committed.
+[[algorithm]]
+numeric_id = 26
+id = "SHA-256"
+kind = "hash"
+standard = "FIPS 180-4"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 27
+id = "SHA-512"
+kind = "hash"
+standard = "FIPS 180-4"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 28
+id = "SHA3-256"
+kind = "hash"
+standard = "FIPS 202"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 29
+id = "SHA3-512"
+kind = "hash"
+standard = "FIPS 202"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 30
+id = "SHAKE128"
+kind = "xof"
+standard = "FIPS 202"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 31
+id = "SHAKE256"
+kind = "xof"
+standard = "FIPS 202"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 32
+id = "HMAC-SHA256"
+kind = "mac"
+standard = "FIPS 198-1"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 33
+id = "HMAC-SHA512"
+kind = "mac"
+standard = "FIPS 198-1"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 34
+id = "HMAC_DRBG-SHA256"
+kind = "drbg"
+standard = "SP 800-90A"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""

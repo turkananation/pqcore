@@ -1,0 +1,4 @@
+msrv = "1.100"
+avoid-breaking-exported-api = false
+# JPL Power of Ten rule 4: one printed page, about 60 lines.
+too-many-lines-threshold = 60

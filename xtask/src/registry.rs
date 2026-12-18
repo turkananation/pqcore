@@ -1,0 +1,227 @@
+//! Registry validation and code generation.
+
+use std::fs;
+use std::path::Path;
+
+use toml::Value;
+
+use crate::ToolResult;
+
+const REGISTRY: &str = "registry/algorithms.toml";
+const GENERATED: &str = "crates/core/pqcore-registry/src/generated.rs";
+const FIPS_TABLE: &str = "docs/fips/algorithm-table.md";
+
+pub(crate) struct Row {
+    pub(crate) id: String,
+    pub(crate) numeric_id: u16,
+    pub(crate) kind: String,
+    pub(crate) standard: String,
+    pub(crate) category: u8,
+    pub(crate) approval: String,
+    pub(crate) evidence: Vec<String>,
+    pub(crate) cavp_cert: String,
+}
+
+fn string_field(table: &toml::Table, name: &str) -> ToolResult<String> {
+    match table.get(name).and_then(Value::as_str) {
+        Some(value) => Ok(value.to_owned()),
+        None => Err(format!("{REGISTRY}: missing string field `{name}`").into()),
+    }
+}
+
+fn integer_field(table: &toml::Table, name: &str) -> ToolResult<i64> {
+    table
+        .get(name)
+        .and_then(Value::as_integer)
+        .ok_or_else(|| format!("{REGISTRY}: missing integer field `{name}`").into())
+}
+
+fn string_array(table: &toml::Table, name: &str) -> ToolResult<Vec<String>> {
+    let values = table
+        .get(name)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("{REGISTRY}: missing array field `{name}`"))?;
+    let mut out = Vec::new();
+    for value in values {
+        match value.as_str() {
+            Some(text) => out.push(text.to_owned()),
+            None => return Err(format!("{REGISTRY}: `{name}` must contain strings").into()),
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) fn rows() -> ToolResult<Vec<Row>> {
+    let text = fs::read_to_string(REGISTRY)?;
+    let document: Value = toml::from_str(&text)?;
+    let algorithms = document
+        .get("algorithm")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("{REGISTRY}: no [[algorithm]] rows"))?;
+    let mut rows = Vec::new();
+    for entry in algorithms {
+        let table = entry
+            .as_table()
+            .ok_or_else(|| format!("{REGISTRY}: each algorithm must be a table"))?;
+        let numeric_id = u16::try_from(integer_field(table, "numeric_id")?)
+            .map_err(|_| format!("{REGISTRY}: numeric_id out of range"))?;
+        let category = u8::try_from(integer_field(table, "security_category")?)
+            .map_err(|_| format!("{REGISTRY}: security_category out of range"))?;
+        rows.push(Row {
+            id: string_field(table, "id")?,
+            numeric_id,
+            kind: string_field(table, "kind")?,
+            standard: string_field(table, "standard")?,
+            category,
+            approval: string_field(table, "approval")?,
+            evidence: string_array(table, "evidence")?,
+            cavp_cert: string_field(table, "cavp_cert")?,
+        });
+    }
+    Ok(rows)
+}
+
+fn kind_variant(kind: &str) -> ToolResult<&'static str> {
+    match kind {
+        "kem" => Ok("Kem"),
+        "signature" => Ok("Signature"),
+        "stateful-signature" => Ok("StatefulSignature"),
+        "hash" => Ok("Hash"),
+        "mac" => Ok("Mac"),
+        "xof" => Ok("Xof"),
+        "drbg" => Ok("Drbg"),
+        other => Err(format!("{REGISTRY}: unknown kind `{other}`").into()),
+    }
+}
+
+fn approval_variant(approval: &str) -> ToolResult<&'static str> {
+    match approval {
+        "approved" => Ok("Approved"),
+        "approved-conditional" => Ok("ApprovedConditional"),
+        "draft" => Ok("Draft"),
+        "non-approved" => Ok("NonApproved"),
+        other => Err(format!("{REGISTRY}: unknown approval `{other}`").into()),
+    }
+}
+
+fn validate(rows: &[Row]) -> ToolResult<()> {
+    let mut seen_ids: Vec<&str> = Vec::new();
+    let mut seen_numbers: Vec<u16> = Vec::new();
+    for row in rows {
+        if seen_ids.contains(&row.id.as_str()) {
+            return Err(format!("{REGISTRY}: duplicate id `{}`", row.id).into());
+        }
+        if seen_numbers.contains(&row.numeric_id) {
+            return Err(format!("{REGISTRY}: duplicate numeric_id {}", row.numeric_id).into());
+        }
+        seen_ids.push(&row.id);
+        seen_numbers.push(row.numeric_id);
+        let _ = kind_variant(&row.kind)?;
+        let _ = approval_variant(&row.approval)?;
+        if row.approval == "approved" {
+            if row.evidence.is_empty() {
+                return Err(
+                    format!("{REGISTRY}: `{}` is approved without evidence", row.id).into(),
+                );
+            }
+            for evidence in &row.evidence {
+                if !Path::new(evidence).exists() {
+                    return Err(format!(
+                        "{REGISTRY}: `{}` references missing evidence `{evidence}`",
+                        row.id
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn render() -> ToolResult<String> {
+    let rows = rows()?;
+    validate(&rows)?;
+    let mut out = String::new();
+    out.push_str(
+        "// @generated by `cargo xtask registry-generate` from registry/algorithms.toml.\n",
+    );
+    out.push_str("// Do not edit by hand.\n\n");
+    out.push_str("use crate::{AlgorithmEntry, AlgorithmKind, ApprovalStatus};\n");
+    out.push_str("use pqcore_types::AlgId;\n\n");
+    out.push_str("/// Every registered algorithm in file order.\n");
+    out.push_str("#[rustfmt::skip]\n");
+    out.push_str("pub const ALGORITHMS: &[AlgorithmEntry] = &[\n");
+    for row in &rows {
+        let evidence: Vec<String> = row
+            .evidence
+            .iter()
+            .map(|item| format!("{item:?}"))
+            .collect();
+        out.push_str(&format!(
+            "    AlgorithmEntry {{ id: {:?}, algorithm_id: AlgId::from_registry({}), kind: AlgorithmKind::{}, standard: {:?}, security_category: {}, approval: ApprovalStatus::{}, evidence: &[{}], cavp_cert: {:?} }},\n",
+            row.id,
+            row.numeric_id,
+            kind_variant(&row.kind)?,
+            row.standard,
+            row.category,
+            approval_variant(&row.approval)?,
+            evidence.join(", "),
+            row.cavp_cert
+        ));
+    }
+    out.push_str("];\n");
+    Ok(out)
+}
+
+pub(crate) fn generate() -> ToolResult<()> {
+    let rendered = render()?;
+    fs::write(GENERATED, rendered)?;
+    println!("registry: wrote {GENERATED}");
+    Ok(())
+}
+
+pub(crate) fn check() -> ToolResult<()> {
+    let expected = render()?;
+    let actual = fs::read_to_string(GENERATED)?;
+    if expected != actual {
+        return Err(format!("{GENERATED} is stale; run `cargo xtask registry-generate`").into());
+    }
+    crate::docs::check()?;
+    let rows = rows()?;
+    println!(
+        "registry: ok ({} algorithms, no approved rows without evidence)",
+        rows.len()
+    );
+    Ok(())
+}
+
+pub(crate) fn fips_table() -> ToolResult<String> {
+    let rows = rows()?;
+    validate(&rows)?;
+    let mut out = String::new();
+    out.push_str("# Algorithm table (generated)\n\n");
+    out.push_str("Generated from `registry/algorithms.toml`. Approval is the module's evidence-backed status, not the NIST standard status.\n\n");
+    out.push_str("| ID | Numeric | Kind | Standard | Category | Approval | CAVP cert |\n");
+    out.push_str("| --- | ---: | --- | --- | ---: | --- | --- |\n");
+    for row in &rows {
+        out.push_str(&format!(
+            "| {} | {} | {} | {} | {} | {} | {} |\n",
+            row.id,
+            row.numeric_id,
+            row.kind,
+            row.standard,
+            row.category,
+            row.approval,
+            if row.cavp_cert.is_empty() {
+                "none"
+            } else {
+                &row.cavp_cert
+            }
+        ));
+    }
+    Ok(out)
+}
+
+pub(crate) fn fips_table_path() -> &'static str {
+    FIPS_TABLE
+}

@@ -1,0 +1,22 @@
+[package]
+name = "pqcore-ct"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-ct"
+keywords.workspace = true
+categories.workspace = true
+description = "Constant-time masks, selects, and comparisons for PQCore."
+
+[lib]
+name = "pqcore_ct"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

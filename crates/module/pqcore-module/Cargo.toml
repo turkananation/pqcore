@@ -1,0 +1,28 @@
+[package]
+name = "pqcore-module"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-module"
+keywords.workspace = true
+categories.workspace = true
+description = "The PQCore cryptographic module boundary: lifecycle, integrity and self-tests, approved-mode services, and the stable public API."
+
+[lib]
+name = "pqcore_module"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-ct.workspace = true
+pqcore-secret.workspace = true
+pqcore-hash.workspace = true
+pqcore-drbg.workspace = true
+pqcore-registry.workspace = true
+
+[lints]
+workspace = true

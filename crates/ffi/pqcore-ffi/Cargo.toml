@@ -1,0 +1,25 @@
+[package]
+name = "pqcore-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-ffi"
+keywords.workspace = true
+categories.workspace = true
+description = "C ABI for the PQCore cryptographic module boundary: opaque handles, repr(C) service results, and stable status codes."
+
+[lib]
+name = "pqcore_ffi"
+path = "src/lib.rs"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-module.workspace = true
+
+[lints]
+workspace = true

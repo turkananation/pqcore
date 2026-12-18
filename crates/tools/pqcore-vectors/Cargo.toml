@@ -1,0 +1,30 @@
+[package]
+name = "pqcore-vectors"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-vectors"
+keywords.workspace = true
+categories.workspace = true
+description = "PQCore host-only vector loaders and differential harness against the reference model and independent oracles."
+
+[lib]
+name = "pqcore_vectors"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-hash.workspace = true
+pqcore-ref.workspace = true
+pqcore-math.workspace = true
+hex = "=0.4.3"
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+sha3 = "=0.12.0"
+
+[lints]
+workspace = true

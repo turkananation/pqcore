@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: Format, lint, test, docs, hygiene, headers, FFI
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain and target
+        run: rustup show
+
+      - name: Install pinned cbindgen
+        run: cargo install cbindgen --version 0.29.4 --locked
+
+      - name: Format
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path verification/fuzz/Cargo.toml -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: |
+          cargo test --workspace --all-targets --locked
+          cargo test --workspace --doc --locked
+
+      - name: Documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Registry, dependency edges, hardware lint
+        run: |
+          cargo run -p xtask -- registry-check
+          cargo run -p xtask -- deps
+          cargo run -p xtask -- hw-lint
+
+      - name: Source hygiene
+        run: |
+          scripts/check-no-alloc.sh
+          scripts/check-unsafe.sh
+          scripts/check-hygiene.sh
+
+      - name: Size budget
+        run: scripts/check-size.sh
+
+      - name: C header contract
+        run: scripts/check-headers.sh
+
+      - name: FFI C smoke
+        run: scripts/check-ffi-smoke.sh
+
+  no-std:
+    name: RISC-V no_std matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain and target
+        run: rustup show
+
+      - name: Build every no_std crate for riscv32imac
+        run: scripts/check-no-std.sh
+
+  portability:
+    name: wasm32, Cortex-M, big-endian compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Add portability targets
+        run: rustup target add wasm32-unknown-unknown thumbv7em-none-eabihf s390x-unknown-linux-gnu
+
+      - name: wasm32
+        run: cargo build -p pqcore-hash -p pqcore-math -p pqcore-module --target wasm32-unknown-unknown --release --locked
+
+      - name: Cortex-M
+        run: cargo build -p pqcore-hash -p pqcore-math -p pqcore-module --target thumbv7em-none-eabihf --release --locked
+
+      - name: Big-endian compile (s390x)
+        run: cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release --locked
+
+      # Big-endian execution needs qemu-s390x and is not yet a gate.
+
+  kani:
+    name: Kani proofs (blocking gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned Rust toolchain
+        run: rustup show
+
+      - name: Install pinned Kani
+        run: |
+          scripts/install-kani.sh
+          echo "$HOME/.kani/kani-0.68.0/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Kani harnesses
+        run: |
+          cargo kani -p pqcore-math
+          cargo kani -p pqcore-hash
+
+  supply-chain:
+    name: Supply-chain policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned Rust toolchain
+        run: rustup show
+
+      - name: Cargo deny
+        run: |
+          curl -fsSL --retry 3 -o /tmp/cargo-deny.tar.gz \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          printf '%s  %s\n' \
+            f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c \
+            /tmp/cargo-deny.tar.gz | sha256sum -c -
+          tar -xzf /tmp/cargo-deny.tar.gz -C /tmp
+          /tmp/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny check
+
+  fuzz-check:
+    name: Fuzz targets compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Check fuzz workspace
+        run: cargo check --manifest-path verification/fuzz/Cargo.toml --locked
