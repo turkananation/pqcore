@@ -17,7 +17,7 @@ impl Lcg {
     }
 
     fn value(&mut self, bound: u32) -> i32 {
-        i32::try_from(self.next().wrapping_rem(bound)).unwrap_or_default()
+        i32::try_from(self.next().checked_rem(bound).unwrap_or_default()).unwrap_or_default()
     }
 }
 
