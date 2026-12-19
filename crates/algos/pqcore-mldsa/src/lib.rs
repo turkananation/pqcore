@@ -18,6 +18,9 @@
     clippy::indexing_slicing
 )]
 
+pub mod ntt;
+pub mod reduce;
+
 use pqcore_secret::SecretBytes;
 use pqcore_types::traits::{Rbg, Signature};
 use pqcore_types::{AlgId, Error, ParameterSet, Result};
