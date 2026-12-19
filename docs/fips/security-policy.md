@@ -55,9 +55,9 @@ primitives on their exit paths; a complete module-wide audit remains open.
 ## 6. Self-tests
 
 See `docs/fips/self-tests.md`. The software integrity test runs before any
-service, followed by 17 CASTs: the SHA-2 family (SHA-224/256/384/512,
+service, followed by 20 CASTs: the SHA-2 family (SHA-224/256/384/512,
 SHA-512/224, SHA-512/256), SHA3-224/256/384/512, SHAKE128/256, HMAC-SHA256,
-HMAC_DRBG, and ML-KEM-512/768/1024. Any failure
+HMAC_DRBG, ML-KEM-512/768/1024, and ML-DSA-44/65/87. Any failure
 latches the error state and zeroizes the DRBG. Pairwise consistency tests for
 ML-KEM key generation are not implemented (open gap).
 

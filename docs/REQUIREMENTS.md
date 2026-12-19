@@ -12,7 +12,7 @@ named gap; **scaffolded** = structure and typed stubs exist, no algorithm;
 | PQC-FIPS-001 boundary | partial | Only `pqcore-module` exposes services; no independent A/I audit |
 | PQC-FIPS-002 lifecycle | implemented | `Module` FSM + `Operational` typestate, unit tests |
 | PQC-FIPS-003 integrity | partial | Streaming SHA-256 region; final CMVP mechanism open (D-P4) |
-| PQC-FIPS-004 CASTs | implemented | Seventeen CASTs (SHA-224/256/384/512, SHA-512/224, SHA-512/256, all six FIPS 202 variants, HMAC-SHA256, HMAC_DRBG, ML-KEM-512/768/1024); failure latches `Error`. Local evidence only, not CMVP validation |
+| PQC-FIPS-004 CASTs | implemented | Twenty CASTs (SHA-224/256/384/512, SHA-512/224, SHA-512/256, all six FIPS 202 variants, HMAC-SHA256, HMAC_DRBG, ML-KEM-512/768/1024, ML-DSA-44/65/87); failure latches `Error`. Local evidence only, not CMVP validation |
 | PQC-FIPS-005 PCTs | planned, gap | ML-KEM key generation is exposed through `Operational`, but no pairwise consistency test is implemented; required before an approved-mode claim |
 | PQC-FIPS-006 indicator | implemented | `ServiceOutput` on every crypto service; all `NonApproved` |
 | PQC-FIPS-007 non-approved separation | implemented | Experimental crates outside boundary; registry gating |
@@ -24,7 +24,8 @@ named gap; **scaffolded** = structure and typed stubs exist, no algorithm;
 | PQC-FIPS-013 frozen branches | planned | No validated branch exists |
 | PQC-FIPS-014 stable API | implemented | No internal re-exports from the module |
 | PQC-ALG-001 ML-KEM | implemented locally | ML-KEM-512/768/1024; 3000/3000 Dart `pqcrypto` KAT records and 240 ACVP-style cases pass; validation and implicit-rejection tests; module services return `NonApproved`; registry rows `draft` |
-| PQC-ALG-002..004 | scaffolded | ML-DSA, SLH-DSA, LMS, XMSS return typed `Unsupported` |
+| PQC-ALG-002 ML-DSA | implemented locally | ML-DSA-44/65/87 with pure, internal, and HashML-DSA entry points, context strings, and all 12 pre-hash OIDs; byte-exact against the Dart KAT corpus; module services, CASTs, and PCTs; registry rows `draft` |
+| PQC-ALG-003..004 | scaffolded | SLH-DSA, LMS, XMSS return typed `Unsupported` |
 | PQC-ALG-007 ACVP/KATs | partial | ML-KEM passes the checked-in Dart ACVP-style corpus and KATs; no NIST ACVP session or certificate exists for any algorithm |
 | PQC-ALG-005 hardware restriction | implemented structurally | Software signing is absent from the stateful trait |
 | PQC-ALG-006 owned hash | implemented | SHA-224/256/384/512, SHA-512/224/256, SHA3-224/256/384/512, SHAKE128/256 with incremental output, HMAC-SHA256/512 |

@@ -81,7 +81,7 @@ are never reachable from the module.
   reference: 3000/3000 KAT records and 240 ACVP-style cases pass.
 - Working HMAC_DRBG with an independently generated KAT.
 - A working module lifecycle and typestate boundary, streaming integrity check,
-  seventeen CASTs, DRBG and ML-KEM services, and stable C ABI.
+  twenty CASTs, DRBG and ML-KEM services, and stable C ABI.
 - Entropy health testing, conditioning, fail-latched QRNG/mobile adapters, and
   DRBG seeding through the module boundary (mock sources only).
 - A working registry pipeline: TOML -> generated Rust -> FIPS table, gated by

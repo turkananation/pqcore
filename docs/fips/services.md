@@ -17,6 +17,12 @@ Every service returns `PQCORE_*` status. Cryptographic services also return a
 | n/a (Rust only) | `Operational::sha3_512` | message | 64 B | registry `SHA3-512` | Operational |
 | n/a (Rust only) | `Operational::shake128` | message | XOF bytes | registry `SHAKE128` | Operational |
 | n/a (Rust only) | `Operational::hmac_sha256` | key, message | 32 B | registry `HMAC-SHA256` | Operational |
+| n/a (Rust only) | `Operational::mlkem512_keygen` | none | pk, sk | registry `ML-KEM-512` | Operational, DRBG seeded, entropy declared |
+| n/a (Rust only) | `Operational::mlkem512_encaps` | pk | ct, ss | registry `ML-KEM-512` | Operational, DRBG seeded |
+| n/a (Rust only) | `Operational::mlkem512_decaps` | dk, ct | ss | registry `ML-KEM-512` | Operational |
+| n/a (Rust only) | `Operational::mldsa44_keygen` | none | pk, sk | registry `ML-DSA-44` | Operational, DRBG seeded, entropy declared |
+| n/a (Rust only) | `Operational::mldsa44_sign` | sk, msg, ctx | sig | registry `ML-DSA-44` | Operational, DRBG seeded |
+| n/a (Rust only) | `Operational::mldsa44_verify` | pk, msg, ctx, sig | none | registry `ML-DSA-44` | Operational |
 | `pqcore_module_random_bytes` | `Operational::random_bytes` | length | random bytes | registry `HMAC_DRBG-SHA256` | Operational, DRBG seeded |
 | `pqcore_module_reseed` | `Operational::reseed` | seed material | none | registry `HMAC_DRBG-SHA256` | Operational |
 | `pqcore_module_self_test` | `Operational::self_test` | none | CAST count | none (non-approved) | Operational or SelfTesting |

@@ -34,6 +34,9 @@
 | CAST-15 | ML-KEM-512 | Dart `pqcrypto` first KAT record; SHA-256 over `pk || sk || ct || ss` |
 | CAST-16 | ML-KEM-768 | same construction |
 | CAST-17 | ML-KEM-1024 | same construction |
+| CAST-18 | ML-DSA-44 | Dart `pqcrypto` first pure KAT record; SHA-256 over `pk \|\| sk \|\| sig` |
+| CAST-19 | ML-DSA-65 | same construction |
+| CAST-20 | ML-DSA-87 | same construction |
 
 Every expected value was independently produced with Python `hashlib`/`hmac`
 and is embedded in `crates/module/pqcore-module/src/self_test.rs` (see the source for
@@ -47,10 +50,11 @@ operational. Failure latches `Error`.
 
 ## 4. Pairwise consistency tests
 
-Not implemented. ML-KEM key generation is now exposed through `Operational`,
-so a pairwise consistency test (encapsulate to the generated key and
-decapsulate the ciphertext) is applicable but absent. This is an open gap for
-validation (PQC-FIPS-005) and blocks any approved-mode claim.
+ML-KEM key generation runs a pairwise consistency test (encapsulate to the
+generated key, decapsulate, compare shared secrets), and ML-DSA key
+generation signs and verifies a fixed message with the new key. A PCT failure
+latches `Error`. The tests are local evidence, not a validation claim
+(PQC-FIPS-005).
 
 ## 5. DRBG health tests
 
