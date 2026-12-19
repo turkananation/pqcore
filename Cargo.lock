@@ -200,6 +200,7 @@ name = "pqcore-mldsa"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
+ "pqcore-hash",
  "pqcore-secret",
  "pqcore-types",
 ]
