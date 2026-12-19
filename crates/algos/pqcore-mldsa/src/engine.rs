@@ -191,10 +191,12 @@ pub fn keygen<P: MlDsaParams>(
 }
 
 /// Prepares `mu = H(tr || message)`.
-fn compute_mu(tr: &[u8; 64], message: &[u8], mu: &mut [u8; 64]) -> Result<()> {
+fn compute_mu(tr: &[u8; 64], message: &[&[u8]], mu: &mut [u8; 64]) -> Result<()> {
     let mut hasher = Shake256::new()?;
     hasher.update(tr)?;
-    hasher.update(message)?;
+    for part in message {
+        hasher.update(part)?;
+    }
     hasher.squeeze(mu)
 }
 
@@ -209,7 +211,7 @@ fn compute_mu(tr: &[u8; 64], message: &[u8], mu: &mut [u8; 64]) -> Result<()> {
 /// Rejects malformed keys or signatures and propagates internal failures.
 pub fn sign<P: MlDsaParams>(
     secret_key: &[u8],
-    message: &[u8],
+    message: &[&[u8]],
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
@@ -281,7 +283,11 @@ pub fn sign<P: MlDsaParams>(
 /// propagates malformed encodings.
 ///
 /// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
-pub fn verify<P: MlDsaParams>(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
+pub fn verify<P: MlDsaParams>(
+    public_key: &[u8],
+    message: &[&[u8]],
+    signature: &[u8],
+) -> Result<()> {
     if public_key.len() != P::PUBLIC_KEY_BYTES || signature.len() != signature_bytes::<P>()? {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }

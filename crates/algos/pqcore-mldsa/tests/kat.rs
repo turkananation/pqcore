@@ -189,14 +189,14 @@ fn check_signature<P: MlDsaParams>(file: &str, level: u8, flavour: Flavour) -> R
     keygen::<P>(&xi, &mut public_key, &mut secret_key)?;
     let prepared = prepared_message(flavour, level, &context, &message)?;
     let mut signature = vec![0_u8; signature_bytes::<P>()?];
-    sign::<P>(&secret_key, &prepared, &rnd, &mut signature)?;
+    sign::<P>(&secret_key, &[&prepared], &rnd, &mut signature)?;
     assert_eq!(signature, expected, "signature mismatch for {file}");
-    verify::<P>(&public_key, &prepared, &signature)?;
+    verify::<P>(&public_key, &[&prepared], &signature)?;
     let mut tampered = signature.clone();
     if let Some(first) = tampered.first_mut() {
         *first ^= 0x01;
     }
-    assert!(verify::<P>(&public_key, &prepared, &tampered).is_err());
+    assert!(verify::<P>(&public_key, &[&prepared], &tampered).is_err());
     Ok(())
 }
 

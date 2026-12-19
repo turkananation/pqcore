@@ -9,12 +9,13 @@ use pqcore_hash::{
     Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512Trunc224,
     Sha512Trunc256, Shake128, Shake256, hmac_sha256,
 };
+use pqcore_mldsa::{MlDsa44, MlDsa65, MlDsa87, SignatureBytes};
 use pqcore_mlkem::{MlKem512, MlKem768, MlKem1024};
 use pqcore_types::Result;
 use pqcore_types::error::Error;
 
 /// Number of CASTs run by [`run`].
-pub const SELF_TEST_COUNT: u8 = 17;
+pub const SELF_TEST_COUNT: u8 = 20;
 
 const DETAIL_CAST: u32 = 0x0901;
 
@@ -195,6 +196,60 @@ fn cast_mlkem1024() -> Result<()> {
     ensure(hasher.digest()? == MLKEM1024_DIGEST)
 }
 
+fn cast_mldsa44() -> Result<()> {
+    let (public_key, secret_key) = MlDsa44::keygen_derand(&MLDSA_XI)?;
+    let mut signature = SignatureBytes::<2420>::zeroed();
+    MlDsa44::sign(
+        &secret_key,
+        MLDSA_MESSAGE,
+        MLDSA_CONTEXT,
+        &[0_u8; 32],
+        &mut signature,
+    )?;
+    MlDsa44::verify(&public_key, MLDSA_MESSAGE, MLDSA_CONTEXT, &signature)?;
+    let mut hasher = Sha256::new();
+    hasher.update(public_key.as_bytes())?;
+    hasher.update(secret_key.as_secret_slice())?;
+    hasher.update(signature.as_bytes())?;
+    ensure(hasher.digest()? == MLDSA44_DIGEST)
+}
+
+fn cast_mldsa65() -> Result<()> {
+    let (public_key, secret_key) = MlDsa65::keygen_derand(&MLDSA_XI)?;
+    let mut signature = SignatureBytes::<3309>::zeroed();
+    MlDsa65::sign(
+        &secret_key,
+        MLDSA_MESSAGE,
+        MLDSA_CONTEXT,
+        &[0_u8; 32],
+        &mut signature,
+    )?;
+    MlDsa65::verify(&public_key, MLDSA_MESSAGE, MLDSA_CONTEXT, &signature)?;
+    let mut hasher = Sha256::new();
+    hasher.update(public_key.as_bytes())?;
+    hasher.update(secret_key.as_secret_slice())?;
+    hasher.update(signature.as_bytes())?;
+    ensure(hasher.digest()? == MLDSA65_DIGEST)
+}
+
+fn cast_mldsa87() -> Result<()> {
+    let (public_key, secret_key) = MlDsa87::keygen_derand(&MLDSA_XI)?;
+    let mut signature = SignatureBytes::<4627>::zeroed();
+    MlDsa87::sign(
+        &secret_key,
+        MLDSA_MESSAGE,
+        MLDSA_CONTEXT,
+        &[0_u8; 32],
+        &mut signature,
+    )?;
+    MlDsa87::verify(&public_key, MLDSA_MESSAGE, MLDSA_CONTEXT, &signature)?;
+    let mut hasher = Sha256::new();
+    hasher.update(public_key.as_bytes())?;
+    hasher.update(secret_key.as_secret_slice())?;
+    hasher.update(signature.as_bytes())?;
+    ensure(hasher.digest()? == MLDSA87_DIGEST)
+}
+
 /// Runs every CAST and reports how many passed.
 ///
 /// # Errors
@@ -220,6 +275,9 @@ pub fn run() -> Result<SelfTestReport> {
     cast_mlkem512()?;
     cast_mlkem768()?;
     cast_mlkem1024()?;
+    cast_mldsa44()?;
+    cast_mldsa65()?;
+    cast_mldsa87()?;
     Ok(SelfTestReport {
         passed: SELF_TEST_COUNT,
     })
@@ -325,4 +383,32 @@ const MLKEM768_DIGEST: [u8; 32] = [
 const MLKEM1024_DIGEST: [u8; 32] = [
     0xB7, 0xEF, 0x3F, 0x29, 0xB1, 0xC3, 0x69, 0x4B, 0xAC, 0x48, 0x3F, 0x3C, 0xC5, 0xB9, 0x7F, 0x9A,
     0x90, 0x9B, 0x0D, 0x40, 0x10, 0xE3, 0xE6, 0xB4, 0x6D, 0x0D, 0x9D, 0x15, 0x5D, 0x21, 0x28, 0x34,
+];
+
+const MLDSA_XI: [u8; 32] = [
+    0xF6, 0x96, 0x48, 0x40, 0x48, 0xEC, 0x21, 0xF9, 0x6C, 0xF5, 0x0A, 0x56, 0xD0, 0x75, 0x9C, 0x44,
+    0x8F, 0x37, 0x79, 0x75, 0x2F, 0x03, 0x83, 0xD3, 0x74, 0x49, 0x69, 0x06, 0x94, 0xCF, 0x7A, 0x68,
+];
+
+const MLDSA_MESSAGE: &[u8] = &[
+    0x6D, 0xBB, 0xC4, 0x37, 0x51, 0x36, 0xDF, 0x3B, 0x07, 0xF7, 0xC7, 0x0E, 0x63, 0x9E, 0x22, 0x3E,
+];
+
+const MLDSA_CONTEXT: &[u8] = &[
+    0x48, 0x0C, 0x65, 0x8C, 0x0C, 0xB3, 0xE0, 0x40, 0xBD, 0xE0, 0x84, 0x34, 0x5C, 0xEF, 0x0D, 0xF7,
+];
+
+const MLDSA44_DIGEST: [u8; 32] = [
+    0x47, 0xBE, 0x06, 0x3F, 0xAE, 0xB6, 0xF5, 0xEA, 0xA8, 0x10, 0xAC, 0x05, 0xA6, 0x0D, 0xB4, 0x5E,
+    0x13, 0x85, 0x38, 0x72, 0xB7, 0x1B, 0x5D, 0xBF, 0x2E, 0x80, 0x0C, 0x04, 0xB4, 0x8A, 0x61, 0x7C,
+];
+
+const MLDSA65_DIGEST: [u8; 32] = [
+    0xFC, 0xA1, 0x48, 0x8A, 0xD6, 0x03, 0x64, 0xAA, 0xE8, 0x0D, 0x84, 0xA3, 0x58, 0xAA, 0xD0, 0x82,
+    0x3C, 0xF9, 0x50, 0xFB, 0x5D, 0xAF, 0x21, 0x88, 0xB6, 0xE1, 0xED, 0x37, 0x23, 0xC9, 0x10, 0x68,
+];
+
+const MLDSA87_DIGEST: [u8; 32] = [
+    0x6E, 0xAA, 0xA0, 0x56, 0x08, 0xCC, 0x16, 0x2E, 0xEF, 0xE2, 0x1D, 0x34, 0x42, 0x3F, 0x28, 0x1E,
+    0x62, 0x42, 0xB6, 0xC0, 0x33, 0xE6, 0x17, 0xD1, 0xA1, 0xE0, 0x6A, 0xA0, 0x64, 0xF9, 0xC9, 0xBF,
 ];

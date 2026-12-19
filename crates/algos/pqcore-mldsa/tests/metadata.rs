@@ -1,6 +1,6 @@
-//! ML-DSA-65 scaffold metadata and unsupported-operation tests.
+//! ML-DSA metadata, pre-hash, and service tests.
 
-use pqcore_mldsa::{MlDsa65, prehash_supported};
+use pqcore_mldsa::{MlDsa44, MlDsa65, MlDsa87, PreHash, SignatureBytes};
 use pqcore_types::traits::{Rbg, Signature};
 use pqcore_types::{ErrorCode, ParameterSet, Result};
 
@@ -16,21 +16,96 @@ impl Rbg for ZeroRbg {
 // REQ: PQC-ALG-002
 #[test]
 fn parameter_metadata_is_asserted() {
+    assert_eq!(MlDsa44::ALG_ID.raw(), 4);
+    assert_eq!(MlDsa44::PUBLIC_KEY_BYTES, 1312);
+    assert_eq!(MlDsa44::SECRET_KEY_BYTES, 2560);
+    assert_eq!(MlDsa44::SIGNATURE_BYTES, 2420);
     assert_eq!(MlDsa65::ALG_ID.raw(), 5);
     assert_eq!(MlDsa65::NAME, "ML-DSA-65");
     assert_eq!(MlDsa65::SECURITY_CATEGORY, 3);
     assert_eq!(MlDsa65::PUBLIC_KEY_BYTES, 1952);
     assert_eq!(MlDsa65::SECRET_KEY_BYTES, 4032);
     assert_eq!(<MlDsa65 as Signature>::SIGNATURE_BYTES, 3309);
-    assert!(!prehash_supported());
+    assert_eq!(MlDsa87::PUBLIC_KEY_BYTES, 2592);
+    assert_eq!(MlDsa87::SECRET_KEY_BYTES, 4896);
+    assert_eq!(MlDsa87::SIGNATURE_BYTES, 4627);
+    assert_eq!(MlDsa44::default_prehash(), PreHash::Sha256);
+    assert_eq!(MlDsa65::default_prehash(), PreHash::Sha384);
+    assert_eq!(MlDsa87::default_prehash(), PreHash::Sha512);
 }
 
 // REQ: PQC-ALG-002
 #[test]
-fn operations_are_explicitly_unsupported() {
-    let error = <MlDsa65 as Signature>::keygen(&mut ZeroRbg).map(|_| ());
+fn prehash_oids_are_distinct_and_sized() {
+    assert_eq!(PreHash::ALL.len(), 12);
+    let mut seen: Vec<[u8; 11]> = Vec::new();
+    for prehash in PreHash::ALL {
+        let oid = prehash.oid();
+        assert_eq!(
+            oid.get(..10),
+            Some(&[0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02][..])
+        );
+        assert!(!seen.contains(&oid));
+        seen.push(oid);
+        assert!(prehash.digest_bytes() >= 28);
+        let mut digest = [0_u8; 64];
+        assert!(
+            prehash
+                .digest(
+                    b"abc",
+                    digest.get_mut(..prehash.digest_bytes()).unwrap_or_default()
+                )
+                .is_ok()
+        );
+    }
+}
+
+// REQ: PQC-ALG-002
+#[test]
+fn keygen_sign_verify_roundtrip() -> Result<()> {
+    let mut rbg = ZeroRbg;
+    let (public_key, secret_key) = <MlDsa44 as Signature>::keygen(&mut rbg)?;
+    let signature = <MlDsa44 as Signature>::sign(&secret_key, b"message", b"context", &mut rbg)?;
+    <MlDsa44 as Signature>::verify(&public_key, b"message", b"context", &signature)?;
+    assert!(<MlDsa44 as Signature>::verify(&public_key, b"other", b"context", &signature).is_err());
+    assert!(<MlDsa44 as Signature>::verify(&public_key, b"message", b"other", &signature).is_err());
+    Ok(())
+}
+
+// REQ: PQC-ALG-002
+#[test]
+fn hashml_dsa_roundtrip_and_context_bound() -> Result<()> {
+    let (public_key, secret_key) = MlDsa65::keygen_derand(&[9_u8; 32])?;
+    for prehash in [PreHash::Sha256, PreHash::Sha3_512, PreHash::Shake256] {
+        let mut signature = SignatureBytes::<3309>::zeroed();
+        MlDsa65::hash_sign(
+            &secret_key,
+            b"message",
+            b"ctx",
+            prehash,
+            &[0_u8; 32],
+            &mut signature,
+        )?;
+        MlDsa65::hash_verify(&public_key, b"message", b"ctx", prehash, &signature)?;
+        assert!(MlDsa65::hash_verify(&public_key, b"other", b"ctx", prehash, &signature).is_err());
+    }
+    let long_context = [0_u8; 256];
+    let mut signature = SignatureBytes::<2420>::zeroed();
     assert_eq!(
-        error.map_err(|error| error.code()),
-        Err(ErrorCode::Unsupported)
+        MlDsa44::sign(
+            &secret_key_for_44()?,
+            b"m",
+            &long_context,
+            &[0_u8; 32],
+            &mut signature
+        )
+        .err()
+        .map(|error| error.code()),
+        Some(ErrorCode::InvalidArgument)
     );
+    Ok(())
+}
+
+fn secret_key_for_44() -> Result<pqcore_secret::SecretBytes<2560>> {
+    Ok(MlDsa44::keygen_derand(&[1_u8; 32])?.1)
 }

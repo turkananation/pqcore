@@ -22,5 +22,8 @@ pqcore-ct.workspace = true
 pqcore-hash.workspace = true
 pqcore-secret.workspace = true
 
+[dev-dependencies]
+pqcore-secret.workspace = true
+
 [lints]
 workspace = true

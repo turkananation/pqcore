@@ -231,6 +231,7 @@ dependencies = [
  "pqcore-ct",
  "pqcore-drbg",
  "pqcore-hash",
+ "pqcore-mldsa",
  "pqcore-mlkem",
  "pqcore-registry",
  "pqcore-secret",

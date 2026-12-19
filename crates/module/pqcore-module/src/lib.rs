@@ -37,12 +37,16 @@ use pqcore_hash::{
 };
 use pqcore_registry::find;
 use pqcore_secret::zeroize_volatile;
-use pqcore_types::traits::{Kem, Rbg};
+use pqcore_types::traits::{Kem, Rbg, Signature};
 use pqcore_types::{Entropy, EntropyDeclaration, Error, Result, ServiceIndicator};
 
 use crate::integrity::IntegrityRegion;
 use crate::lifecycle::LifecycleState;
 pub use crate::service::ServiceOutput;
+pub use pqcore_mldsa::{
+    MlDsa44, MlDsa44PublicKey, MlDsa44Signature, MlDsa65, MlDsa65PublicKey, MlDsa65Signature,
+    MlDsa87, MlDsa87PublicKey, MlDsa87Signature, SignatureBytes,
+};
 pub use pqcore_mlkem::{
     MlKem512, MlKem512Ciphertext, MlKem512EncapsulationKey, MlKem768, MlKem768Ciphertext,
     MlKem768EncapsulationKey, MlKem1024, MlKem1024Ciphertext, MlKem1024EncapsulationKey,
@@ -736,4 +740,204 @@ impl Operational<'_> {
         let shared_secret = MlKem1024::decaps(decapsulation_key, ciphertext)?;
         Ok((shared_secret, service_output("ML-KEM-1024", 32)?))
     }
+    /// Generates an ML-DSA-44 key pair from the boundary DRBG and runs a
+    /// pairwise consistency test.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or a missing entropy declaration, and latches
+    /// `Error` on a pairwise consistency failure.
+    pub fn mldsa44_keygen(
+        &mut self,
+    ) -> Result<(MlDsa44PublicKey, SecretBytes<2560>, ServiceOutput)> {
+        self.require_seeded()?;
+        self.module.require_entropy_declaration()?;
+        let (public_key, secret_key) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            <MlDsa44 as Signature>::keygen(&mut rbg)?
+        };
+        if let Err(error) = mldsa44_pairwise(&public_key, &secret_key) {
+            return Err(self.module.fail(error));
+        }
+        Ok((public_key, secret_key, service_output("ML-DSA-44", 3872)?))
+    }
+
+    /// Signs with ML-DSA-44 using the boundary DRBG for the hedged nonce.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or malformed inputs.
+    pub fn mldsa44_sign(
+        &mut self,
+        secret_key: &SecretBytes<2560>,
+        message: &[u8],
+        context: &[u8],
+    ) -> Result<(MlDsa44Signature, ServiceOutput)> {
+        self.require_seeded()?;
+        let signature = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            <MlDsa44 as Signature>::sign(secret_key, message, context, &mut rbg)?
+        };
+        Ok((signature, service_output("ML-DSA-44", 2420)?))
+    }
+
+    /// Verifies an ML-DSA-44 signature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an authentication failure for an invalid signature.
+    pub fn mldsa44_verify(
+        &mut self,
+        public_key: &MlDsa44PublicKey,
+        message: &[u8],
+        context: &[u8],
+        signature: &MlDsa44Signature,
+    ) -> Result<ServiceOutput> {
+        <MlDsa44 as Signature>::verify(public_key, message, context, signature)?;
+        Ok(ServiceOutput::new(indicator("ML-DSA-44"), 0))
+    }
+
+    /// Generates an ML-DSA-65 key pair and runs a pairwise consistency test.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or a missing entropy declaration, and latches
+    /// `Error` on a pairwise consistency failure.
+    pub fn mldsa65_keygen(
+        &mut self,
+    ) -> Result<(MlDsa65PublicKey, SecretBytes<4032>, ServiceOutput)> {
+        self.require_seeded()?;
+        self.module.require_entropy_declaration()?;
+        let (public_key, secret_key) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            <MlDsa65 as Signature>::keygen(&mut rbg)?
+        };
+        if let Err(error) = mldsa65_pairwise(&public_key, &secret_key) {
+            return Err(self.module.fail(error));
+        }
+        Ok((public_key, secret_key, service_output("ML-DSA-65", 5984)?))
+    }
+
+    /// Signs with ML-DSA-65 using the boundary DRBG for the hedged nonce.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or malformed inputs.
+    pub fn mldsa65_sign(
+        &mut self,
+        secret_key: &SecretBytes<4032>,
+        message: &[u8],
+        context: &[u8],
+    ) -> Result<(MlDsa65Signature, ServiceOutput)> {
+        self.require_seeded()?;
+        let signature = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            <MlDsa65 as Signature>::sign(secret_key, message, context, &mut rbg)?
+        };
+        Ok((signature, service_output("ML-DSA-65", 3309)?))
+    }
+
+    /// Verifies an ML-DSA-65 signature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an authentication failure for an invalid signature.
+    pub fn mldsa65_verify(
+        &mut self,
+        public_key: &MlDsa65PublicKey,
+        message: &[u8],
+        context: &[u8],
+        signature: &MlDsa65Signature,
+    ) -> Result<ServiceOutput> {
+        <MlDsa65 as Signature>::verify(public_key, message, context, signature)?;
+        Ok(ServiceOutput::new(indicator("ML-DSA-65"), 0))
+    }
+
+    /// Generates an ML-DSA-87 key pair and runs a pairwise consistency test.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or a missing entropy declaration, and latches
+    /// `Error` on a pairwise consistency failure.
+    pub fn mldsa87_keygen(
+        &mut self,
+    ) -> Result<(MlDsa87PublicKey, SecretBytes<4896>, ServiceOutput)> {
+        self.require_seeded()?;
+        self.module.require_entropy_declaration()?;
+        let (public_key, secret_key) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            <MlDsa87 as Signature>::keygen(&mut rbg)?
+        };
+        if let Err(error) = mldsa87_pairwise(&public_key, &secret_key) {
+            return Err(self.module.fail(error));
+        }
+        Ok((public_key, secret_key, service_output("ML-DSA-87", 7488)?))
+    }
+
+    /// Signs with ML-DSA-87 using the boundary DRBG for the hedged nonce.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or malformed inputs.
+    pub fn mldsa87_sign(
+        &mut self,
+        secret_key: &SecretBytes<4896>,
+        message: &[u8],
+        context: &[u8],
+    ) -> Result<(MlDsa87Signature, ServiceOutput)> {
+        self.require_seeded()?;
+        let signature = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            <MlDsa87 as Signature>::sign(secret_key, message, context, &mut rbg)?
+        };
+        Ok((signature, service_output("ML-DSA-87", 4627)?))
+    }
+
+    /// Verifies an ML-DSA-87 signature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an authentication failure for an invalid signature.
+    pub fn mldsa87_verify(
+        &mut self,
+        public_key: &MlDsa87PublicKey,
+        message: &[u8],
+        context: &[u8],
+        signature: &MlDsa87Signature,
+    ) -> Result<ServiceOutput> {
+        <MlDsa87 as Signature>::verify(public_key, message, context, signature)?;
+        Ok(ServiceOutput::new(indicator("ML-DSA-87"), 0))
+    }
+}
+
+const PAIRWISE_MESSAGE: &[u8] = b"pqcore pairwise consistency";
+
+fn mldsa44_pairwise(public_key: &MlDsa44PublicKey, secret_key: &SecretBytes<2560>) -> Result<()> {
+    let mut signature = SignatureBytes::<2420>::zeroed();
+    MlDsa44::sign_internal(secret_key, PAIRWISE_MESSAGE, &[0_u8; 32], &mut signature)?;
+    MlDsa44::verify_internal(public_key, PAIRWISE_MESSAGE, &signature)
+}
+
+fn mldsa65_pairwise(public_key: &MlDsa65PublicKey, secret_key: &SecretBytes<4032>) -> Result<()> {
+    let mut signature = SignatureBytes::<3309>::zeroed();
+    MlDsa65::sign_internal(secret_key, PAIRWISE_MESSAGE, &[0_u8; 32], &mut signature)?;
+    MlDsa65::verify_internal(public_key, PAIRWISE_MESSAGE, &signature)
+}
+
+fn mldsa87_pairwise(public_key: &MlDsa87PublicKey, secret_key: &SecretBytes<4896>) -> Result<()> {
+    let mut signature = SignatureBytes::<4627>::zeroed();
+    MlDsa87::sign_internal(secret_key, PAIRWISE_MESSAGE, &[0_u8; 32], &mut signature)?;
+    MlDsa87::verify_internal(public_key, PAIRWISE_MESSAGE, &signature)
 }

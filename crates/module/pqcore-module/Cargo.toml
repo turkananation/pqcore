@@ -24,6 +24,7 @@ pqcore-hash.workspace = true
 pqcore-drbg.workspace = true
 pqcore-registry.workspace = true
 pqcore-mlkem.workspace = true
+pqcore-mldsa.workspace = true
 
 [lints]
 workspace = true

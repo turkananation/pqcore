@@ -52,8 +52,8 @@ fn initialized() -> Result<Module> {
 
 // REQ: PQC-FIPS-002
 #[test]
-fn self_test_reports_all_seventeen_casts() -> Result<()> {
-    assert_eq!(SELF_TEST_COUNT, 17);
+fn self_test_reports_all_twenty_casts() -> Result<()> {
+    assert_eq!(SELF_TEST_COUNT, 20);
     let mut module = initialized()?;
     let mut operational = module.operational()?;
     let service = operational.self_test()?;
@@ -184,5 +184,32 @@ fn keygen_pairwise_consistency_holds_for_generated_keys() -> Result<()> {
     let (ct, shared, _) = operational.mlkem512_encaps(&ek)?;
     let (recovered, _) = operational.mlkem512_decaps(&dk, &ct)?;
     assert_eq!(recovered.as_secret_slice(), shared.as_secret_slice());
+    Ok(())
+}
+
+// REQ: PQC-ALG-002
+#[test]
+fn mldsa_services_roundtrip_with_nonapproved_indicator() -> Result<()> {
+    let mut module = initialized()?;
+    let mut operational = module.operational()?;
+    let (public_key, secret_key, keygen) = operational.mldsa44_keygen()?;
+    assert_eq!(keygen.indicator(), ServiceIndicator::NonApproved);
+    assert_eq!(keygen.written(), 3872);
+    let (signature, sign) = operational.mldsa44_sign(&secret_key, b"message", b"ctx")?;
+    assert_eq!(sign.written(), 2420);
+    operational.mldsa44_verify(&public_key, b"message", b"ctx", &signature)?;
+    assert!(
+        operational
+            .mldsa44_verify(&public_key, b"other", b"ctx", &signature)
+            .is_err()
+    );
+
+    let (public_key65, secret_key65, _) = operational.mldsa65_keygen()?;
+    let (signature65, _) = operational.mldsa65_sign(&secret_key65, b"m", b"")?;
+    operational.mldsa65_verify(&public_key65, b"m", b"", &signature65)?;
+
+    let (public_key87, secret_key87, _) = operational.mldsa87_keygen()?;
+    let (signature87, _) = operational.mldsa87_sign(&secret_key87, b"m", b"")?;
+    operational.mldsa87_verify(&public_key87, b"m", b"", &signature87)?;
     Ok(())
 }
