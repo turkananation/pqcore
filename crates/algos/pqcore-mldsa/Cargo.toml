@@ -18,6 +18,7 @@ path = "src/lib.rs"
 
 [dependencies]
 pqcore-types.workspace = true
+pqcore-ct.workspace = true
 pqcore-secret.workspace = true
 
 [lints]

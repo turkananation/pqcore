@@ -20,6 +20,7 @@
 
 pub mod ntt;
 pub mod reduce;
+pub mod rounding;
 
 use pqcore_secret::SecretBytes;
 use pqcore_types::traits::{Rbg, Signature};
