@@ -67,16 +67,15 @@ fn render(metadata: &Value) -> ToolResult<String> {
         .get("resolve")
         .ok_or("metadata has no resolve graph")?;
     let nodes = array(resolve, "nodes")?;
+    let entries = package_entries(packages)?;
+    let mut document = header();
+    document.push_str(&render_packages(&entries));
+    document.push_str(&render_describes(packages, &members)?);
+    document.push_str(&render_dependencies(packages, nodes)?);
+    Ok(document)
+}
 
-    let mut entries: Vec<(&str, &str, Option<&str>, String)> = Vec::new();
-    for package in packages {
-        let name = string(package, "name")?;
-        let version = string(package, "version")?;
-        let license = package.get("license").and_then(Value::as_str);
-        entries.push((name, version, license, spdx_id(name, version)));
-    }
-    entries.sort_by(|left, right| (left.0, left.1).cmp(&(right.0, right.1)));
-
+fn header() -> String {
     let mut document = String::new();
     document.push_str("SPDXVersion: SPDX-2.3\n");
     document.push_str("DataLicense: CC0-1.0\n");
@@ -86,8 +85,39 @@ fn render(metadata: &Value) -> ToolResult<String> {
     document.push_str("Creator: Tool: pqcore-xtask-0.1.0\n");
     document.push_str(&format!("Created: {}\n", timestamp()));
     document.push('\n');
+    document
+}
 
-    for (name, version, license, id) in &entries {
+struct PackageEntry<'a> {
+    name: &'a str,
+    version: &'a str,
+    license: Option<&'a str>,
+    id: String,
+}
+
+fn package_entries(packages: &[Value]) -> ToolResult<Vec<PackageEntry<'_>>> {
+    let mut entries: Vec<PackageEntry<'_>> = Vec::new();
+    for package in packages {
+        let name = string(package, "name")?;
+        let version = string(package, "version")?;
+        let license = package.get("license").and_then(Value::as_str);
+        entries.push(PackageEntry {
+            name,
+            version,
+            license,
+            id: spdx_id(name, version),
+        });
+    }
+    entries.sort_by(|left, right| (left.name, left.version).cmp(&(right.name, right.version)));
+    Ok(entries)
+}
+
+fn render_packages(entries: &[PackageEntry<'_>]) -> String {
+    let mut document = String::new();
+    for entry in entries {
+        let name = entry.name;
+        let version = entry.version;
+        let id = &entry.id;
         document.push_str(&format!("PackageName: {name}\n"));
         document.push_str(&format!("SPDXID: {id}\n"));
         document.push_str(&format!("PackageVersion: {version}\n"));
@@ -97,12 +127,16 @@ fn render(metadata: &Value) -> ToolResult<String> {
         document.push_str("PackageLicenseConcluded: NOASSERTION\n");
         document.push_str(&format!(
             "PackageLicenseDeclared: {}\n",
-            license.unwrap_or("NOASSERTION")
+            entry.license.unwrap_or("NOASSERTION")
         ));
         document.push_str("PackageCopyrightText: NOASSERTION\n");
         document.push('\n');
     }
+    document
+}
 
+fn render_describes(packages: &[Value], members: &BTreeSet<&str>) -> ToolResult<String> {
+    let mut document = String::new();
     for package in packages {
         let id = package
             .get("id")
@@ -117,7 +151,10 @@ fn render(metadata: &Value) -> ToolResult<String> {
             ));
         }
     }
+    Ok(document)
+}
 
+fn render_dependencies(packages: &[Value], nodes: &[Value]) -> ToolResult<String> {
     let mut relationships: BTreeSet<(String, String)> = BTreeSet::new();
     for node in nodes {
         let Some(source_id) = node.get("id").and_then(Value::as_str) else {
@@ -149,6 +186,7 @@ fn render(metadata: &Value) -> ToolResult<String> {
             ));
         }
     }
+    let mut document = String::new();
     for (source, target) in relationships {
         document.push_str(&format!("Relationship: {source} DEPENDS_ON {target}\n"));
     }

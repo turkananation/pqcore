@@ -652,6 +652,8 @@ Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package
 Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
 Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-mldsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-mldsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
 Relationship: SPDXRef-Package-pqcore-mldsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-mldsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-mlkem-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
