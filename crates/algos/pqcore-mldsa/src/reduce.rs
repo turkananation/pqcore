@@ -43,13 +43,15 @@ pub fn csubq(value: i32) -> i32 {
     value.wrapping_sub(Q_I32 & !shifted.wrapping_shr(31))
 }
 
-/// Reduces to a representative in `(-q/2, q/2]` with Barrett reduction.
+/// Reduces to a centered representative in `(-q/2, q/2]` with Barrett
+/// reduction.
 ///
-/// Exact for every signed 32-bit input.
+/// The result is not canonical: callers that need `[0, q)` apply [`caddq`].
+/// Keeping the centered form is what makes absolute-value norm checks and
+/// signed additions correct.
 pub fn reduce32(value: i32) -> i32 {
     let rounded = value.wrapping_add(1_i32.wrapping_shl(22)).wrapping_shr(23);
-    let reduced = value.wrapping_sub(rounded.wrapping_mul(Q_I32));
-    caddq(reduced)
+    value.wrapping_sub(rounded.wrapping_mul(Q_I32))
 }
 
 /// Multiplies two residues modulo `q`, returning a canonical value.

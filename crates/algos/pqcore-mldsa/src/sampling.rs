@@ -72,7 +72,7 @@ pub fn rej_ntt_poly(rho: &[u8; 32], column: u8, row: u8) -> Result<Poly> {
 }
 
 /// Maps one half-byte to a centered coefficient, or `None` on rejection.
-fn eta_coefficient(half: u8, eta: u32) -> Result<Option<i32>> {
+pub(crate) fn eta_coefficient(half: u8, eta: u32) -> Result<Option<i32>> {
     match eta {
         2 => {
             if half >= 15 {
@@ -203,7 +203,7 @@ pub fn expand_mask(rho: &[u8; 64], kappa: u16, gamma1: i32, out: &mut [Poly]) ->
 /// # Errors
 ///
 /// Rejects `tau` above the ring dimension and propagates hash failures.
-pub fn sample_in_ball(rho: &[u8; 32], tau: u32) -> Result<Poly> {
+pub fn sample_in_ball(rho: &[u8], tau: u32) -> Result<Poly> {
     let tau_usize = usize::try_from(tau).map_err(|_| Error::overflow(DETAIL_PARAMETER))?;
     if tau_usize > N {
         return Err(Error::invalid_argument(DETAIL_PARAMETER));

@@ -18,6 +18,7 @@
     clippy::indexing_slicing
 )]
 
+pub mod engine;
 pub mod ntt;
 pub mod packing;
 pub mod params;
@@ -28,6 +29,10 @@ pub mod sampling;
 use pqcore_secret::SecretBytes;
 use pqcore_types::traits::{Rbg, Signature};
 use pqcore_types::{AlgId, Error, ParameterSet, Result};
+
+#[cfg(kani)]
+#[path = "../kani/proofs.rs"]
+mod kani_proofs;
 
 const DETAIL_UNIMPLEMENTED: u32 = 0x0101;
 

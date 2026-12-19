@@ -1,7 +1,7 @@
 //! ML-DSA NTT and modular arithmetic tests.
 
 use pqcore_mldsa::ntt::{N, Poly, inv_ntt, ntt, pointwise_mul};
-use pqcore_mldsa::reduce::{Q, Q_I32, R, R2, montgomery_reduce, mul_mod, reduce32};
+use pqcore_mldsa::reduce::{Q, Q_I32, R, R2, caddq, montgomery_reduce, mul_mod, reduce32};
 
 fn canonical(value: i64) -> i32 {
     let reduced = value.wrapping_rem(8_380_417_i64);
@@ -84,7 +84,7 @@ fn ntt_and_inverse_roundtrip() {
         inv_ntt(&mut transformed);
         let mut reduced = transformed;
         for slot in reduced.iter_mut() {
-            *slot = reduce32(*slot);
+            *slot = caddq(reduce32(*slot));
         }
         assert_eq!(reduced, original);
     }
@@ -102,7 +102,7 @@ fn pointwise_product_matches_negacyclic_convolution() {
     let mut product = pointwise_mul(&left_hat, &right_hat);
     inv_ntt(&mut product);
     for slot in product.iter_mut() {
-        *slot = reduce32(*slot);
+        *slot = caddq(reduce32(*slot));
     }
     let expected = schoolbook(&left, &right);
     let mut printed = 0_usize;
@@ -113,4 +113,110 @@ fn pointwise_product_matches_negacyclic_convolution() {
         }
     }
     assert_eq!(product, expected);
+}
+
+// REQ: PQC-ALG-002
+#[test]
+fn pointwise_product_matches_schoolbook_for_signed_small_polys() {
+    let mut left = [0_i32; N];
+    let mut right = [0_i32; N];
+    if let Some(a) = left.get_mut(0) {
+        *a = -2;
+    }
+    if let Some(b) = left.get_mut(1) {
+        *b = 1;
+    }
+    if let Some(a) = right.get_mut(0) {
+        *a = 1;
+    }
+    if let Some(b) = right.get_mut(5) {
+        *b = -1;
+    }
+    let mut left_hat = left;
+    let mut right_hat = right;
+    ntt(&mut left_hat);
+    ntt(&mut right_hat);
+    let mut product = pointwise_mul(&left_hat, &right_hat);
+    inv_ntt(&mut product);
+    for slot in product.iter_mut() {
+        *slot = caddq(reduce32(*slot));
+    }
+    assert_eq!(product, schoolbook(&left, &right));
+}
+
+// REQ: PQC-ALG-002
+#[test]
+fn challenge_times_secret_matches_schoolbook() {
+    use pqcore_mldsa::sampling::{rej_bounded_poly, sample_in_ball};
+
+    let c = sample_in_ball(&[0x42_u8; 32], 39).unwrap_or([0_i32; N]);
+    let s1 = rej_bounded_poly(&[0x33_u8; 64], 0, 2).unwrap_or([0_i32; N]);
+    let mut c_hat = c;
+    let mut s1_hat = s1;
+    ntt(&mut c_hat);
+    ntt(&mut s1_hat);
+    let mut product = pointwise_mul(&c_hat, &s1_hat);
+    inv_ntt(&mut product);
+    for slot in product.iter_mut() {
+        *slot = caddq(reduce32(*slot));
+    }
+    assert_eq!(product, schoolbook(&c, &s1));
+}
+
+// REQ: PQC-ALG-002
+#[test]
+fn sign_intermediates_stay_bounded() {
+    use pqcore_mldsa::reduce::add_mod_q;
+    use pqcore_mldsa::sampling::{expand_mask, rej_bounded_poly, rej_ntt_poly, sample_in_ball};
+
+    fn norm(poly: &Poly) -> i32 {
+        let mut maximum = 0_i32;
+        for coefficient in poly.iter() {
+            maximum = maximum.max(reduce32(*coefficient).wrapping_abs());
+        }
+        maximum
+    }
+
+    let mut s1 = [[0_i32; N]; 4];
+    s1[0] = rej_bounded_poly(&[0x33_u8; 64], 0, 2).unwrap_or([0_i32; N]);
+    let mut s1_hat = s1;
+    for poly in s1_hat.iter_mut() {
+        ntt(poly);
+    }
+    let mut y = [[0_i32; N]; 4];
+    expand_mask(&[0x22_u8; 64], 0, 1_i32.wrapping_shl(17), &mut y).unwrap_or(());
+    let y_norm = y.iter().map(norm).max().unwrap_or(0);
+    let mut y_hat = y;
+    for poly in y_hat.iter_mut() {
+        ntt(poly);
+    }
+    let mut w = [0_i32; N];
+    for (column, y_hat_poly) in y_hat.iter().enumerate().take(4) {
+        let a = rej_ntt_poly(&[0x11_u8; 32], u8::try_from(column).unwrap_or(0), 0)
+            .unwrap_or([0_i32; N]);
+        let product = pointwise_mul(&a, y_hat_poly);
+        for (slot, value) in w.iter_mut().zip(product.iter()) {
+            *slot = add_mod_q(*slot, *value);
+        }
+    }
+    inv_ntt(&mut w);
+    let w_norm = norm(&w);
+
+    let c = sample_in_ball(&[0x33_u8; 32], 39).unwrap_or([0_i32; N]);
+    let mut c_hat = c;
+    ntt(&mut c_hat);
+    let mut cs1 = pointwise_mul(&c_hat, s1_hat.first().unwrap_or(&[0_i32; N]));
+    inv_ntt(&mut cs1);
+    let cs1_norm = norm(&cs1);
+    let mut z = [0_i32; N];
+    let first_y = y.first().unwrap_or(&[0_i32; N]);
+    for (slot, (y_value, cs1_value)) in z.iter_mut().zip(first_y.iter().zip(cs1.iter())) {
+        *slot = y_value.wrapping_add(reduce32(*cs1_value));
+    }
+    println!(
+        "y_norm {y_norm} w_norm {w_norm} cs1_norm {cs1_norm} z_norm {}",
+        norm(&z)
+    );
+    assert!(y_norm <= 1_i32.wrapping_shl(17));
+    assert!(cs1_norm < 1000);
 }

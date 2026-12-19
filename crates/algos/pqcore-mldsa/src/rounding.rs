@@ -1,6 +1,6 @@
 //! ML-DSA rounding and hint functions (FIPS 204 Algorithms 4 to 7).
 
-use pqcore_ct::{eq_mask_u32, is_zero_mask_u32};
+use pqcore_ct::eq_mask_u32;
 
 use crate::reduce::Q_I32;
 
@@ -25,7 +25,7 @@ pub fn power2round(value: i32) -> (i32, i32) {
 
 /// Splits `value` into high and centered low parts for `gamma2`.
 pub fn decompose(value: i32, gamma2: i32) -> (i32, i32) {
-    let value = crate::reduce::caddq(value);
+    let value = crate::reduce::caddq(crate::reduce::reduce32(value));
     let mut high = value.wrapping_add(127).wrapping_shr(7);
     if gamma2 == GAMMA2_32 {
         high = high
@@ -63,16 +63,18 @@ pub fn low_bits(value: i32, gamma2: i32) -> i32 {
 }
 
 /// Computes one hint bit without branching on secret coefficients.
-pub fn make_hint(low: i32, high: i32, gamma2: i32) -> u8 {
-    let greater = gamma2.wrapping_sub(low).wrapping_shr(31) & 1;
-    let less = low.wrapping_add(gamma2).wrapping_shr(31) & 1;
-    let boundary = eq_mask_u32(
-        u32::from_ne_bytes(low.to_ne_bytes()),
-        u32::from_ne_bytes(gamma2.wrapping_neg().to_ne_bytes()),
-    ) & !is_zero_mask_u32(u32::from_ne_bytes(high.to_ne_bytes()));
-    let combined = greater | less | (i32::from_ne_bytes(boundary.to_ne_bytes()) & 1);
-    let [hint, _, _, _] = combined.to_le_bytes();
-    hint
+///
+/// Returns 1 exactly when adding `z` to `value` changes its high bits, which
+/// is FIPS 204 Algorithm 7 expressed through Algorithm 5.
+pub fn make_hint(z: i32, value: i32, gamma2: i32) -> u8 {
+    let before = high_bits(value, gamma2);
+    let after = high_bits(value.wrapping_add(z), gamma2);
+    let equal_mask = eq_mask_u32(
+        u32::from_ne_bytes(before.to_ne_bytes()),
+        u32::from_ne_bytes(after.to_ne_bytes()),
+    );
+    let [hint, _, _, _] = (!equal_mask).to_le_bytes();
+    hint & 1
 }
 
 /// Applies a hint to a high-bits value during verification.

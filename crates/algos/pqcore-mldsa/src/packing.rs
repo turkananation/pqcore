@@ -12,7 +12,6 @@ const DETAIL_HINT: u32 = 0x0124;
 const T1_BITS: usize = 10;
 const T0_BYTES: usize = 416;
 const HALF_12: i32 = 4096;
-const FULL_13: i32 = 8192;
 
 fn low_i32(value: u64) -> i32 {
     let [b0, b1, b2, b3, _, _, _, _] = value.to_le_bytes();
@@ -227,7 +226,7 @@ fn decode_eta(input: &[u8], eta: u32, bits: usize, poly: &mut Poly) -> Result<()
 fn encode_t0(poly: &Poly, out: &mut [u8]) -> Result<()> {
     let mut mapped = [0_i32; N];
     for (slot, coefficient) in mapped.iter_mut().zip(poly.iter()) {
-        *slot = coefficient & (FULL_13.wrapping_sub(1));
+        *slot = HALF_12.wrapping_sub(*coefficient);
     }
     pack_bits(&mapped, 13, out)
 }
@@ -235,8 +234,7 @@ fn encode_t0(poly: &Poly, out: &mut [u8]) -> Result<()> {
 fn decode_t0(input: &[u8], poly: &mut Poly) -> Result<()> {
     unpack_bits(input, 13, poly)?;
     for coefficient in poly.iter_mut() {
-        let negative = HALF_12.wrapping_sub(*coefficient).wrapping_shr(31);
-        *coefficient = coefficient.wrapping_sub(FULL_13 & negative);
+        *coefficient = HALF_12.wrapping_sub(*coefficient);
     }
     Ok(())
 }
@@ -343,7 +341,6 @@ fn encode_hint(hint: &[Poly], omega: usize, k: usize, out: &mut [u8]) -> Result<
     }
     let mut position = 0_usize;
     for (row, poly) in hint.iter().take(k).enumerate() {
-        let mut count = 0_u8;
         for (index, coefficient) in poly.iter().enumerate() {
             if *coefficient != 0 {
                 if position >= omega {
@@ -352,13 +349,13 @@ fn encode_hint(hint: &[Poly], omega: usize, k: usize, out: &mut [u8]) -> Result<
                 let slot = out.get_mut(position).ok_or(Error::internal(DETAIL_HINT))?;
                 *slot = u8::try_from(index).map_err(|_| Error::internal(DETAIL_HINT))?;
                 position = position.wrapping_add(1);
-                count = count.wrapping_add(1);
             }
         }
+        // FIPS 204 sigEncode stores the cumulative hint count per row.
         let count_slot = out
             .get_mut(omega.wrapping_add(row))
             .ok_or(Error::internal(DETAIL_HINT))?;
-        *count_slot = count;
+        *count_slot = u8::try_from(position).map_err(|_| Error::internal(DETAIL_HINT))?;
     }
     for slot in out
         .iter_mut()
@@ -420,35 +417,30 @@ fn decode_hint(input: &[u8], omega: usize, k: usize, hint: &mut [Poly]) -> Resul
     if input.len() != omega.wrapping_add(k) {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
-    let mut total = 0_usize;
+    let mut index = 0_usize;
     for (row, poly) in hint.iter_mut().take(k).enumerate() {
-        let count = usize::from(input.get(omega.wrapping_add(row)).copied().unwrap_or(0));
-        total = total
-            .checked_add(count)
-            .ok_or(Error::overflow(DETAIL_HINT))?;
-        if total > omega {
+        let limit = usize::from(input.get(omega.wrapping_add(row)).copied().unwrap_or(0));
+        if limit < index || limit > omega {
             return Err(Error::out_of_range(DETAIL_HINT));
         }
-        let start = total
-            .checked_sub(count)
-            .ok_or(Error::internal(DETAIL_HINT))?;
-        for position in start..total {
-            let index = usize::from(input.get(position).copied().unwrap_or(0));
-            if position > start {
+        for position in index..limit {
+            let coefficient = usize::from(input.get(position).copied().unwrap_or(0));
+            if position > index {
                 let previous =
                     usize::from(input.get(position.wrapping_sub(1)).copied().unwrap_or(0));
-                if index <= previous {
+                if coefficient <= previous {
                     return Err(Error::out_of_range(DETAIL_HINT));
                 }
             }
-            if let Some(slot) = poly.get_mut(index) {
+            if let Some(slot) = poly.get_mut(coefficient) {
                 *slot = 1;
             } else {
                 return Err(Error::out_of_range(DETAIL_HINT));
             }
         }
+        index = limit;
     }
-    for position in total..omega {
+    for position in index..omega {
         if input.get(position).copied().unwrap_or(0) != 0 {
             return Err(Error::out_of_range(DETAIL_HINT));
         }

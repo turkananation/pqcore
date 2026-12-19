@@ -76,6 +76,16 @@ pub fn zeroize_volatile_u64(words: &mut [u64]) {
     compiler_fence(Ordering::SeqCst);
 }
 
+/// Overwrites `words` with zeros using volatile writes, then fences.
+pub fn zeroize_volatile_i32(words: &mut [i32]) {
+    for word in words.iter_mut() {
+        // SAFETY: `word` is a valid, aligned, exclusive reference to one i32 for
+        // the duration of the write, and a volatile write is permitted on it.
+        unsafe { core::ptr::write_volatile(word, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
 /// A fixed-size secret byte buffer that zeroizes on drop.
 pub struct SecretBytes<const N: usize> {
     bytes: [u8; N],

@@ -1,0 +1,712 @@
+//! ML-DSA key generation, signing, and verification (FIPS 204 Algorithms 6-8).
+
+use pqcore_ct::eq_bytes;
+use pqcore_hash::Shake256;
+use pqcore_secret::zeroize_volatile;
+use pqcore_types::error::{Error, Result};
+
+use crate::ntt::{N, Poly, inv_ntt, ntt, pointwise_mul};
+use crate::packing::{
+    pk_decode, pk_encode, sig_decode, sig_encode, signature_bytes, sk_decode, sk_encode, w1_encode,
+};
+use crate::params::MlDsaParams;
+use crate::reduce::{add_mod_q, caddq, reduce32, sub_mod_q};
+use crate::rounding::{high_bits, low_bits, make_hint, power2round, use_hint};
+use crate::sampling::{expand_mask, rej_bounded_poly, rej_ntt_poly, sample_in_ball};
+
+const MAX_K: usize = 8;
+const MAX_L: usize = 7;
+const MAX_MATRIX: usize = 56;
+
+const DETAIL_LENGTH: u32 = 0x0131;
+const DETAIL_HINT: u32 = 0x0133;
+const DETAIL_ATTEMPTS: u32 = 0x0135;
+const DETAIL_VERIFY: u32 = 0x0134;
+
+fn zero_poly() -> Poly {
+    [0_i32; N]
+}
+
+fn get(poly: &Poly, index: usize) -> i32 {
+    poly.get(index).copied().unwrap_or(0)
+}
+
+fn set(poly: &mut Poly, index: usize, value: i32) {
+    if let Some(slot) = poly.get_mut(index) {
+        *slot = value;
+    }
+}
+
+fn matrix_index(row: usize, column: usize, columns: usize) -> Result<usize> {
+    row.checked_mul(columns)
+        .and_then(|value| value.checked_add(column))
+        .ok_or(Error::overflow(DETAIL_LENGTH))
+}
+
+/// Reduces every coefficient to `[0, q)`.
+fn poly_canonical(poly: &mut Poly) {
+    for coefficient in poly.iter_mut() {
+        *coefficient = caddq(*coefficient);
+    }
+}
+
+/// Adds `left * right` in the NTT domain into `accumulator`.
+fn pointwise_accumulate(accumulator: &mut Poly, left: &Poly, right: &Poly) {
+    let product = pointwise_mul(left, right);
+    for index in 0..N {
+        set(
+            accumulator,
+            index,
+            add_mod_q(get(accumulator, index), get(&product, index)),
+        );
+    }
+}
+
+fn max_norm(polys: &[Poly], count: usize) -> i32 {
+    let mut maximum = 0_i32;
+    for poly in polys.iter().take(count) {
+        for coefficient in poly.iter() {
+            let centered = reduce32(*coefficient);
+            maximum = maximum.max(centered.wrapping_abs());
+        }
+    }
+    maximum
+}
+
+fn count_hints(hint: &[Poly], count: usize) -> usize {
+    let mut total = 0_usize;
+    for poly in hint.iter().take(count) {
+        for coefficient in poly.iter() {
+            if *coefficient != 0 {
+                total = total.wrapping_add(1);
+            }
+        }
+    }
+    total
+}
+
+fn expand_a<P: MlDsaParams>(rho: &[u8; 32], matrix: &mut [Poly]) -> Result<()> {
+    for row in 0..P::K {
+        for column in 0..P::L {
+            let index = matrix_index(row, column, P::L)?;
+            let poly = rej_ntt_poly(
+                rho,
+                u8::try_from(column).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+                u8::try_from(row).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+            )?;
+            if let Some(slot) = matrix.get_mut(index) {
+                *slot = poly;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn expand_s<P: MlDsaParams>(rho_prime: &[u8; 64], s1: &mut [Poly], s2: &mut [Poly]) -> Result<()> {
+    for (index, poly) in s1.iter_mut().take(P::L).enumerate() {
+        *poly = rej_bounded_poly(
+            rho_prime,
+            u16::try_from(index).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+            P::ETA,
+        )?;
+    }
+    for (index, poly) in s2.iter_mut().take(P::K).enumerate() {
+        let nonce = P::L
+            .checked_add(index)
+            .ok_or(Error::overflow(DETAIL_LENGTH))?;
+        *poly = rej_bounded_poly(
+            rho_prime,
+            u16::try_from(nonce).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+            P::ETA,
+        )?;
+    }
+    Ok(())
+}
+
+fn matrix_times_vector<P: MlDsaParams>(
+    matrix: &[Poly],
+    vector: &[Poly],
+    out: &mut [Poly],
+) -> Result<()> {
+    let mut transformed = [zero_poly(); MAX_L];
+    for (index, poly) in vector.iter().take(P::L).enumerate() {
+        if let Some(slot) = transformed.get_mut(index) {
+            *slot = *poly;
+            ntt(slot);
+        }
+    }
+    for row in 0..P::K {
+        let mut accumulator = zero_poly();
+        for column in 0..P::L {
+            let index = matrix_index(row, column, P::L)?;
+            let a = matrix.get(index).ok_or(Error::internal(DETAIL_LENGTH))?;
+            let v = transformed
+                .get(column)
+                .ok_or(Error::internal(DETAIL_LENGTH))?;
+            pointwise_accumulate(&mut accumulator, a, v);
+        }
+        inv_ntt(&mut accumulator);
+        if let Some(slot) = out.get_mut(row) {
+            *slot = accumulator;
+        }
+    }
+    Ok(())
+}
+
+/// Expands `xi` into `(rho, K)` and derives the public/secret key pair.
+///
+/// # Errors
+///
+/// Rejects wrong output lengths and propagates sampling errors.
+pub fn keygen<P: MlDsaParams>(
+    xi: &[u8; 32],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+) -> Result<()> {
+    if public_key.len() != P::PUBLIC_KEY_BYTES || secret_key.len() != P::SECRET_KEY_BYTES {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    let (rho, rho_prime, key) = expand_seed(
+        xi,
+        u8::try_from(P::K).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+        u8::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+    )?;
+    let mut matrix = [zero_poly(); MAX_MATRIX];
+    let mut s1 = [zero_poly(); MAX_L];
+    let mut s2 = [zero_poly(); MAX_K];
+    let mut result =
+        expand_a::<P>(&rho, &mut matrix).and_then(|()| expand_s::<P>(&rho_prime, &mut s1, &mut s2));
+    let mut t = [zero_poly(); MAX_K];
+    if result.is_ok() {
+        result = matrix_times_vector::<P>(&matrix, &s1, &mut t);
+    }
+    if result.is_ok() {
+        add_noise::<P>(&mut t, &s2)?;
+        result = encode_keypair::<P>(&rho, &key, &mut t, &s1, &s2, public_key, secret_key);
+    }
+    for poly in s1.iter_mut().chain(s2.iter_mut()).chain(t.iter_mut()) {
+        pqcore_secret::zeroize_volatile_i32(poly);
+    }
+    result
+}
+
+/// Prepares `mu = H(tr || message)`.
+fn compute_mu(tr: &[u8; 64], message: &[u8], mu: &mut [u8; 64]) -> Result<()> {
+    let mut hasher = Shake256::new()?;
+    hasher.update(tr)?;
+    hasher.update(message)?;
+    hasher.squeeze(mu)
+}
+
+/// Signs a prepared message `M'`.
+///
+/// `rnd` is 32 random bytes for hedged signing or all zeros for
+/// deterministic signing. `message` is `M'`, already framed with context or
+/// pre-hash OID by the caller.
+///
+/// # Errors
+///
+/// Rejects malformed keys or signatures and propagates internal failures.
+pub fn sign<P: MlDsaParams>(
+    secret_key: &[u8],
+    message: &[u8],
+    rnd: &[u8; 32],
+    signature: &mut [u8],
+) -> Result<()> {
+    if signature.len() != signature_bytes::<P>()? {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    let (mut rho, mut key, mut tr) = ([0_u8; 32], [0_u8; 32], [0_u8; 64]);
+    let mut s1 = [zero_poly(); MAX_L];
+    let mut s2 = [zero_poly(); MAX_K];
+    let mut t0 = [zero_poly(); MAX_K];
+    sk_decode::<P>(
+        secret_key, &mut rho, &mut key, &mut tr, &mut s1, &mut s2, &mut t0,
+    )?;
+    let mut mu = [0_u8; 64];
+    compute_mu(&tr, message, &mut mu)?;
+    let mut rho_pp = [0_u8; 64];
+    {
+        let mut hasher = Shake256::new()?;
+        hasher.update(&key)?;
+        hasher.update(rnd)?;
+        hasher.update(&mu)?;
+        hasher.squeeze(&mut rho_pp)?;
+    }
+    let mut matrix = [zero_poly(); MAX_MATRIX];
+    expand_a::<P>(&rho, &mut matrix)?;
+    let mut s1_hat = [zero_poly(); MAX_L];
+    let mut s2_hat = [zero_poly(); MAX_K];
+    let mut t0_hat = [zero_poly(); MAX_K];
+    ntt_vector(&s1, &mut s1_hat)?;
+    ntt_vector(&s2, &mut s2_hat)?;
+    ntt_vector(&t0, &mut t0_hat)?;
+    let step = u16::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?;
+    let mut kappa = 0_u16;
+    let mut accepted = false;
+    let context = sign_context(&matrix, &s1_hat, &s2_hat, &t0_hat, &mu, &rho_pp);
+    for _ in 0..1000 {
+        if sign_attempt::<P>(&context, kappa, signature)? {
+            accepted = true;
+            break;
+        }
+        kappa = kappa.wrapping_add(step);
+    }
+    for poly in s1
+        .iter_mut()
+        .chain(s2.iter_mut())
+        .chain(t0.iter_mut())
+        .chain(s1_hat.iter_mut())
+        .chain(s2_hat.iter_mut())
+        .chain(t0_hat.iter_mut())
+    {
+        pqcore_secret::zeroize_volatile_i32(poly);
+    }
+    pqcore_secret::zeroize_volatile(&mut mu);
+    pqcore_secret::zeroize_volatile(&mut rho_pp);
+    pqcore_secret::zeroize_volatile(&mut key);
+    pqcore_secret::zeroize_volatile(&mut tr);
+    if accepted {
+        Ok(())
+    } else {
+        Err(Error::internal(DETAIL_ATTEMPTS))
+    }
+}
+
+/// Verifies a signature over a prepared message `M'`.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::AuthenticationFailed`] for an invalid signature and
+/// propagates malformed encodings.
+///
+/// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+pub fn verify<P: MlDsaParams>(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
+    if public_key.len() != P::PUBLIC_KEY_BYTES || signature.len() != signature_bytes::<P>()? {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    let mut rho = [0_u8; 32];
+    let mut t1 = [zero_poly(); MAX_K];
+    pk_decode::<P>(public_key, &mut rho, &mut t1)?;
+    let mut c_tilde = [0_u8; 64];
+    let mut z = [zero_poly(); MAX_L];
+    let mut hint = [zero_poly(); MAX_K];
+    sig_decode::<P>(
+        signature,
+        c_tilde.get_mut(..P::C_TILDE_BYTES).unwrap_or_default(),
+        &mut z,
+        &mut hint,
+    )?;
+    let mut tr = [0_u8; 64];
+    {
+        let mut hasher = Shake256::new()?;
+        hasher.update(public_key)?;
+        hasher.squeeze(&mut tr)?;
+    }
+    let mut mu = [0_u8; 64];
+    compute_mu(&tr, message, &mut mu)?;
+    let mut matrix = [zero_poly(); MAX_MATRIX];
+    expand_a::<P>(&rho, &mut matrix)?;
+    let mut c = sample_in_ball(c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(), P::TAU)?;
+    ntt(&mut c);
+    let mut z_hat = [zero_poly(); MAX_L];
+    ntt_vector(&z, &mut z_hat)?;
+    let mut t1_hat = [zero_poly(); MAX_K];
+    for (index, poly) in t1.iter().take(P::K).enumerate() {
+        if let Some(slot) = t1_hat.get_mut(index) {
+            for position in 0..N {
+                set(
+                    slot,
+                    position,
+                    get(poly, position).wrapping_shl(crate::rounding::D),
+                );
+            }
+            ntt(slot);
+        }
+    }
+    let mut w1 = [zero_poly(); MAX_K];
+    recompute_w1::<P>(&matrix, &c, &z_hat, &t1_hat, &hint, &mut w1)?;
+    check_challenge::<P>(
+        &mu,
+        &w1,
+        c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(),
+    )
+}
+
+fn expand_seed(xi: &[u8; 32], k: u8, l: u8) -> Result<([u8; 32], [u8; 64], [u8; 32])> {
+    let mut expanded = [0_u8; 128];
+    let mut hasher = Shake256::new()?;
+    hasher.update(xi)?;
+    hasher.update(&[k, l])?;
+    hasher.squeeze(&mut expanded)?;
+    let mut rho = [0_u8; 32];
+    let mut rho_prime = [0_u8; 64];
+    let mut key = [0_u8; 32];
+    rho.copy_from_slice(expanded.get(..32).ok_or(Error::internal(DETAIL_LENGTH))?);
+    rho_prime.copy_from_slice(expanded.get(32..96).ok_or(Error::internal(DETAIL_LENGTH))?);
+    key.copy_from_slice(
+        expanded
+            .get(96..128)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    );
+    zeroize_volatile(&mut expanded);
+    Ok((rho, rho_prime, key))
+}
+
+fn add_noise<P: MlDsaParams>(t: &mut [Poly], s2: &[Poly]) -> Result<()> {
+    for row in 0..P::K {
+        let poly = t.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?;
+        let noise = s2.get(row).ok_or(Error::internal(DETAIL_LENGTH))?;
+        for index in 0..N {
+            set(poly, index, add_mod_q(get(poly, index), get(noise, index)));
+        }
+    }
+    Ok(())
+}
+
+fn encode_keypair<P: MlDsaParams>(
+    rho: &[u8; 32],
+    key: &[u8; 32],
+    t: &mut [Poly],
+    s1: &[Poly],
+    s2: &[Poly],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+) -> Result<()> {
+    let mut t1 = [zero_poly(); MAX_K];
+    let mut t0 = [zero_poly(); MAX_K];
+    for row in 0..P::K {
+        let source = t.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?;
+        poly_canonical(source);
+        for index in 0..N {
+            let (high, low) = power2round(get(source, index));
+            set(
+                t1.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?,
+                index,
+                high,
+            );
+            set(
+                t0.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?,
+                index,
+                low,
+            );
+        }
+    }
+    let mut result = pk_encode::<P>(rho, &t1, public_key);
+    if result.is_ok() {
+        let mut tr = [0_u8; 64];
+        let mut hasher = Shake256::new()?;
+        hasher.update(public_key)?;
+        hasher.squeeze(&mut tr)?;
+        result = sk_encode::<P>(rho, key, &tr, s1, s2, &t0, secret_key);
+        zeroize_volatile(&mut tr);
+    }
+    for poly in t1.iter_mut().chain(t0.iter_mut()) {
+        pqcore_secret::zeroize_volatile_i32(poly);
+    }
+    result
+}
+
+fn ntt_vector(input: &[Poly], out: &mut [Poly]) -> Result<()> {
+    for index in 0..input.len().min(out.len()) {
+        if let (Some(source), Some(target)) = (input.get(index), out.get_mut(index)) {
+            *target = *source;
+            ntt(target);
+        }
+    }
+    Ok(())
+}
+
+fn high_bits_vector<P: MlDsaParams>(w: &[Poly], w1: &mut [Poly]) -> Result<()> {
+    for row in 0..P::K {
+        if let (Some(poly), Some(target)) = (w.get(row), w1.get_mut(row)) {
+            for index in 0..N {
+                set(target, index, high_bits(get(poly, index), P::GAMMA2));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn sample_challenge<P: MlDsaParams>(
+    mu: &[u8; 64],
+    w1: &[Poly],
+    c_tilde: &mut [u8; 64],
+    c_hat: &mut Poly,
+) -> Result<()> {
+    let mut encoded = [0_u8; 1024];
+    let w1_length = P::K
+        .checked_mul(P::W1_BITS)
+        .and_then(|value| value.checked_mul(32))
+        .ok_or(Error::overflow(DETAIL_LENGTH))?;
+    w1_encode::<P>(
+        w1,
+        encoded
+            .get_mut(..w1_length)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    )?;
+    let mut hasher = Shake256::new()?;
+    hasher.update(mu)?;
+    hasher.update(encoded.get(..w1_length).unwrap_or_default())?;
+    hasher.squeeze(
+        c_tilde
+            .get_mut(..P::C_TILDE_BYTES)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    )?;
+    *c_hat = sample_in_ball(c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(), P::TAU)?;
+    ntt(c_hat);
+    Ok(())
+}
+
+fn compute_z<P: MlDsaParams>(
+    y: &[Poly],
+    c_hat: &Poly,
+    s1_hat: &[Poly],
+) -> Result<Option<[Poly; MAX_L]>> {
+    let mut z = [zero_poly(); MAX_L];
+    for column in 0..P::L {
+        let mut cs1 = pointwise_mul(
+            c_hat,
+            s1_hat.get(column).ok_or(Error::internal(DETAIL_LENGTH))?,
+        );
+        inv_ntt(&mut cs1);
+        if let (Some(mask), Some(out)) = (y.get(column), z.get_mut(column)) {
+            for index in 0..N {
+                set(
+                    out,
+                    index,
+                    get(mask, index).wrapping_add(reduce32(get(&cs1, index))),
+                );
+            }
+        }
+    }
+    if max_norm(&z, P::L) >= P::GAMMA1.wrapping_sub(P::BETA) {
+        return Ok(None);
+    }
+    Ok(Some(z))
+}
+
+fn compute_w0<P: MlDsaParams>(
+    w: &[Poly],
+    c_hat: &Poly,
+    s2_hat: &[Poly],
+) -> Result<Option<([Poly; MAX_K], [Poly; MAX_K])>> {
+    let mut w0 = [zero_poly(); MAX_K];
+    let mut cs2_all = [zero_poly(); MAX_K];
+    for row in 0..P::K {
+        let mut cs2 = pointwise_mul(
+            c_hat,
+            s2_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
+        );
+        inv_ntt(&mut cs2);
+        if let Some(slot) = cs2_all.get_mut(row) {
+            *slot = cs2;
+        }
+        if let (Some(poly), Some(target)) = (w.get(row), w0.get_mut(row)) {
+            for index in 0..N {
+                let value = sub_mod_q(get(poly, index), reduce32(get(&cs2, index)));
+                set(target, index, low_bits(value, P::GAMMA2));
+            }
+        }
+    }
+    if max_norm(&w0, P::K) >= P::GAMMA2.wrapping_sub(P::BETA) {
+        return Ok(None);
+    }
+    Ok(Some((w0, cs2_all)))
+}
+
+fn compute_ct0<P: MlDsaParams>(c_hat: &Poly, t0_hat: &[Poly]) -> Result<Option<[Poly; MAX_K]>> {
+    let mut ct0 = [zero_poly(); MAX_K];
+    for row in 0..P::K {
+        let mut product = pointwise_mul(
+            c_hat,
+            t0_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
+        );
+        inv_ntt(&mut product);
+        if let Some(slot) = ct0.get_mut(row) {
+            for index in 0..N {
+                set(slot, index, reduce32(get(&product, index)));
+            }
+        }
+    }
+    if max_norm(&ct0, P::K) >= P::GAMMA2 {
+        return Ok(None);
+    }
+    Ok(Some(ct0))
+}
+
+fn build_hint<P: MlDsaParams>(
+    w: &[Poly],
+    cs2_all: &[Poly],
+    ct0: &[Poly],
+) -> Result<Option<[Poly; MAX_K]>> {
+    let mut hint = [zero_poly(); MAX_K];
+    for row in 0..P::K {
+        let ct0_poly = ct0.get(row).ok_or(Error::internal(DETAIL_LENGTH))?;
+        let w_poly = w.get(row).ok_or(Error::internal(DETAIL_LENGTH))?;
+        let cs2_poly = cs2_all.get(row).ok_or(Error::internal(DETAIL_LENGTH))?;
+        let target = hint.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?;
+        for index in 0..N {
+            let high = add_mod_q(
+                sub_mod_q(get(w_poly, index), reduce32(get(cs2_poly, index))),
+                get(ct0_poly, index),
+            );
+            set(
+                target,
+                index,
+                i32::from(make_hint(
+                    get(ct0_poly, index).wrapping_neg(),
+                    high,
+                    P::GAMMA2,
+                )),
+            );
+        }
+    }
+    if count_hints(&hint, P::K) > P::OMEGA {
+        return Ok(None);
+    }
+    Ok(Some(hint))
+}
+
+fn sign_context<'a>(
+    matrix: &'a [Poly],
+    s1_hat: &'a [Poly],
+    s2_hat: &'a [Poly],
+    t0_hat: &'a [Poly],
+    mu: &'a [u8; 64],
+    rho_pp: &'a [u8; 64],
+) -> SignContext<'a> {
+    SignContext {
+        matrix,
+        s1_hat,
+        s2_hat,
+        t0_hat,
+        mu,
+        rho_pp,
+    }
+}
+
+struct SignContext<'a> {
+    matrix: &'a [Poly],
+    s1_hat: &'a [Poly],
+    s2_hat: &'a [Poly],
+    t0_hat: &'a [Poly],
+    mu: &'a [u8; 64],
+    rho_pp: &'a [u8; 64],
+}
+
+fn sign_attempt<P: MlDsaParams>(
+    context: &SignContext<'_>,
+    kappa: u16,
+    signature: &mut [u8],
+) -> Result<bool> {
+    let mut y = [zero_poly(); MAX_L];
+    expand_mask(
+        context.rho_pp,
+        kappa,
+        P::GAMMA1,
+        y.get_mut(..P::L).unwrap_or_default(),
+    )?;
+    let mut w = [zero_poly(); MAX_K];
+    matrix_times_vector::<P>(context.matrix, &y, &mut w)?;
+    let mut w1 = [zero_poly(); MAX_K];
+    high_bits_vector::<P>(&w, &mut w1)?;
+    let mut c_tilde = [0_u8; 64];
+    let mut c_hat = zero_poly();
+    sample_challenge::<P>(context.mu, &w1, &mut c_tilde, &mut c_hat)?;
+    let Some(z) = compute_z::<P>(&y, &c_hat, context.s1_hat)? else {
+        return Ok(false);
+    };
+    let Some((_w0, cs2_all)) = compute_w0::<P>(&w, &c_hat, context.s2_hat)? else {
+        return Ok(false);
+    };
+    let Some(ct0) = compute_ct0::<P>(&c_hat, context.t0_hat)? else {
+        return Ok(false);
+    };
+    let Some(hint) = build_hint::<P>(&w, &cs2_all, &ct0)? else {
+        return Ok(false);
+    };
+    sig_encode::<P>(
+        c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(),
+        &z,
+        &hint,
+        signature,
+    )?;
+    Ok(true)
+}
+
+fn recompute_w1<P: MlDsaParams>(
+    matrix: &[Poly],
+    c_hat: &Poly,
+    z_hat: &[Poly],
+    t1_hat: &[Poly],
+    hint: &[Poly],
+    w1: &mut [Poly],
+) -> Result<()> {
+    for row in 0..P::K {
+        let mut accumulator = zero_poly();
+        for column in 0..P::L {
+            let index = matrix_index(row, column, P::L)?;
+            let a = matrix.get(index).ok_or(Error::internal(DETAIL_LENGTH))?;
+            let v = z_hat.get(column).ok_or(Error::internal(DETAIL_LENGTH))?;
+            pointwise_accumulate(&mut accumulator, a, v);
+        }
+        let product = pointwise_mul(
+            c_hat,
+            t1_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
+        );
+        for index in 0..N {
+            let value = sub_mod_q(get(&accumulator, index), get(&product, index));
+            set(&mut accumulator, index, value);
+        }
+        inv_ntt(&mut accumulator);
+        if let Some(target) = w1.get_mut(row) {
+            for index in 0..N {
+                let hint_value = u8::try_from(get(
+                    hint.get(row).ok_or(Error::internal(DETAIL_HINT))?,
+                    index,
+                ))
+                .unwrap_or(0);
+                set(
+                    target,
+                    index,
+                    use_hint(hint_value, get(&accumulator, index), P::GAMMA2),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_challenge<P: MlDsaParams>(mu: &[u8; 64], w1: &[Poly], c_tilde: &[u8]) -> Result<()> {
+    let mut encoded = [0_u8; 1024];
+    let w1_length = P::K
+        .checked_mul(P::W1_BITS)
+        .and_then(|value| value.checked_mul(32))
+        .ok_or(Error::overflow(DETAIL_LENGTH))?;
+    w1_encode::<P>(
+        w1,
+        encoded
+            .get_mut(..w1_length)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    )?;
+    let mut expected = [0_u8; 64];
+    {
+        let mut hasher = Shake256::new()?;
+        hasher.update(mu)?;
+        hasher.update(encoded.get(..w1_length).unwrap_or_default())?;
+        hasher.squeeze(
+            expected
+                .get_mut(..P::C_TILDE_BYTES)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        )?;
+    }
+    if eq_bytes(
+        expected.get(..P::C_TILDE_BYTES).unwrap_or_default(),
+        c_tilde,
+    ) {
+        Ok(())
+    } else {
+        Err(Error::authentication_failed(DETAIL_VERIFY))
+    }
+}
