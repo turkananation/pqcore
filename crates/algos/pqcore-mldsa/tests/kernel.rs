@@ -4,9 +4,10 @@ use pqcore_mldsa::ntt::{N, Poly, inv_ntt, ntt, pointwise_mul};
 use pqcore_mldsa::reduce::{Q, Q_I32, R, R2, montgomery_reduce, mul_mod, reduce32};
 
 fn canonical(value: i64) -> i32 {
-    let modulus = i64::from(Q_I32);
-    let reduced = value.wrapping_rem(modulus);
-    let positive = reduced.wrapping_add(modulus).wrapping_rem(modulus);
+    let reduced = value.wrapping_rem(8_380_417_i64);
+    let positive = reduced
+        .wrapping_add(8_380_417_i64)
+        .wrapping_rem(8_380_417_i64);
     i32::try_from(positive).unwrap_or_default()
 }
 
