@@ -19,6 +19,8 @@
 )]
 
 pub mod ntt;
+pub mod packing;
+pub mod params;
 pub mod reduce;
 pub mod rounding;
 pub mod sampling;
