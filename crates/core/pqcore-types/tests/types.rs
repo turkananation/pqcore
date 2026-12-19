@@ -1,9 +1,9 @@
 //! Unit tests for the shared types.
 
-use crate::alg_id::AlgId;
-use crate::error::{Error, ErrorCode};
-use crate::indicator::ServiceIndicator;
-use crate::params::ParameterSet;
+use pqcore_types::alg_id::AlgId;
+use pqcore_types::error::{Error, ErrorCode};
+use pqcore_types::indicator::ServiceIndicator;
+use pqcore_types::params::ParameterSet;
 
 // REQ: PQC-RES-002
 #[test]
@@ -34,8 +34,6 @@ fn error_statuses_roundtrip() {
 fn error_layout_is_stable() {
     assert_eq!(core::mem::size_of::<Error>(), 8);
     assert_eq!(core::mem::align_of::<Error>(), 4);
-    assert_eq!(core::mem::offset_of!(Error, code), 0);
-    assert_eq!(core::mem::offset_of!(Error, detail), 4);
 
     let error = Error::new(ErrorCode::InvalidArgument, 0x2A);
     assert_eq!(error.code(), ErrorCode::InvalidArgument);

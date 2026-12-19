@@ -15,19 +15,15 @@
     clippy::indexing_slicing
 )]
 
-#[cfg(test)]
-extern crate std;
-
 pub mod alg_id;
+pub mod entropy;
 pub mod error;
 pub mod indicator;
 pub mod params;
 pub mod traits;
 
-#[cfg(test)]
-mod tests;
-
 pub use alg_id::AlgId;
+pub use entropy::{EntropyDeclaration, EntropySourceClass, MIN_KEYGEN_ENTROPY_BITS};
 pub use error::{Error, ErrorCode, Result};
 pub use indicator::ServiceIndicator;
 pub use params::ParameterSet;

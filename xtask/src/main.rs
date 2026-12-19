@@ -7,6 +7,7 @@ mod deps;
 mod docs;
 mod hardware;
 mod registry;
+mod sbom;
 mod trace;
 mod verify;
 
@@ -32,6 +33,10 @@ fn main() -> ToolResult<()> {
         "verify" => verify::run_all(),
         "kat" => verify::kat(),
         "acvp" => verify::acvp(),
+        "sbom" => {
+            let check = arguments.next().as_deref() == Some("--check");
+            sbom::run(check)
+        }
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
@@ -51,4 +56,5 @@ fn print_help() {
     println!("  verify             run the local gate suite");
     println!("  kat                run the vector KAT suite");
     println!("  acvp               print the registry-driven ACVP plan");
+    println!("  sbom [--check]     generate (or verify) sbom/pqcore.spdx");
 }

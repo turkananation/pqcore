@@ -26,21 +26,24 @@ No third-party crate is inside the boundary.
 | pqcore-drbg | pqcore-types, pqcore-hash, pqcore-secret |
 | pqcore-registry | pqcore-types |
 | pqcore-module | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-drbg, pqcore-registry |
-| pqcore-mlkem | pqcore-types, pqcore-secret |
+| pqcore-mlkem | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-math |
 | pqcore-mldsa | pqcore-types, pqcore-secret |
 | pqcore-slhdsa, pqcore-lms, pqcore-xmss, pqcore-fndsa, pqcore-hqc | pqcore-types |
 | pqcore-platform-std | pqcore-types, pqcore-drbg, pqcore-module |
 | pqcore-platform-wasm, pqcore-platform-baremetal | pqcore-types, pqcore-drbg, pqcore-module |
+| pqcore-entropy | pqcore-types, pqcore-hash, pqcore-secret |
 | pqcore-hw-backend | pqcore-types, pqcore-math |
+| pqcore-mlkem-simd | pqcore-types, pqcore-math |
 | pqcore-ffi | pqcore-types, pqcore-module |
 | pqcore-ref | none |
-| pqcore-vectors | pqcore-types, pqcore-hash, pqcore-math, pqcore-ref |
+| pqcore-vectors | pqcore-types, pqcore-hash, pqcore-math, pqcore-mlkem, pqcore-secret, pqcore-ref |
 
 ## Host-only third-party crates
 
 | Crate | Version | Used by | Purpose | License |
 | --- | --- | --- | --- | --- |
 | toml | 1.2.3 | xtask | Registry parsing | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | xtask | SBOM generation from `cargo metadata` | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | pqcore-vectors | KAT loading | MIT OR Apache-2.0 |
 | hex | 0.4.3 | pqcore-vectors | Vector decoding | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | pqcore-vectors | Differential oracle | MIT OR Apache-2.0 |

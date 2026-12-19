@@ -1,9 +1,10 @@
-//! Keccak-f\[1600\], the FIPS 202 sponge, SHA3-256/512, and SHAKE128/256.
+//! Keccak-f\[1600\], the FIPS 202 sponge, SHA-3, and SHAKE.
 //!
-//! All lane and buffer access goes through `get`/`get_mut`; all index
+//! All lane and buffer access goes through checked accessors; all index
 //! arithmetic uses explicit wrapping operations, so malformed lengths cannot
-//! panic or overflow.
+//! panic or overflow. Sponge state is volatile-zeroized on drop.
 
+use pqcore_secret::zeroize_volatile_u64;
 use pqcore_types::error::{Error, Result};
 use pqcore_types::traits::{Hash, Xof};
 
@@ -15,10 +16,18 @@ pub type State = [u64; STATE_LANES];
 const ROUNDS: usize = 24;
 /// Maximum sponge rate in bytes.
 pub const MAX_RATE_BYTES: usize = 200;
-const SHAKE128_RATE: usize = 168;
-const SHAKE256_RATE: usize = 136;
-const SHA3_256_RATE: usize = 136;
-const SHA3_512_RATE: usize = 72;
+/// SHA3-224 sponge rate in bytes.
+pub const SHA3_224_RATE: usize = 144;
+/// SHA3-256 sponge rate in bytes.
+pub const SHA3_256_RATE: usize = 136;
+/// SHA3-384 sponge rate in bytes.
+pub const SHA3_384_RATE: usize = 104;
+/// SHA3-512 sponge rate in bytes.
+pub const SHA3_512_RATE: usize = 72;
+/// SHAKE128 sponge rate in bytes.
+pub const SHAKE128_RATE: usize = 168;
+/// SHAKE256 sponge rate in bytes.
+pub const SHAKE256_RATE: usize = 136;
 const SHAKE_DOMAIN: u8 = 0x1F;
 const SHA3_DOMAIN: u8 = 0x06;
 
@@ -77,8 +86,7 @@ fn rotation(index: usize) -> u32 {
     }
 }
 
-fn theta(state: &mut State) {
-    let mut parity = [0_u64; 5];
+fn theta(state: &mut State, parity: &mut [u64; 5], delta: &mut [u64; 5]) {
     for (x, slot) in parity.iter_mut().enumerate() {
         *slot = lane(state, x)
             ^ lane(state, x.wrapping_add(5_usize))
@@ -86,7 +94,6 @@ fn theta(state: &mut State) {
             ^ lane(state, x.wrapping_add(15_usize))
             ^ lane(state, x.wrapping_add(20_usize));
     }
-    let mut delta = [0_u64; 5];
     for (x, slot) in delta.iter_mut().enumerate() {
         let previous = match parity.get(x.wrapping_add(4_usize).wrapping_rem(5_usize)) {
             Some(value) => *value,
@@ -110,8 +117,7 @@ fn theta(state: &mut State) {
     }
 }
 
-fn rho_and_pi(state: &mut State) {
-    let mut permuted = [0_u64; STATE_LANES];
+fn rho_and_pi(state: &mut State, permuted: &mut State) {
     for y in 0..5_usize {
         for x in 0..5_usize {
             let source = x.wrapping_add(5_usize.wrapping_mul(y));
@@ -122,7 +128,7 @@ fn rho_and_pi(state: &mut State) {
                 .wrapping_rem(5_usize);
             let destination = destination_x.wrapping_add(5_usize.wrapping_mul(destination_y));
             let value = lane(state, source).rotate_left(rotation(source));
-            set_lane(&mut permuted, destination, value);
+            set_lane(permuted, destination, value);
         }
     }
     for (destination, source) in state.iter_mut().zip(permuted.iter()) {
@@ -130,8 +136,7 @@ fn rho_and_pi(state: &mut State) {
     }
 }
 
-fn chi(state: &mut State) {
-    let mut result = [0_u64; STATE_LANES];
+fn chi(state: &mut State, result: &mut State) {
     for y in 0..5_usize {
         for x in 0..5_usize {
             let index = x.wrapping_add(5_usize.wrapping_mul(y));
@@ -144,7 +149,7 @@ fn chi(state: &mut State) {
                 .wrapping_rem(5_usize)
                 .wrapping_add(5_usize.wrapping_mul(y));
             let value = lane(state, index) ^ ((!lane(state, next)) & lane(state, next_next));
-            set_lane(&mut result, index, value);
+            set_lane(result, index, value);
         }
     }
     for (destination, source) in state.iter_mut().zip(result.iter()) {
@@ -162,12 +167,86 @@ fn iota(state: &mut State, round: usize) {
 
 /// Applies all 24 Keccak-f\[1600\] rounds in place.
 pub fn keccak_f1600(state: &mut State) {
+    // Scratch buffers hold secret-derived state. Each is fully overwritten per
+    // round, and all are volatile-zeroized once after the final round so no
+    // copy of the state survives the permutation.
+    let mut parity = [0_u64; 5];
+    let mut delta = [0_u64; 5];
+    let mut permuted = [0_u64; STATE_LANES];
+    let mut result = [0_u64; STATE_LANES];
     for round in 0..ROUNDS {
-        theta(state);
-        rho_and_pi(state);
-        chi(state);
+        theta(state, &mut parity, &mut delta);
+        rho_and_pi(state, &mut permuted);
+        chi(state, &mut result);
         iota(state, round);
     }
+    zeroize_volatile_u64(&mut parity);
+    zeroize_volatile_u64(&mut delta);
+    zeroize_volatile_u64(&mut permuted);
+    zeroize_volatile_u64(&mut result);
+}
+
+pub(crate) fn valid_rate(rate: usize) -> bool {
+    rate > 0 && rate <= MAX_RATE_BYTES && rate.is_multiple_of(8)
+}
+
+/// Validates the two padding positions for a sponge in a given state.
+///
+/// Returns `(domain_position, final_bit_position)` when `position < rate` and
+/// `rate` is a valid sponge rate.
+pub(crate) fn padding_positions(position: usize, rate: usize) -> Option<(usize, usize)> {
+    if valid_rate(rate) && position < rate {
+        Some((position, rate.wrapping_sub(1)))
+    } else {
+        None
+    }
+}
+
+/// Returns the byte position to read from the current squeeze block.
+///
+/// Returns `None` unless `position < rate` and both indices fit the state.
+pub(crate) fn squeeze_position(position: usize, rate: usize) -> Option<usize> {
+    if valid_rate(rate) && position < rate && position < MAX_RATE_BYTES {
+        Some(position)
+    } else {
+        None
+    }
+}
+
+/// Advances a validated squeeze position without wrapping past `rate`.
+pub(crate) fn advance_squeeze_position(position: usize, rate: usize) -> Option<usize> {
+    if squeeze_position(position, rate).is_some() {
+        let next = position.wrapping_add(1);
+        Some(next)
+    } else {
+        None
+    }
+}
+
+fn lane_index(position: usize) -> Option<usize> {
+    let index = position.wrapping_div(8);
+    if index < STATE_LANES {
+        Some(index)
+    } else {
+        None
+    }
+}
+
+fn byte_shift(position: usize) -> Option<u32> {
+    let bits = position.wrapping_rem(8).wrapping_mul(8);
+    u32::try_from(bits).ok()
+}
+
+fn squeeze_byte(state: &State, position: usize) -> Result<u8> {
+    let index = lane_index(position).ok_or(Error::internal(DETAIL_STATE))?;
+    let shift = byte_shift(position).ok_or(Error::internal(DETAIL_STATE))?;
+    let shifted = lane(state, index)
+        .checked_shr(shift)
+        .ok_or(Error::internal(DETAIL_STATE))?;
+    // Branchless narrowing: the mask guarantees a value below 256, and a
+    // fallible conversion would branch on secret-derived bits.
+    let [byte, _, _, _, _, _, _, _] = (shifted & 0xFF).to_le_bytes();
+    Ok(byte)
 }
 
 /// Sponge construction over Keccak-f\[1600\].
@@ -187,7 +266,7 @@ impl KeccakSponge {
     /// Rejects a zero rate, a rate above 200, or a rate that is not a multiple
     /// of eight.
     pub fn new(rate: usize, domain: u8) -> Result<Self> {
-        if rate == 0 || rate > MAX_RATE_BYTES || !rate.is_multiple_of(8) {
+        if !valid_rate(rate) {
             return Err(Error::invalid_argument(DETAIL_RATE));
         }
         Ok(Self {
@@ -204,6 +283,16 @@ impl KeccakSponge {
         self.rate
     }
 
+    /// Returns `true` once finalization has started squeezing.
+    pub const fn is_squeezing(&self) -> bool {
+        self.squeezing
+    }
+
+    /// Returns the current block position.
+    pub const fn position(&self) -> usize {
+        self.position
+    }
+
     /// Absorbs bytes while the sponge is absorbing.
     ///
     /// # Errors
@@ -214,8 +303,11 @@ impl KeccakSponge {
             return Err(Error::invalid_state(DETAIL_STATE));
         }
         for byte in data {
-            self.xor_at(self.position, *byte);
-            self.position = self.position.wrapping_add(1_usize);
+            let position =
+                squeeze_position(self.position, self.rate).ok_or(Error::internal(DETAIL_STATE))?;
+            self.xor_at(position, *byte)?;
+            self.position = advance_squeeze_position(position, self.rate)
+                .ok_or(Error::internal(DETAIL_STATE))?;
             if self.position == self.rate {
                 self.permute();
                 self.position = 0;
@@ -233,10 +325,10 @@ impl KeccakSponge {
         if self.squeezing {
             return Err(Error::invalid_state(DETAIL_STATE));
         }
-        let suffix_position = self.position;
-        let final_position = self.rate.saturating_sub(1);
-        self.xor_at(suffix_position, self.domain);
-        self.xor_at(final_position, 0x80);
+        let (suffix_position, final_position) =
+            padding_positions(self.position, self.rate).ok_or(Error::internal(DETAIL_STATE))?;
+        self.xor_at(suffix_position, self.domain)?;
+        self.xor_at(final_position, 0x80)?;
         self.permute();
         self.position = 0;
         self.squeezing = true;
@@ -257,20 +349,11 @@ impl KeccakSponge {
                 self.permute();
                 self.position = 0;
             }
-            let lane_index = self.position.wrapping_div(8);
-            let shift = match u32::try_from(self.position.wrapping_rem(8).wrapping_mul(8)) {
-                Ok(shift) => shift,
-                Err(_) => return Err(Error::internal(DETAIL_LENGTH)),
-            };
-            let value = u8::try_from(
-                lane(&self.state, lane_index)
-                    .checked_shr(shift)
-                    .unwrap_or(0)
-                    & 0xFF,
-            )
-            .unwrap_or_default();
-            *destination = value;
-            self.position = self.position.wrapping_add(1_usize);
+            let position =
+                squeeze_position(self.position, self.rate).ok_or(Error::internal(DETAIL_STATE))?;
+            *destination = squeeze_byte(&self.state, position)?;
+            self.position = advance_squeeze_position(position, self.rate)
+                .ok_or(Error::internal(DETAIL_STATE))?;
         }
         Ok(())
     }
@@ -279,225 +362,204 @@ impl KeccakSponge {
         keccak_f1600(&mut self.state);
     }
 
-    fn xor_at(&mut self, position: usize, byte: u8) {
+    fn xor_at(&mut self, position: usize, byte: u8) -> Result<()> {
         if position >= self.rate {
-            return;
+            return Err(Error::internal(DETAIL_STATE));
         }
-        let lane_index = position.wrapping_div(8);
-        let shift = match u32::try_from(position.wrapping_rem(8).wrapping_mul(8)) {
-            Ok(shift) => shift,
-            Err(_) => return,
-        };
-        let value = match u64::from(byte).checked_shl(shift) {
-            Some(value) => value,
-            None => return,
-        };
-        if let Some(lane) = self.state.get_mut(lane_index) {
+        let index = lane_index(position).ok_or(Error::internal(DETAIL_STATE))?;
+        let shift = byte_shift(position).ok_or(Error::internal(DETAIL_STATE))?;
+        let value = u64::from(byte)
+            .checked_shl(shift)
+            .ok_or(Error::internal(DETAIL_STATE))?;
+        if let Some(lane) = self.state.get_mut(index) {
             *lane ^= value;
+            Ok(())
+        } else {
+            Err(Error::internal(DETAIL_STATE))
         }
     }
 }
 
-/// SHA3-256.
-pub struct Sha3_256 {
+impl Drop for KeccakSponge {
+    fn drop(&mut self) {
+        zeroize_volatile_u64(&mut self.state);
+    }
+}
+
+macro_rules! sha3_type {
+    ($name:ident, $rate:expr, $output:expr, $doc:expr) => {
+        #[doc = $doc]
+        pub struct $name {
+            sponge: KeccakSponge,
+        }
+
+        impl $name {
+            /// Creates an empty instance.
+            ///
+            /// # Errors
+            ///
+            /// Propagates sponge configuration errors.
+            pub fn new() -> Result<Self> {
+                Ok(Self {
+                    sponge: KeccakSponge::new($rate, SHA3_DOMAIN)?,
+                })
+            }
+
+            /// Absorbs input.
+            ///
+            /// # Errors
+            ///
+            /// Propagates sponge state errors.
+            pub fn update(&mut self, data: &[u8]) -> Result<()> {
+                self.sponge.absorb(data)
+            }
+
+            /// Finalizes and returns the digest.
+            ///
+            /// # Errors
+            ///
+            /// Propagates sponge state errors.
+            pub fn digest(mut self) -> Result<[u8; $output]> {
+                self.sponge.finalize()?;
+                let mut out = [0_u8; $output];
+                self.sponge.squeeze(&mut out)?;
+                Ok(out)
+            }
+        }
+
+        impl Hash for $name {
+            const OUTPUT_BYTES: usize = $output;
+
+            fn hash(input: &[u8], out: &mut [u8]) -> Result<()> {
+                if out.len() != Self::OUTPUT_BYTES {
+                    return Err(Error::invalid_length(DETAIL_LENGTH));
+                }
+                let mut instance = Self::new()?;
+                instance.update(input)?;
+                let digest = instance.digest()?;
+                out.copy_from_slice(&digest);
+                Ok(())
+            }
+        }
+    };
+}
+
+sha3_type!(Sha3_224, SHA3_224_RATE, 28, "SHA3-224.");
+sha3_type!(Sha3_256, SHA3_256_RATE, 32, "SHA3-256.");
+sha3_type!(Sha3_384, SHA3_384_RATE, 48, "SHA3-384.");
+sha3_type!(Sha3_512, SHA3_512_RATE, 64, "SHA3-512.");
+
+/// Finalized SHAKE state that supports incremental output.
+pub struct ShakeReader {
     sponge: KeccakSponge,
 }
 
-impl Sha3_256 {
-    /// Creates an empty SHA3-256 instance.
+impl ShakeReader {
+    /// Squeezes the next `out.len()` bytes of output.
     ///
-    /// # Errors
-    ///
-    /// Propagates sponge configuration errors.
-    pub fn new() -> Result<Self> {
-        Ok(Self {
-            sponge: KeccakSponge::new(SHA3_256_RATE, SHA3_DOMAIN)?,
-        })
-    }
-
-    /// Absorbs input.
+    /// Repeated calls concatenate to the one-shot output. A zero-length call
+    /// is a no-op.
     ///
     /// # Errors
     ///
     /// Propagates sponge state errors.
-    pub fn update(&mut self, data: &[u8]) -> Result<()> {
-        self.sponge.absorb(data)
-    }
-
-    /// Finalizes and returns the 32-byte digest.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge state errors.
-    pub fn digest(mut self) -> Result<[u8; 32]> {
-        self.sponge.finalize()?;
-        let mut out = [0_u8; 32];
-        self.sponge.squeeze(&mut out)?;
-        Ok(out)
-    }
-}
-
-/// SHA3-512.
-pub struct Sha3_512 {
-    sponge: KeccakSponge,
-}
-
-impl Sha3_512 {
-    /// Creates an empty SHA3-512 instance.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge configuration errors.
-    pub fn new() -> Result<Self> {
-        Ok(Self {
-            sponge: KeccakSponge::new(SHA3_512_RATE, SHA3_DOMAIN)?,
-        })
-    }
-
-    /// Absorbs input.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge state errors.
-    pub fn update(&mut self, data: &[u8]) -> Result<()> {
-        self.sponge.absorb(data)
-    }
-
-    /// Finalizes and returns the 64-byte digest.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge state errors.
-    pub fn digest(mut self) -> Result<[u8; 64]> {
-        self.sponge.finalize()?;
-        let mut out = [0_u8; 64];
-        self.sponge.squeeze(&mut out)?;
-        Ok(out)
-    }
-}
-
-/// SHAKE128.
-pub struct Shake128 {
-    sponge: KeccakSponge,
-}
-
-impl Shake128 {
-    /// Creates an empty SHAKE128 instance.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge configuration errors.
-    pub fn new() -> Result<Self> {
-        Ok(Self {
-            sponge: KeccakSponge::new(SHAKE128_RATE, SHAKE_DOMAIN)?,
-        })
-    }
-
-    /// Absorbs input.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge state errors.
-    pub fn update(&mut self, data: &[u8]) -> Result<()> {
-        self.sponge.absorb(data)
-    }
-
-    /// Finalizes and squeezes `out`.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge state errors.
-    pub fn squeeze(mut self, out: &mut [u8]) -> Result<()> {
-        self.sponge.finalize()?;
+    pub fn squeeze(&mut self, out: &mut [u8]) -> Result<()> {
         self.sponge.squeeze(out)
     }
 }
 
-/// SHAKE256.
-pub struct Shake256 {
-    sponge: KeccakSponge,
-}
-
-impl Shake256 {
-    /// Creates an empty SHAKE256 instance.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge configuration errors.
-    pub fn new() -> Result<Self> {
-        Ok(Self {
-            sponge: KeccakSponge::new(SHAKE256_RATE, SHAKE_DOMAIN)?,
-        })
-    }
-
-    /// Absorbs input.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge state errors.
-    pub fn update(&mut self, data: &[u8]) -> Result<()> {
-        self.sponge.absorb(data)
-    }
-
-    /// Finalizes and squeezes `out`.
-    ///
-    /// # Errors
-    ///
-    /// Propagates sponge state errors.
-    pub fn squeeze(mut self, out: &mut [u8]) -> Result<()> {
-        self.sponge.finalize()?;
-        self.sponge.squeeze(out)
-    }
-}
-
-impl Hash for Sha3_256 {
-    const OUTPUT_BYTES: usize = 32;
-
-    fn hash(input: &[u8], out: &mut [u8]) -> Result<()> {
-        if out.len() != Self::OUTPUT_BYTES {
-            return Err(Error::invalid_length(DETAIL_LENGTH));
+macro_rules! shake_type {
+    ($name:ident, $rate:expr, $doc:expr) => {
+        #[doc = $doc]
+        pub struct $name {
+            sponge: KeccakSponge,
         }
-        let mut instance = Self::new()?;
-        instance.update(input)?;
-        let digest = instance.digest()?;
-        out.copy_from_slice(&digest);
-        Ok(())
+
+        impl $name {
+            /// Creates an empty instance.
+            ///
+            /// # Errors
+            ///
+            /// Propagates sponge configuration errors.
+            pub fn new() -> Result<Self> {
+                Ok(Self {
+                    sponge: KeccakSponge::new($rate, SHAKE_DOMAIN)?,
+                })
+            }
+
+            /// Absorbs input.
+            ///
+            /// # Errors
+            ///
+            /// Propagates sponge state errors.
+            pub fn update(&mut self, data: &[u8]) -> Result<()> {
+                self.sponge.absorb(data)
+            }
+
+            /// Finalizes and returns an incremental output reader.
+            ///
+            /// # Errors
+            ///
+            /// Propagates sponge state errors.
+            pub fn finalize(mut self) -> Result<ShakeReader> {
+                self.sponge.finalize()?;
+                Ok(ShakeReader {
+                    sponge: self.sponge,
+                })
+            }
+
+            /// Finalizes and squeezes `out` in one call.
+            ///
+            /// # Errors
+            ///
+            /// Propagates sponge state errors.
+            pub fn squeeze(self, out: &mut [u8]) -> Result<()> {
+                let mut reader = self.finalize()?;
+                reader.squeeze(out)
+            }
+        }
+
+        impl Xof for $name {
+            fn squeeze(input: &[u8], out: &mut [u8]) -> Result<()> {
+                if out.is_empty() {
+                    return Err(Error::invalid_length(DETAIL_LENGTH));
+                }
+                let mut instance = Self::new()?;
+                instance.update(input)?;
+                Self::squeeze(instance, out)
+            }
+        }
+    };
+}
+
+shake_type!(Shake128, SHAKE128_RATE, "SHAKE128.");
+shake_type!(Shake256, SHAKE256_RATE, "SHAKE256.");
+
+/// Returns the rate configured for a named FIPS 202 function.
+///
+/// Returns `None` for an unknown name. Supported names are `SHA3-224`,
+/// `SHA3-256`, `SHA3-384`, `SHA3-512`, `SHAKE128`, and `SHAKE256`.
+pub const fn named_rate(name: &str) -> Option<usize> {
+    match name.as_bytes() {
+        b"SHA3-224" => Some(SHA3_224_RATE),
+        b"SHA3-256" => Some(SHA3_256_RATE),
+        b"SHA3-384" => Some(SHA3_384_RATE),
+        b"SHA3-512" => Some(SHA3_512_RATE),
+        b"SHAKE128" => Some(SHAKE128_RATE),
+        b"SHAKE256" => Some(SHAKE256_RATE),
+        _ => None,
     }
 }
 
-impl Hash for Sha3_512 {
-    const OUTPUT_BYTES: usize = 64;
-
-    fn hash(input: &[u8], out: &mut [u8]) -> Result<()> {
-        if out.len() != Self::OUTPUT_BYTES {
-            return Err(Error::invalid_length(DETAIL_LENGTH));
-        }
-        let mut instance = Self::new()?;
-        instance.update(input)?;
-        let digest = instance.digest()?;
-        out.copy_from_slice(&digest);
-        Ok(())
+#[cfg(kani)]
+impl KeccakSponge {
+    /// Test hook exposing the internal block position to Kani proofs.
+    pub(crate) const fn proof_position(&self) -> usize {
+        self.position
     }
-}
 
-impl Xof for Shake128 {
-    fn squeeze(input: &[u8], out: &mut [u8]) -> Result<()> {
-        if out.is_empty() {
-            return Err(Error::invalid_length(DETAIL_LENGTH));
-        }
-        let mut instance = Self::new()?;
-        instance.update(input)?;
-        Shake128::squeeze(instance, out)
-    }
-}
-
-impl Xof for Shake256 {
-    fn squeeze(input: &[u8], out: &mut [u8]) -> Result<()> {
-        if out.is_empty() {
-            return Err(Error::invalid_length(DETAIL_LENGTH));
-        }
-        let mut instance = Self::new()?;
-        instance.update(input)?;
-        Shake256::squeeze(instance, out)
+    /// Test hook exposing the internal squeezing flag to Kani proofs.
+    pub(crate) const fn proof_squeezing(&self) -> bool {
+        self.squeezing
     }
 }

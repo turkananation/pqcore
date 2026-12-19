@@ -17,6 +17,11 @@
 use std::fs;
 use std::path::Path;
 
+pub mod fips202;
+pub mod mlkem;
+mod oracle;
+pub mod sp800_185;
+
 use pqcore_hash::{Sha3_256, Sha256};
 use pqcore_types::{Error, Result};
 
@@ -200,39 +205,4 @@ pub fn differential_sha3_256(corpus: &[Vec<u8>]) -> Result<usize> {
         checked = checked.wrapping_add(1);
     }
     Ok(checked)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        deterministic_corpus, differential_sha3_256, differential_sha256, load_kat, run_kat,
-    };
-
-    // REQ: PQC-VER-003
-    #[test]
-    fn checked_in_kat_file_runs() -> pqcore_types::Result<()> {
-        let vectors = load_kat(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/testdata/sha256-abc.json"
-        ))?;
-        assert_eq!(vectors.len(), 1);
-        assert_eq!(run_kat(&vectors), Ok(1));
-        Ok(())
-    }
-
-    // REQ: PQC-VER-003
-    #[test]
-    fn missing_files_and_unknown_algorithms_error() {
-        assert!(load_kat("/nonexistent/vector.json").is_err());
-    }
-
-    // REQ: PQC-VER-003
-    #[test]
-    fn differential_corpus_agrees_with_both_oracles() -> pqcore_types::Result<()> {
-        let corpus = deterministic_corpus(48);
-        assert_eq!(corpus.len(), 48);
-        assert_eq!(differential_sha256(&corpus), Ok(48));
-        assert_eq!(differential_sha3_256(&corpus), Ok(48));
-        Ok(())
-    }
 }

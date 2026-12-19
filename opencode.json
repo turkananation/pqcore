@@ -1,0 +1,123 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "timeout": {
+      "startup": 30000,
+      "catalog": 30000,
+      "execution": 120000
+    },
+    "servers": {
+      "rust-analyzer": {
+        "type": "local",
+        "command": [
+          "rust-analyzer-mcp",
+          "--config",
+          "check.command=clippy",
+          "--config",
+          "check.extraArgs=[\"--all-targets\"]"
+        ],
+        "cwd": ".",
+        "codemode": false,
+        "environment": {
+          "RUST_LOG": "warn"
+        },
+        "timeout": {
+          "startup": 60000,
+          "catalog": 30000,
+          "execution": 300000
+        }
+      },
+      "semgrep": {
+        "type": "local",
+        "command": [
+          "env",
+          "-u",
+          "SEMGREP_APP_TOKEN",
+          "-u",
+          "SEMGREP_ACCESS_TOKEN",
+          "uvx",
+          "--offline",
+          "--from",
+          "semgrep==1.190.0",
+          "semgrep",
+          "mcp",
+          "-t",
+          "stdio"
+        ],
+        "cwd": ".",
+        "codemode": false,
+        "environment": {
+          "SEMGREP_SEND_METRICS": "off",
+          "SEMGREP_ENABLE_VERSION_CHECK": "0",
+          "SEMGREP_FINDINGS_DISABLED": "true",
+          "SEMGREP_RULE_SCHEMA_DISABLED": "true",
+          "SEMGREP_SCAN_REMOTE_DISABLED": "true",
+          "SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED": "true"
+        },
+        "timeout": {
+          "startup": 60000,
+          "catalog": 30000,
+          "execution": 300000
+        }
+      },
+      "github": {
+        "type": "local",
+        "command": ["sh", "./scripts/mcp-github.sh"],
+        "cwd": ".",
+        "codemode": false,
+        "timeout": {
+          "startup": 30000,
+          "catalog": 30000,
+          "execution": 60000
+        }
+      }
+    }
+  },
+  "permissions": [
+    {
+      "action": "semgrep_semgrep_findings",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "semgrep_semgrep_rule_schema",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "semgrep_semgrep_scan_supply_chain",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "semgrep_semgrep_scan_remote",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "semgrep_semgrep_whoami",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "github_create_*",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "github_update_*",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "github_delete_*",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "github_merge_*",
+      "resource": "*",
+      "effect": "deny"
+    }
+  ]
+}

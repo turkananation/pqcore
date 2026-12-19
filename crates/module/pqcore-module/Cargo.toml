@@ -23,6 +23,7 @@ pqcore-secret.workspace = true
 pqcore-hash.workspace = true
 pqcore-drbg.workspace = true
 pqcore-registry.workspace = true
+pqcore-mlkem.workspace = true
 
 [lints]
 workspace = true

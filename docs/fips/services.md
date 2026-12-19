@@ -6,7 +6,15 @@ Every service returns `PQCORE_*` status. Cryptographic services also return a
 | Service (C ABI) | Rust API | Input | Output | Indicator source | Preconditions |
 | --- | --- | --- | --- | --- | --- |
 | `pqcore_module_sha256` | `Operational::sha256` | message | 32 B | registry `SHA-256` | Operational |
+| n/a (Rust only) | `Operational::sha512` | message | 64 B | registry `SHA-512` | Operational |
+| n/a (Rust only) | `Operational::sha224` | message | 28 B | registry `SHA-224` | Operational |
+| n/a (Rust only) | `Operational::sha384` | message | 48 B | registry `SHA-384` | Operational |
+| n/a (Rust only) | `Operational::sha512_224` | message | 28 B | registry `SHA-512/224` | Operational |
+| n/a (Rust only) | `Operational::sha512_256` | message | 32 B | registry `SHA-512/256` | Operational |
+| n/a (Rust only) | `Operational::sha3_224` | message | 28 B | registry `SHA3-224` | Operational |
 | n/a (Rust only) | `Operational::sha3_256` | message | 32 B | registry `SHA3-256` | Operational |
+| n/a (Rust only) | `Operational::sha3_384` | message | 48 B | registry `SHA3-384` | Operational |
+| n/a (Rust only) | `Operational::sha3_512` | message | 64 B | registry `SHA3-512` | Operational |
 | n/a (Rust only) | `Operational::shake128` | message | XOF bytes | registry `SHAKE128` | Operational |
 | n/a (Rust only) | `Operational::hmac_sha256` | key, message | 32 B | registry `HMAC-SHA256` | Operational |
 | `pqcore_module_random_bytes` | `Operational::random_bytes` | length | random bytes | registry `HMAC_DRBG-SHA256` | Operational, DRBG seeded |

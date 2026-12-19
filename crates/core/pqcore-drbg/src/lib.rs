@@ -18,12 +18,6 @@
     clippy::indexing_slicing
 )]
 
-#[cfg(test)]
-extern crate std;
-
-#[cfg(test)]
-mod tests;
-
 use pqcore_hash::hmac_sha256;
 use pqcore_secret::{SecretBytes, zeroize_volatile};
 use pqcore_types::error::{Error, Result};

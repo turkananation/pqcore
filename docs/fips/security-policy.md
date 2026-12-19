@@ -38,21 +38,28 @@ boundary and are unreachable from module services.
 
 ## 4. Services
 
-See `docs/fips/services.md`. The module exposes SHA-256, SHA3-256, SHAKE128,
-HMAC-SHA256, DRBG output, DRBG reseed, on-demand self-test, and zeroization.
+See `docs/fips/services.md`. The module exposes SHA-224/256/384/512,
+SHA-512/224, SHA-512/256, SHA3-224/256/384/512, SHAKE128/256, HMAC-SHA256,
+DRBG output, DRBG reseed, ML-KEM-512/768/1024 key generation, encapsulation,
+and decapsulation, on-demand self-test, and zeroization. Every service returns a
+`NonApproved` indicator because all registry rows are `draft`.
 
 ## 5. SSPs and zeroization
 
 See `docs/fips/ssp.md`. DRBG key/value state is held in `SecretBytes`, which
 zeroizes with volatile writes on drop, on explicit service, and on error.
-Seed material is zeroized after use.
+Seed material is zeroized after use. Hash sponge state, HMAC pads, SHA-2
+state, and ML-KEM working polynomials are zeroized through the owned volatile
+primitives on their exit paths; a complete module-wide audit remains open.
 
 ## 6. Self-tests
 
 See `docs/fips/self-tests.md`. The software integrity test runs before any
-service, followed by CASTs for SHA-256, SHA-512, SHA3-256, SHAKE128,
-HMAC-SHA256, and HMAC_DRBG. Any failure latches the error state and zeroizes
-the DRBG.
+service, followed by 17 CASTs: the SHA-2 family (SHA-224/256/384/512,
+SHA-512/224, SHA-512/256), SHA3-224/256/384/512, SHAKE128/256, HMAC-SHA256,
+HMAC_DRBG, and ML-KEM-512/768/1024. Any failure
+latches the error state and zeroizes the DRBG. Pairwise consistency tests for
+ML-KEM key generation are not implemented (open gap).
 
 ## 7. Operational environments
 
@@ -61,9 +68,11 @@ the DRBG.
 | `pqcore-platform-std` | Unix-like host with OS entropy and file-backed integrity region | Built and unit-tested locally |
 | `pqcore-platform-wasm` | wasm32 host with host-supplied entropy and image | Provided; not tested on wasm |
 | `pqcore-platform-baremetal` | Board with firmware-supplied entropy and mapped image | Provided; not tested on hardware |
+| `pqcore-entropy` | Health-tested/conditioned sources over QRNG transport, generic TRNG, Android/iOS/Windows CSPRNG callbacks, and mixed sources | Mock-tested; no physical source or device |
+| `pqcore-platform-std` on Windows | No direct OS entropy source | Use `WindowsCsprng` callback; not built on Windows |
 
 Each environment needs its own assessment. Only the local x86_64 Linux
-environment is exercised in this repository.
+environment is exercised in this repository; aarch64 is cross-checked only.
 
 ## 8. Physical security
 

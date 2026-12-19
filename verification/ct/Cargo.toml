@@ -1,0 +1,16 @@
+[package]
+name = "pqcore-ct-harness"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pqcore-ct = { path = "../../crates/core/pqcore-ct" }
+pqcore-hash = { path = "../../crates/core/pqcore-hash" }
+pqcore-math = { path = "../../crates/core/pqcore-math" }
+pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
+pqcore-mlkem-simd = { path = "../../crates/simd/pqcore-mlkem-simd" }
+pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
+pqcore-types = { path = "../../crates/core/pqcore-types" }
+
+[workspace]

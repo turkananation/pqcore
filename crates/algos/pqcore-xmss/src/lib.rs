@@ -59,16 +59,3 @@ impl StatefulSignature for XmssSha2_256H10 {
         Err(Error::unsupported(DETAIL_UNIMPLEMENTED))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::XmssSha2_256H10;
-    use pqcore_types::ParameterSet;
-
-    // REQ: PQC-ALG-004
-    #[test]
-    fn metadata_is_registered_without_size_claims() {
-        assert_eq!(XmssSha2_256H10::ALG_ID.raw(), 20);
-        assert_eq!(XmssSha2_256H10::PUBLIC_KEY_BYTES, 0);
-    }
-}

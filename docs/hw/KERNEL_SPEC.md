@@ -56,3 +56,24 @@ in hexadecimal. RTL co-simulation must consume these files unchanged.
 `hw/cosim/` will hold the harness that feeds golden vectors to RTL. No RTL or
 co-simulation harness exists yet; the ladder exit criteria in the scaffold
 apply.
+
+## SIMD backend boundary
+
+The ML-KEM polynomial contract is `pqcore_math::MlKemKernel`:
+`ntt`, `inv_ntt`, `base_mul_add`, `reduce`, `add_assign`, `sub_assign`, and
+`sample_cbd`. `PortableMlKemKernel` is the scalar reference.
+
+`pqcore-mlkem-simd` is a separate `no_std`, allocation-free, safe-Rust backend
+in `crates/simd/`. It batches independent butterflies and multiply-accumulate
+pairs into fixed four-coefficient lane groups so compilers can
+auto-vectorize. Properties:
+
+- no `unsafe`, no architecture intrinsics, no assembly;
+- bit-identical to the portable kernel, checked by
+  `crates/simd/pqcore-mlkem-simd/tests/differential.rs` over deterministic
+  edge inputs, corpus-derived polynomials, CBD sampling, and accumulated
+  products;
+- no speedup, code-size, or side-channel claim: no benchmark was run and no
+  vector instruction is emitted explicitly. Architecture-specific backends
+  would remain separate crates behind the same trait and would keep the
+  bit-identity requirement.

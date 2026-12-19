@@ -19,10 +19,21 @@
 | --- | --- | --- |
 | CAST-1 | SHA-256 | `abc` |
 | CAST-2 | SHA-512 | `abc` |
-| CAST-3 | SHA3-256 | `abc` |
-| CAST-4 | SHAKE128 | empty input, 32-byte output |
-| CAST-5 | HMAC-SHA256 | key `key`, RFC 4231-style message |
-| CAST-6 | HMAC_DRBG-SHA256 | fixed entropy/nonce, 32-byte output |
+| CAST-3 | SHA-224 | `abc` |
+| CAST-4 | SHA-384 | `abc` |
+| CAST-5 | SHA-512/224 | `abc` |
+| CAST-6 | SHA-512/256 | `abc` |
+| CAST-7 | SHA3-224 | `abc` |
+| CAST-8 | SHA3-256 | `abc` |
+| CAST-9 | SHA3-384 | `abc` |
+| CAST-10 | SHA3-512 | `abc` |
+| CAST-11 | SHAKE128 | empty input, 32-byte output |
+| CAST-12 | SHAKE256 | empty input, 32-byte output |
+| CAST-13 | HMAC-SHA256 | key `key`, RFC 4231-style message |
+| CAST-14 | HMAC_DRBG-SHA256 | fixed entropy/nonce, 32-byte output |
+| CAST-15 | ML-KEM-512 | Dart `pqcrypto` first KAT record; SHA-256 over `pk || sk || ct || ss` |
+| CAST-16 | ML-KEM-768 | same construction |
+| CAST-17 | ML-KEM-1024 | same construction |
 
 Every expected value was independently produced with Python `hashlib`/`hmac`
 and is embedded in `crates/module/pqcore-module/src/self_test.rs` (see the source for
@@ -36,15 +47,17 @@ operational. Failure latches `Error`.
 
 ## 4. Pairwise consistency tests
 
-Not implemented. No key-generation service exists in this pass; PCTs become
-applicable when ML-KEM/ML-DSA key generation is registered. This is an open
-gap for validation (PQC-FIPS-005).
+Not implemented. ML-KEM key generation is now exposed through `Operational`,
+so a pairwise consistency test (encapsulate to the generated key and
+decapsulate the ciphertext) is applicable but absent. This is an open gap for
+validation (PQC-FIPS-005) and blocks any approved-mode claim.
 
 ## 5. DRBG health tests
 
 Instantiation is a CAST; reseed and generate return typed errors on entropy
-failure or reseed-limit exhaustion. Continuous health tests of the entropy
-source belong to the platform adapter's assessment.
+failure or reseed-limit exhaustion. `pqcore-entropy` provides continuous
+health tests and conditioning for platform sources, but the test parameters
+remain part of each source's assessment and no SP 800-90B validation exists.
 
 ## 6. Error behavior
 

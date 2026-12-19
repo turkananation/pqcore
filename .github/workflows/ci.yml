@@ -64,6 +64,9 @@ jobs:
       - name: Size budget
         run: scripts/check-size.sh
 
+      - name: Stack measurement
+        run: scripts/check-stack.sh
+
       - name: C header contract
         run: scripts/check-headers.sh
 
@@ -85,7 +88,7 @@ jobs:
         run: scripts/check-no-std.sh
 
   portability:
-    name: wasm32, Cortex-M, big-endian compile
+    name: wasm32, Cortex-M, aarch64, big-endian compile
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -96,7 +99,7 @@ jobs:
         run: rustup show
 
       - name: Add portability targets
-        run: rustup target add wasm32-unknown-unknown thumbv7em-none-eabihf s390x-unknown-linux-gnu
+        run: rustup target add wasm32-unknown-unknown thumbv7em-none-eabihf aarch64-unknown-linux-gnu s390x-unknown-linux-gnu
 
       - name: wasm32
         run: cargo build -p pqcore-hash -p pqcore-math -p pqcore-module --target wasm32-unknown-unknown --release --locked
@@ -104,15 +107,22 @@ jobs:
       - name: Cortex-M
         run: cargo build -p pqcore-hash -p pqcore-math -p pqcore-module --target thumbv7em-none-eabihf --release --locked
 
+      - name: aarch64 compile check
+        run: cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu --locked
+
       - name: Big-endian compile (s390x)
         run: cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release --locked
 
       # Big-endian execution needs qemu-s390x and is not yet a gate.
 
   kani:
-    name: Kani proofs (blocking gate)
+    name: Kani (${{ matrix.crate }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [pqcore-math, pqcore-hash, pqcore-ct, pqcore-secret]
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -126,9 +136,41 @@ jobs:
           echo "$HOME/.kani/kani-0.68.0/bin" >> "$GITHUB_PATH"
 
       - name: Verify Kani harnesses
-        run: |
-          cargo kani -p pqcore-math
-          cargo kani -p pqcore-hash
+        run: cargo kani -p ${{ matrix.crate }}
+
+  miri:
+    name: Miri (nightly)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install nightly Miri
+        run: rustup toolchain install nightly-2026-08-21 --profile minimal --component miri,rust-src
+
+      - name: Miri
+        run: scripts/check-miri.sh
+
+  ctgrind:
+    name: ctgrind (Valgrind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install Valgrind
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+
+      - name: ctgrind
+        run: scripts/check-ctgrind.sh
 
   supply-chain:
     name: Supply-chain policy
@@ -141,6 +183,12 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup show
 
+      - name: SBOM freshness
+        run: cargo run -p xtask -- sbom --check
+
+      - name: Reproducible FFI build
+        run: scripts/check-reproducible.sh
+
       - name: Cargo deny
         run: |
           curl -fsSL --retry 3 -o /tmp/cargo-deny.tar.gz \
@@ -150,6 +198,24 @@ jobs:
             /tmp/cargo-deny.tar.gz | sha256sum -c -
           tar -xzf /tmp/cargo-deny.tar.gz -C /tmp
           /tmp/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny check
+
+  fuzz-campaign:
+    name: Fuzz campaigns (bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+
+      - name: Run bounded campaigns
+        run: |
+          scripts/run-fuzz-campaigns.sh
 
   fuzz-check:
     name: Fuzz targets compile
@@ -164,3 +230,18 @@ jobs:
 
       - name: Check fuzz workspace
         run: cargo check --manifest-path verification/fuzz/Cargo.toml --locked
+
+  timing:
+    name: Timing statistics (informational)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Welch t statistics
+        run: cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked

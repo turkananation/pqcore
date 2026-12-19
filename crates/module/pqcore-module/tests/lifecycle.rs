@@ -1,10 +1,11 @@
 //! Module lifecycle, integrity, self-test, and service tests.
 
-use crate::Module;
-use crate::integrity::SliceIntegrityRegion;
-use crate::lifecycle::LifecycleState;
 use pqcore_drbg::EntropySource;
 use pqcore_hash::Sha256;
+use pqcore_module::Module;
+use pqcore_module::ServiceOutput;
+use pqcore_module::integrity::SliceIntegrityRegion;
+use pqcore_module::lifecycle::LifecycleState;
 use pqcore_types::{ErrorCode, Result, ServiceIndicator};
 
 struct FixedEntropy;
@@ -126,9 +127,33 @@ fn random_bytes_require_a_seeded_drbg() -> Result<()> {
 // REQ: PQC-FIPS-002
 #[test]
 fn service_output_layout_is_stable() {
-    let output = crate::ServiceOutput::new(ServiceIndicator::Approved, 7);
+    let output = ServiceOutput::new(ServiceIndicator::Approved, 7);
     assert_eq!(output.indicator(), ServiceIndicator::Approved);
     assert_eq!(output.written(), 7);
     assert_eq!(output.reserved(), [0; 3]);
-    assert_eq!(core::mem::size_of::<crate::ServiceOutput>(), 8);
+    assert_eq!(core::mem::size_of::<ServiceOutput>(), 8);
+}
+
+// REQ: PQC-ALG-006
+#[test]
+fn sha2_family_services_match_known_answers() -> Result<()> {
+    let mut module = initialized()?;
+    let mut operational = module.operational()?;
+    let mut sha512 = [0_u8; 64];
+    let service = operational.sha512(b"abc", &mut sha512)?;
+    assert_eq!(service.written(), 64);
+    assert!(sha512.starts_with(&[0xDD, 0xAF, 0x35, 0xA1]));
+    let mut sha224 = [0_u8; 28];
+    operational.sha224(b"abc", &mut sha224)?;
+    assert!(sha224.starts_with(&[0x23, 0x09, 0x7D, 0x22]));
+    let mut sha384 = [0_u8; 48];
+    operational.sha384(b"abc", &mut sha384)?;
+    assert!(sha384.starts_with(&[0xCB, 0x00, 0x75, 0x3F]));
+    let mut sha512_224 = [0_u8; 28];
+    operational.sha512_224(b"abc", &mut sha512_224)?;
+    assert!(sha512_224.starts_with(&[0x46, 0x34, 0x27, 0x0F]));
+    let mut sha512_256 = [0_u8; 32];
+    operational.sha512_256(b"abc", &mut sha512_256)?;
+    assert!(sha512_256.starts_with(&[0x53, 0x04, 0x8E, 0x26]));
+    Ok(())
 }

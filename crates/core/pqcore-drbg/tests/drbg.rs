@@ -1,6 +1,6 @@
 //! HMAC_DRBG known-answer and state tests.
 
-use crate::{EntropySource, HmacDrbg, MAX_REQUEST_BYTES};
+use pqcore_drbg::{EntropySource, HmacDrbg, MAX_REQUEST_BYTES};
 use pqcore_types::Result;
 use pqcore_types::traits::Rbg;
 

@@ -17,9 +17,6 @@
     clippy::indexing_slicing
 )]
 
-#[cfg(test)]
-extern crate std;
-
 /// Generated tables from the registry.
 pub mod generated;
 
@@ -138,6 +135,3 @@ pub fn approved_count() -> usize {
         .filter(|entry| entry.is_approved())
         .count()
 }
-
-#[cfg(test)]
-mod tests;

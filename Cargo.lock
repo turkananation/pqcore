@@ -132,6 +132,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-entropy"
+version = "0.1.0"
+dependencies = [
+ "pqcore-hash",
+ "pqcore-module",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-ffi"
 version = "0.1.0"
 dependencies = [
@@ -151,6 +161,7 @@ name = "pqcore-hash"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
+ "pqcore-secret",
  "pqcore-types",
 ]
 
@@ -196,7 +207,18 @@ dependencies = [
 name = "pqcore-mlkem"
 version = "0.1.0"
 dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-math",
  "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-mlkem-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-math",
  "pqcore-types",
 ]
 
@@ -207,6 +229,7 @@ dependencies = [
  "pqcore-ct",
  "pqcore-drbg",
  "pqcore-hash",
+ "pqcore-mlkem",
  "pqcore-registry",
  "pqcore-secret",
  "pqcore-types",
@@ -275,7 +298,9 @@ dependencies = [
  "hex",
  "pqcore-hash",
  "pqcore-math",
+ "pqcore-mlkem",
  "pqcore-ref",
+ "pqcore-secret",
  "pqcore-types",
  "serde_json",
  "sha2",
@@ -458,6 +483,7 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "toml",
 ]
 

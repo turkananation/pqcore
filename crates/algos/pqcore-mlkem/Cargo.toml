@@ -10,7 +10,7 @@ homepage.workspace = true
 documentation = "https://docs.rs/pqcore-mlkem"
 keywords.workspace = true
 categories.workspace = true
-description = "ML-KEM (FIPS 203) plugin scaffold for PQCore with asserted parameter metadata."
+description = "ML-KEM (FIPS 203) parameter sets and operations for PQCore, designed for future FIPS 140-3 validation."
 
 [lib]
 name = "pqcore_mlkem"
@@ -18,7 +18,10 @@ path = "src/lib.rs"
 
 [dependencies]
 pqcore-types.workspace = true
+pqcore-ct.workspace = true
 pqcore-secret.workspace = true
+pqcore-hash.workspace = true
+pqcore-math.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,726 @@
+SPDXVersion: SPDX-2.3
+DataLicense: CC0-1.0
+SPDXID: SPDXRef-DOCUMENT
+DocumentName: pqcore
+DocumentNamespace: https://spdx.org/spdxdocs/pqcore-0.1.0
+Creator: Tool: pqcore-xtask-0.1.0
+Created: 1970-01-01T00:00:00Z
+
+PackageName: block-buffer
+SPDXID: SPDXRef-Package-block-buffer-0.12.1
+PackageVersion: 0.12.1
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: cfg-if
+SPDXID: SPDXRef-Package-cfg-if-1.0.5
+PackageVersion: 1.0.5
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: const-oid
+SPDXID: SPDXRef-Package-const-oid-0.10.3
+PackageVersion: 0.10.3
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0 OR MIT
+PackageCopyrightText: NOASSERTION
+
+PackageName: cpufeatures
+SPDXID: SPDXRef-Package-cpufeatures-0.3.2
+PackageVersion: 0.3.2
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: crypto-common
+SPDXID: SPDXRef-Package-crypto-common-0.2.2
+PackageVersion: 0.2.2
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: digest
+SPDXID: SPDXRef-Package-digest-0.11.3
+PackageVersion: 0.11.3
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: equivalent
+SPDXID: SPDXRef-Package-equivalent-1.0.3
+PackageVersion: 1.0.3
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0 OR MIT
+PackageCopyrightText: NOASSERTION
+
+PackageName: hashbrown
+SPDXID: SPDXRef-Package-hashbrown-0.17.2
+PackageVersion: 0.17.2
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: hex
+SPDXID: SPDXRef-Package-hex-0.4.3
+PackageVersion: 0.4.3
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: hybrid-array
+SPDXID: SPDXRef-Package-hybrid-array-0.4.16
+PackageVersion: 0.4.16
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: indexmap
+SPDXID: SPDXRef-Package-indexmap-2.14.2
+PackageVersion: 2.14.2
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0 OR MIT
+PackageCopyrightText: NOASSERTION
+
+PackageName: itoa
+SPDXID: SPDXRef-Package-itoa-1.0.19
+PackageVersion: 1.0.19
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: keccak
+SPDXID: SPDXRef-Package-keccak-0.2.4
+PackageVersion: 0.2.4
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0 OR MIT
+PackageCopyrightText: NOASSERTION
+
+PackageName: libc
+SPDXID: SPDXRef-Package-libc-0.2.191
+PackageVersion: 0.2.191
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: memchr
+SPDXID: SPDXRef-Package-memchr-2.8.4
+PackageVersion: 2.8.4
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Unlicense OR MIT
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-ct
+SPDXID: SPDXRef-Package-pqcore-ct-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-drbg
+SPDXID: SPDXRef-Package-pqcore-drbg-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-entropy
+SPDXID: SPDXRef-Package-pqcore-entropy-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-ffi
+SPDXID: SPDXRef-Package-pqcore-ffi-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-fndsa
+SPDXID: SPDXRef-Package-pqcore-fndsa-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-hash
+SPDXID: SPDXRef-Package-pqcore-hash-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-hqc
+SPDXID: SPDXRef-Package-pqcore-hqc-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-hw-backend
+SPDXID: SPDXRef-Package-pqcore-hw-backend-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-lms
+SPDXID: SPDXRef-Package-pqcore-lms-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-math
+SPDXID: SPDXRef-Package-pqcore-math-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-mldsa
+SPDXID: SPDXRef-Package-pqcore-mldsa-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-mlkem
+SPDXID: SPDXRef-Package-pqcore-mlkem-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-mlkem-simd
+SPDXID: SPDXRef-Package-pqcore-mlkem-simd-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-module
+SPDXID: SPDXRef-Package-pqcore-module-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-platform-baremetal
+SPDXID: SPDXRef-Package-pqcore-platform-baremetal-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-platform-std
+SPDXID: SPDXRef-Package-pqcore-platform-std-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-platform-wasm
+SPDXID: SPDXRef-Package-pqcore-platform-wasm-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-ref
+SPDXID: SPDXRef-Package-pqcore-ref-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-registry
+SPDXID: SPDXRef-Package-pqcore-registry-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-secret
+SPDXID: SPDXRef-Package-pqcore-secret-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-slhdsa
+SPDXID: SPDXRef-Package-pqcore-slhdsa-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-types
+SPDXID: SPDXRef-Package-pqcore-types-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-vectors
+SPDXID: SPDXRef-Package-pqcore-vectors-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-xmss
+SPDXID: SPDXRef-Package-pqcore-xmss-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: proc-macro2
+SPDXID: SPDXRef-Package-proc-macro2-1.0.107
+PackageVersion: 1.0.107
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: quote
+SPDXID: SPDXRef-Package-quote-1.0.47
+PackageVersion: 1.0.47
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: serde
+SPDXID: SPDXRef-Package-serde-1.0.228
+PackageVersion: 1.0.228
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: serde_core
+SPDXID: SPDXRef-Package-serde-core-1.0.228
+PackageVersion: 1.0.228
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: serde_derive
+SPDXID: SPDXRef-Package-serde-derive-1.0.228
+PackageVersion: 1.0.228
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: serde_json
+SPDXID: SPDXRef-Package-serde-json-1.0.157
+PackageVersion: 1.0.157
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: serde_spanned
+SPDXID: SPDXRef-Package-serde-spanned-1.1.3
+PackageVersion: 1.1.3
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: sha2
+SPDXID: SPDXRef-Package-sha2-0.11.3
+PackageVersion: 0.11.3
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: sha3
+SPDXID: SPDXRef-Package-sha3-0.12.0
+PackageVersion: 0.12.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: sponge-cursor
+SPDXID: SPDXRef-Package-sponge-cursor-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: syn
+SPDXID: SPDXRef-Package-syn-2.0.119
+PackageVersion: 2.0.119
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: toml
+SPDXID: SPDXRef-Package-toml-1.2.3-spec-1.1.0
+PackageVersion: 1.2.3+spec-1.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: toml_datetime
+SPDXID: SPDXRef-Package-toml-datetime-1.1.3-spec-1.1.0
+PackageVersion: 1.1.3+spec-1.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: toml_parser
+SPDXID: SPDXRef-Package-toml-parser-1.1.7-spec-1.1.0
+PackageVersion: 1.1.7+spec-1.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: toml_writer
+SPDXID: SPDXRef-Package-toml-writer-1.2.0-spec-1.1.0
+PackageVersion: 1.2.0+spec-1.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: typenum
+SPDXID: SPDXRef-Package-typenum-1.20.1
+PackageVersion: 1.20.1
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: unicode-ident
+SPDXID: SPDXRef-Package-unicode-ident-1.0.27
+PackageVersion: 1.0.27
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: (MIT OR Apache-2.0) AND Unicode-3.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: winnow
+SPDXID: SPDXRef-Package-winnow-1.0.5
+PackageVersion: 1.0.5
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT
+PackageCopyrightText: NOASSERTION
+
+PackageName: xtask
+SPDXID: SPDXRef-Package-xtask-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: zmij
+SPDXID: SPDXRef-Package-zmij-1.0.23
+PackageVersion: 1.0.23
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: MIT
+PackageCopyrightText: NOASSERTION
+
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-drbg-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-entropy-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-ffi-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-fndsa-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-hqc-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-hw-backend-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-lms-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-math-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-mldsa-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-mlkem-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-mlkem-simd-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-module-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-platform-baremetal-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-platform-std-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-platform-wasm-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-ref-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-registry-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-slhdsa-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-vectors-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-xmss-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-xtask-0.1.0
+Relationship: SPDXRef-Package-block-buffer-0.12.1 DEPENDS_ON SPDXRef-Package-hybrid-array-0.4.16
+Relationship: SPDXRef-Package-cpufeatures-0.3.2 DEPENDS_ON SPDXRef-Package-libc-0.2.191
+Relationship: SPDXRef-Package-crypto-common-0.2.2 DEPENDS_ON SPDXRef-Package-hybrid-array-0.4.16
+Relationship: SPDXRef-Package-digest-0.11.3 DEPENDS_ON SPDXRef-Package-block-buffer-0.12.1
+Relationship: SPDXRef-Package-digest-0.11.3 DEPENDS_ON SPDXRef-Package-const-oid-0.10.3
+Relationship: SPDXRef-Package-digest-0.11.3 DEPENDS_ON SPDXRef-Package-crypto-common-0.2.2
+Relationship: SPDXRef-Package-hybrid-array-0.4.16 DEPENDS_ON SPDXRef-Package-typenum-1.20.1
+Relationship: SPDXRef-Package-indexmap-2.14.2 DEPENDS_ON SPDXRef-Package-equivalent-1.0.3
+Relationship: SPDXRef-Package-indexmap-2.14.2 DEPENDS_ON SPDXRef-Package-hashbrown-0.17.2
+Relationship: SPDXRef-Package-keccak-0.2.4 DEPENDS_ON SPDXRef-Package-cfg-if-1.0.5
+Relationship: SPDXRef-Package-keccak-0.2.4 DEPENDS_ON SPDXRef-Package-cpufeatures-0.3.2
+Relationship: SPDXRef-Package-pqcore-drbg-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-drbg-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-Package-pqcore-drbg-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-Package-pqcore-drbg-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
+Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
+Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-fndsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-hash-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-hash-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-Package-pqcore-hash-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-hqc-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-math-0.1.0
+Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-mldsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-Package-pqcore-mldsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-mlkem-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-mlkem-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-Package-pqcore-mlkem-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-math-0.1.0
+Relationship: SPDXRef-Package-pqcore-mlkem-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-Package-pqcore-mlkem-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-mlkem-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-math-0.1.0
+Relationship: SPDXRef-Package-pqcore-mlkem-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-module-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-module-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-drbg-0.1.0
+Relationship: SPDXRef-Package-pqcore-module-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-Package-pqcore-module-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mlkem-0.1.0
+Relationship: SPDXRef-Package-pqcore-module-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-registry-0.1.0
+Relationship: SPDXRef-Package-pqcore-module-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-Package-pqcore-module-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-baremetal-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-drbg-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-baremetal-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-baremetal-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-std-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-drbg-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-std-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-std-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-wasm-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-drbg-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-wasm-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-wasm-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-registry-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-secret-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-slhdsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-hex-0.4.3
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-math-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mlkem-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ref-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-serde-json-1.0.157
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-sha2-0.11.3
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-sha3-0.12.0
+Relationship: SPDXRef-Package-pqcore-xmss-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-proc-macro2-1.0.107 DEPENDS_ON SPDXRef-Package-unicode-ident-1.0.27
+Relationship: SPDXRef-Package-quote-1.0.47 DEPENDS_ON SPDXRef-Package-proc-macro2-1.0.107
+Relationship: SPDXRef-Package-serde-1.0.228 DEPENDS_ON SPDXRef-Package-serde-core-1.0.228
+Relationship: SPDXRef-Package-serde-core-1.0.228 DEPENDS_ON SPDXRef-Package-serde-derive-1.0.228
+Relationship: SPDXRef-Package-serde-derive-1.0.228 DEPENDS_ON SPDXRef-Package-proc-macro2-1.0.107
+Relationship: SPDXRef-Package-serde-derive-1.0.228 DEPENDS_ON SPDXRef-Package-quote-1.0.47
+Relationship: SPDXRef-Package-serde-derive-1.0.228 DEPENDS_ON SPDXRef-Package-syn-2.0.119
+Relationship: SPDXRef-Package-serde-json-1.0.157 DEPENDS_ON SPDXRef-Package-itoa-1.0.19
+Relationship: SPDXRef-Package-serde-json-1.0.157 DEPENDS_ON SPDXRef-Package-memchr-2.8.4
+Relationship: SPDXRef-Package-serde-json-1.0.157 DEPENDS_ON SPDXRef-Package-serde-1.0.228
+Relationship: SPDXRef-Package-serde-json-1.0.157 DEPENDS_ON SPDXRef-Package-serde-core-1.0.228
+Relationship: SPDXRef-Package-serde-json-1.0.157 DEPENDS_ON SPDXRef-Package-zmij-1.0.23
+Relationship: SPDXRef-Package-serde-spanned-1.1.3 DEPENDS_ON SPDXRef-Package-serde-core-1.0.228
+Relationship: SPDXRef-Package-sha2-0.11.3 DEPENDS_ON SPDXRef-Package-cfg-if-1.0.5
+Relationship: SPDXRef-Package-sha2-0.11.3 DEPENDS_ON SPDXRef-Package-cpufeatures-0.3.2
+Relationship: SPDXRef-Package-sha2-0.11.3 DEPENDS_ON SPDXRef-Package-digest-0.11.3
+Relationship: SPDXRef-Package-sha3-0.12.0 DEPENDS_ON SPDXRef-Package-digest-0.11.3
+Relationship: SPDXRef-Package-sha3-0.12.0 DEPENDS_ON SPDXRef-Package-keccak-0.2.4
+Relationship: SPDXRef-Package-sha3-0.12.0 DEPENDS_ON SPDXRef-Package-sponge-cursor-0.1.0
+Relationship: SPDXRef-Package-syn-2.0.119 DEPENDS_ON SPDXRef-Package-proc-macro2-1.0.107
+Relationship: SPDXRef-Package-syn-2.0.119 DEPENDS_ON SPDXRef-Package-quote-1.0.47
+Relationship: SPDXRef-Package-syn-2.0.119 DEPENDS_ON SPDXRef-Package-unicode-ident-1.0.27
+Relationship: SPDXRef-Package-toml-1.2.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-indexmap-2.14.2
+Relationship: SPDXRef-Package-toml-1.2.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-serde-core-1.0.228
+Relationship: SPDXRef-Package-toml-1.2.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-serde-spanned-1.1.3
+Relationship: SPDXRef-Package-toml-1.2.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-toml-datetime-1.1.3-spec-1.1.0
+Relationship: SPDXRef-Package-toml-1.2.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-toml-parser-1.1.7-spec-1.1.0
+Relationship: SPDXRef-Package-toml-1.2.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-toml-writer-1.2.0-spec-1.1.0
+Relationship: SPDXRef-Package-toml-1.2.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-winnow-1.0.5
+Relationship: SPDXRef-Package-toml-datetime-1.1.3-spec-1.1.0 DEPENDS_ON SPDXRef-Package-serde-core-1.0.228
+Relationship: SPDXRef-Package-toml-parser-1.1.7-spec-1.1.0 DEPENDS_ON SPDXRef-Package-winnow-1.0.5
+Relationship: SPDXRef-Package-xtask-0.1.0 DEPENDS_ON SPDXRef-Package-serde-json-1.0.157
+Relationship: SPDXRef-Package-xtask-0.1.0 DEPENDS_ON SPDXRef-Package-toml-1.2.3-spec-1.1.0

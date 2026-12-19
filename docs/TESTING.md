@@ -1,0 +1,71 @@
+# Testing and verification structure
+
+Tests are evidence, not decoration, and they are not part of the shipped
+cryptographic module. Production sources under `src/` must not contain
+`#[cfg(test)]` blocks or inline test modules. Algorithm correctness is proven
+from the public API and from the separately compiled vector harness.
+
+## Placement rules
+
+| Layer | Location | Purpose |
+| --- | --- | --- |
+| Black-box crate tests | `<crate>/tests/*.rs` | Public API behavior, negative inputs, property-style checks |
+| Host-only vector harness | `crates/tools/pqcore-vectors/` | Corpus loading, differential runs, independent oracles |
+| Vector corpora | `testdata/` | Checked-in KAT/ACVP inputs with provenance and hashes |
+| Fuzz targets | `verification/fuzz/` | Panic-freedom and memory-safety smoke targets |
+| Proof harnesses | `<crate>/kani/` | Bounded Kani proofs for arithmetic, masks, and bounds |
+| Miri | `scripts/check-miri.sh` | UB and provenance checks over a documented subset |
+| ctgrind | `verification/ct/` + `scripts/check-ctgrind.sh` | Valgrind memory-tag checks for secret-dependent branches |
+| Timing (informational) | `verification/ct/src/bin/timing.rs` | Welch t statistic; noisy, never a proof |
+| Stack measurement | `verification/stack/` + `scripts/check-stack.sh` | Worst-case ML-KEM stack by child-process bisection |
+| Portability | `scripts/check-portability.sh` | wasm32/thumbv7em builds for every `no_std` crate, aarch64 and s390x checks |
+| SBOM | `cargo xtask sbom [--check]` + `sbom/pqcore.spdx` | Deterministic SPDX 2.3 inventory |
+| Reproducible build | `scripts/check-reproducible.sh` | Two clean builds of the FFI static library must hash equal |
+| Cross-crate scenarios | `tests/` at repository root | End-to-end integration only when no single crate owns the setup |
+
+Production crates keep `#![no_std]`, `#![forbid(unsafe_code)]` (except the
+inventoried secret/FFI/platform boundaries), and no third-party dependencies.
+Test-only dependencies must be isolated to `[dev-dependencies]` of host test
+crates or to the host-only harness. Tests never ship in firmware images.
+
+## Vector provenance
+
+Every corpus directory under `testdata/` carries a `README.md` recording:
+
+1. origin and license;
+2. exact SHA-256 of every file;
+3. field format and what each vector covers;
+4. which harness consumes it.
+
+A vector file is never edited in place. If a corpus changes, its hashes and
+the consuming expectations change in the same review.
+
+## What a test must state
+
+- Every test carries a `// REQ: PQC-...` tag naming the requirement it
+  supports.
+- A test that cannot demonstrate a property says so in its name or comment
+  (for example, `known_uncovered_case`). A roundtrip is not an
+  implicit-rejection test; both are required.
+- KAT runners fail on missing fields, unknown fields, duplicate counts, and
+  truncated vectors instead of silently skipping them.
+- Timing claims require dedicated dynamic tooling in `verification/ct/`; the
+  ctgrind harness checks memory-tag flow, and unit tests demonstrate the
+  functional constant-time selection helpers. No statistical timing claim is
+  made.
+
+## ML-KEM evidence map
+
+| Claim | Evidence location |
+| --- | --- |
+| Parameter sizes and registry ids | `crates/algos/pqcore-mlkem/tests/metadata.rs` |
+| NTT/INTT/basemul scalar kernel | `crates/core/pqcore-math/tests/mlkem_kernel.rs` |
+| FIPS 203 deterministic vectors | `testdata/mlkem/` + `pqcore-mlkem/tests/kat.rs` (first record per level) |
+| Full Dart KAT + ACVP-style corpus | `crates/tools/pqcore-vectors/tests/mlkem.rs` (3000 KAT records, 240 ACVP cases) |
+| Roundtrip and tamper behavior | `pqcore-mlkem/tests/kem.rs` |
+| Input validation and implicit rejection | `pqcore-mlkem/tests/validation.rs` |
+| Portable vs SIMD bit-identity | `crates/simd/pqcore-mlkem-simd/tests/differential.rs` (executed) |
+| Public boundary services | `crates/module/pqcore-module/tests/` (lifecycle + ML-KEM services) |
+
+No test in this repository constitutes a CMVP certificate or an ACVP
+validation. Registry rows remain `draft` until real evidence exists.

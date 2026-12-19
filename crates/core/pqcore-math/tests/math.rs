@@ -1,8 +1,8 @@
 //! Unit tests for the math layer.
 
-use crate::modular::{Barrett, Montgomery, add_mod, mul_mod, pow_mod, sub_mod};
-use crate::ntt::{NttParams, intt, ntt};
-use crate::poly::{add_assign, negate, pointwise_mul, sub_assign};
+use pqcore_math::modular::{Barrett, Montgomery, add_mod, mul_mod, pow_mod, sub_mod};
+use pqcore_math::ntt::{NttParams, intt, ntt};
+use pqcore_math::poly::{add_assign, negate, pointwise_mul, sub_assign};
 
 const Q: u32 = 3329;
 

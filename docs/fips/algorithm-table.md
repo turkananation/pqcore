@@ -29,6 +29,8 @@ Generated from `registry/algorithms.toml`. Approval is the module's evidence-bac
 | HQC-128 | 23 | kem | FIPS 207 (planned) | 0 | draft | none |
 | HQC-192 | 24 | kem | FIPS 207 (planned) | 0 | draft | none |
 | HQC-256 | 25 | kem | FIPS 207 (planned) | 0 | draft | none |
+| SHA3-224 | 35 | hash | FIPS 202 | 0 | draft | none |
+| SHA3-384 | 36 | hash | FIPS 202 | 0 | draft | none |
 | SHA-256 | 26 | hash | FIPS 180-4 | 0 | draft | none |
 | SHA-512 | 27 | hash | FIPS 180-4 | 0 | draft | none |
 | SHA3-256 | 28 | hash | FIPS 202 | 0 | draft | none |
@@ -38,3 +40,7 @@ Generated from `registry/algorithms.toml`. Approval is the module's evidence-bac
 | HMAC-SHA256 | 32 | mac | FIPS 198-1 | 0 | draft | none |
 | HMAC-SHA512 | 33 | mac | FIPS 198-1 | 0 | draft | none |
 | HMAC_DRBG-SHA256 | 34 | drbg | SP 800-90A | 0 | draft | none |
+| SHA-224 | 37 | hash | FIPS 180-4 | 0 | draft | none |
+| SHA-384 | 38 | hash | FIPS 180-4 | 0 | draft | none |
+| SHA-512/224 | 39 | hash | FIPS 180-4 | 0 | draft | none |
+| SHA-512/256 | 40 | hash | FIPS 180-4 | 0 | draft | none |

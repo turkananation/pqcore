@@ -116,37 +116,3 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::sha256;
-
-    // REQ: PQC-VER-003
-    #[test]
-    fn matches_published_known_answers() {
-        let mut expected = [0_u8; 32];
-        let hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        for (slot, pair) in expected.iter_mut().zip(hex.as_bytes().chunks(2)) {
-            if let [high, low] = pair {
-                *slot = nibble(*high).wrapping_shl(4) | nibble(*low);
-            }
-        }
-        assert_eq!(sha256(b""), expected);
-
-        let hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        for (slot, pair) in expected.iter_mut().zip(hex.as_bytes().chunks(2)) {
-            if let [high, low] = pair {
-                *slot = nibble(*high).wrapping_shl(4) | nibble(*low);
-            }
-        }
-        assert_eq!(sha256(b"abc"), expected);
-    }
-
-    fn nibble(byte: u8) -> u8 {
-        match byte {
-            b'0'..=b'9' => byte.wrapping_sub(b'0'),
-            b'a'..=b'f' => byte.wrapping_sub(b'a').wrapping_add(10),
-            _ => 0,
-        }
-    }
-}

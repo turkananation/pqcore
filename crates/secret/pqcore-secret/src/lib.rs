@@ -19,8 +19,9 @@
     clippy::multiple_unsafe_ops_per_block
 )]
 
-#[cfg(test)]
-extern crate std;
+#[cfg(kani)]
+#[path = "../kani/proofs.rs"]
+mod kani_proofs;
 
 use core::fmt;
 use core::sync::atomic::{Ordering, compiler_fence};
@@ -36,6 +37,41 @@ pub fn zeroize_volatile(bytes: &mut [u8]) {
         // SAFETY: `byte` is a valid, aligned, exclusive reference to one byte for
         // the duration of the write, and a volatile write is permitted on it.
         unsafe { core::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// Overwrites `words` with zeros using volatile writes, then fences.
+///
+/// This companion to [`zeroize_volatile`] handles 32-bit hash states.
+pub fn zeroize_volatile_u32(words: &mut [u32]) {
+    for word in words.iter_mut() {
+        // SAFETY: `word` is a valid, aligned, exclusive reference to one u32 for
+        // the duration of the write, and a volatile write is permitted on it.
+        unsafe { core::ptr::write_volatile(word, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// Overwrites `words` with zeros using volatile writes, then fences.
+///
+/// This is the fixed-word companion to [`zeroize_volatile`] for polynomial
+/// and Keccak state buffers.
+pub fn zeroize_volatile_u16(words: &mut [u16]) {
+    for word in words.iter_mut() {
+        // SAFETY: `word` is a valid, aligned, exclusive reference to one u16 for
+        // the duration of the write, and a volatile write is permitted on it.
+        unsafe { core::ptr::write_volatile(word, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// Overwrites `words` with zeros using volatile writes, then fences.
+pub fn zeroize_volatile_u64(words: &mut [u64]) {
+    for word in words.iter_mut() {
+        // SAFETY: `word` is a valid, aligned, exclusive reference to one u64 for
+        // the duration of the write, and a volatile write is permitted on it.
+        unsafe { core::ptr::write_volatile(word, 0) };
     }
     compiler_fence(Ordering::SeqCst);
 }
@@ -98,41 +134,5 @@ impl<const N: usize> Drop for SecretBytes<N> {
 impl<const N: usize> fmt::Debug for SecretBytes<N> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "SecretBytes<{N}>([REDACTED])")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{SecretBytes, zeroize_volatile};
-
-    // REQ: PQC-FIPS-010
-    #[test]
-    fn debug_is_redacted() {
-        let secret = SecretBytes::from_array([0xAB_u8; 8]);
-        let rendered = std::format!("{secret:?}");
-        assert!(rendered.contains("REDACTED"));
-        assert!(!rendered.contains("AB"));
-    }
-
-    // REQ: PQC-FIPS-010
-    #[test]
-    fn equality_is_constant_time_but_semantically_exact() {
-        let first = SecretBytes::from_array([1_u8, 2, 3]);
-        let same = SecretBytes::from_array([1_u8, 2, 3]);
-        let different = SecretBytes::from_array([1_u8, 2, 4]);
-        assert!(first.ct_eq(&same));
-        assert!(!first.ct_eq(&different));
-    }
-
-    // REQ: PQC-FIPS-010
-    #[test]
-    fn zeroize_clears_every_byte() {
-        let mut secret = SecretBytes::from_array([0x5A_u8; 16]);
-        secret.zeroize();
-        assert!(secret.as_secret_slice().iter().all(|byte| *byte == 0));
-
-        let mut buffer = [0xFF_u8; 32];
-        zeroize_volatile(&mut buffer);
-        assert!(buffer.iter().all(|byte| *byte == 0));
     }
 }

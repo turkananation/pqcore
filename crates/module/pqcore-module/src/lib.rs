@@ -24,31 +24,35 @@
     clippy::indexing_slicing
 )]
 
-#[cfg(test)]
-extern crate std;
-
 pub mod integrity;
 pub mod lifecycle;
 pub mod self_test;
 pub mod service;
 
-#[cfg(test)]
-mod tests;
-
 use pqcore_ct::eq_bytes;
 use pqcore_drbg::HmacDrbg;
-use pqcore_hash::{Sha3_256, Sha256, Shake128, hmac_sha256};
+use pqcore_hash::{
+    Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512Trunc224,
+    Sha512Trunc256, Shake128, Shake256, hmac_sha256,
+};
 use pqcore_registry::find;
 use pqcore_secret::zeroize_volatile;
-use pqcore_types::{Entropy, Error, Result, ServiceIndicator};
+use pqcore_types::traits::{Kem, Rbg};
+use pqcore_types::{Entropy, EntropyDeclaration, Error, Result, ServiceIndicator};
 
 use crate::integrity::IntegrityRegion;
 use crate::lifecycle::LifecycleState;
 pub use crate::service::ServiceOutput;
+pub use pqcore_mlkem::{
+    MlKem512, MlKem512Ciphertext, MlKem512EncapsulationKey, MlKem768, MlKem768Ciphertext,
+    MlKem768EncapsulationKey, MlKem1024, MlKem1024Ciphertext, MlKem1024EncapsulationKey,
+};
+pub use pqcore_secret::SecretBytes;
 
 const DETAIL_STATE: u32 = 0x0701;
 const DETAIL_INTEGRITY: u32 = 0x0702;
 const DETAIL_SEEDED: u32 = 0x0704;
+const DETAIL_ENTROPY: u32 = 0x0706;
 const DETAIL_LENGTH: u32 = 0x0705;
 const INTEGRITY_BUFFER_BYTES: usize = 1024;
 const ENTROPY_BYTES: usize = 32;
@@ -65,6 +69,23 @@ fn written_length(len: usize) -> Result<u32> {
     u32::try_from(len).map_err(|_| Error::overflow(DETAIL_LENGTH))
 }
 
+fn service_output(algorithm: &str, written: usize) -> Result<ServiceOutput> {
+    Ok(ServiceOutput::new(
+        indicator(algorithm),
+        written_length(written)?,
+    ))
+}
+
+struct ModuleRbg<'a> {
+    drbg: &'a mut HmacDrbg,
+}
+
+impl Rbg for ModuleRbg<'_> {
+    fn fill(&mut self, out: &mut [u8]) -> Result<()> {
+        self.drbg.generate(out, &[])
+    }
+}
+
 /// The cryptographic module.
 pub struct Module {
     state: LifecycleState,
@@ -72,6 +93,7 @@ pub struct Module {
     drbg: HmacDrbg,
     seeded: bool,
     self_tests_passed: bool,
+    entropy_declaration: Option<EntropyDeclaration>,
 }
 
 impl Module {
@@ -83,6 +105,7 @@ impl Module {
             drbg: HmacDrbg::new(),
             seeded: false,
             self_tests_passed: false,
+            entropy_declaration: None,
         }
     }
 
@@ -201,6 +224,36 @@ impl Module {
         Ok(())
     }
 
+    /// Declares the entropy source used to seed the DRBG.
+    ///
+    /// The declaration is an integrator attestation, not evidence gathered by
+    /// the module. Key generation refuses to run without a sufficient
+    /// declaration (PQC-FIPS-009).
+    ///
+    /// # Errors
+    ///
+    /// Rejects calls in the uninitialized or terminal error state.
+    pub fn declare_entropy_source(&mut self, declaration: EntropyDeclaration) -> Result<()> {
+        if self.state == LifecycleState::Uninitialized || self.state == LifecycleState::Error {
+            return Err(Error::invalid_state(DETAIL_STATE));
+        }
+        self.entropy_declaration = Some(declaration);
+        Ok(())
+    }
+
+    /// Returns the declared entropy source, if any.
+    pub const fn declared_entropy(&self) -> Option<EntropyDeclaration> {
+        self.entropy_declaration
+    }
+
+    fn require_entropy_declaration(&self) -> Result<EntropyDeclaration> {
+        match self.entropy_declaration {
+            Some(declaration) if declaration.is_sufficient_for_keygen() => Ok(declaration),
+            Some(_) => Err(Error::invalid_argument(DETAIL_ENTROPY)),
+            None => Err(Error::invalid_state(DETAIL_ENTROPY)),
+        }
+    }
+
     /// Returns the typestate service view.
     ///
     /// # Errors
@@ -257,6 +310,101 @@ impl Operational<'_> {
         Ok(ServiceOutput::new(indicator("SHA-256"), 32))
     }
 
+    /// Computes SHA-512.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha512(&mut self, input: &[u8], out: &mut [u8; 64]) -> Result<ServiceOutput> {
+        let mut instance = Sha512::new();
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA-512"), 64))
+    }
+
+    /// Computes SHA-224.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha224(&mut self, input: &[u8], out: &mut [u8; 28]) -> Result<ServiceOutput> {
+        let mut instance = Sha224::new();
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA-224"), 28))
+    }
+
+    /// Computes SHA-384.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha384(&mut self, input: &[u8], out: &mut [u8; 48]) -> Result<ServiceOutput> {
+        let mut instance = Sha384::new();
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA-384"), 48))
+    }
+
+    /// Computes SHA-512/224.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha512_224(&mut self, input: &[u8], out: &mut [u8; 28]) -> Result<ServiceOutput> {
+        let mut instance = Sha512Trunc224::new();
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA-512/224"), 28))
+    }
+
+    /// Computes SHA-512/256.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha512_256(&mut self, input: &[u8], out: &mut [u8; 32]) -> Result<ServiceOutput> {
+        let mut instance = Sha512Trunc256::new();
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA-512/256"), 32))
+    }
+
+    /// Computes SHA3-224.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha3_224(&mut self, input: &[u8], out: &mut [u8; 28]) -> Result<ServiceOutput> {
+        let mut instance = Sha3_224::new()?;
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA3-224"), 28))
+    }
+
+    /// Computes SHA3-384.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha3_384(&mut self, input: &[u8], out: &mut [u8; 48]) -> Result<ServiceOutput> {
+        let mut instance = Sha3_384::new()?;
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA3-384"), 48))
+    }
+
+    /// Computes SHA3-512.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn sha3_512(&mut self, input: &[u8], out: &mut [u8; 64]) -> Result<ServiceOutput> {
+        let mut instance = Sha3_512::new()?;
+        instance.update(input)?;
+        *out = instance.digest()?;
+        Ok(ServiceOutput::new(indicator("SHA3-512"), 64))
+    }
     /// Computes SHA3-256.
     ///
     /// # Errors
@@ -280,6 +428,21 @@ impl Operational<'_> {
         instance.squeeze(out)?;
         Ok(ServiceOutput::new(
             indicator("SHAKE128"),
+            written_length(out.len())?,
+        ))
+    }
+
+    /// Squeezes SHAKE256 output.
+    ///
+    /// # Errors
+    ///
+    /// Propagates hash internal errors.
+    pub fn shake256(&mut self, input: &[u8], out: &mut [u8]) -> Result<ServiceOutput> {
+        let mut instance = Shake256::new()?;
+        instance.update(input)?;
+        instance.squeeze(out)?;
+        Ok(ServiceOutput::new(
+            indicator("SHAKE256"),
             written_length(out.len())?,
         ))
     }
@@ -360,5 +523,217 @@ impl Operational<'_> {
     pub fn zeroize(&mut self) -> Result<ServiceOutput> {
         self.module.zeroize();
         Ok(ServiceOutput::new(ServiceIndicator::NonApproved, 0))
+    }
+
+    fn require_seeded(&self) -> Result<()> {
+        if self.module.seeded {
+            Ok(())
+        } else {
+            Err(Error::entropy_failure(DETAIL_SEEDED))
+        }
+    }
+
+    /// Generates an ML-KEM-512 key pair from the boundary DRBG.
+    ///
+    /// The returned service indicator is `NonApproved` while the ML-KEM-512
+    /// registry row remains `draft`. `written` counts the encoded public and
+    /// secret keys.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or propagates internal failures.
+    pub fn mlkem512_keygen(
+        &mut self,
+    ) -> Result<(MlKem512EncapsulationKey, SecretBytes<1632>, ServiceOutput)> {
+        self.require_seeded()?;
+        self.module.require_entropy_declaration()?;
+        let (encapsulation_key, decapsulation_key) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            MlKem512::keygen(&mut rbg)?
+        };
+        if let Err(error) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            MlKem512::pairwise_check(&encapsulation_key, &decapsulation_key, &mut rbg)
+        } {
+            return Err(self.module.fail(error));
+        }
+        Ok((
+            encapsulation_key,
+            decapsulation_key,
+            service_output("ML-KEM-512", 2432)?,
+        ))
+    }
+
+    /// Encapsulates an ML-KEM-512 shared secret using the boundary DRBG.
+    ///
+    /// `written` counts the ciphertext and shared secret.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG, malformed keys, or internal failures.
+    pub fn mlkem512_encaps(
+        &mut self,
+        encapsulation_key: &MlKem512EncapsulationKey,
+    ) -> Result<(MlKem512Ciphertext, SecretBytes<32>, ServiceOutput)> {
+        self.require_seeded()?;
+        let mut rbg = ModuleRbg {
+            drbg: &mut self.module.drbg,
+        };
+        let (ciphertext, shared_secret) = MlKem512::encaps(encapsulation_key, &mut rbg)?;
+        Ok((
+            ciphertext,
+            shared_secret,
+            service_output("ML-KEM-512", 800)?,
+        ))
+    }
+
+    /// Decapsulates an ML-KEM-512 ciphertext with implicit rejection.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed decapsulation keys or propagates internal failures.
+    pub fn mlkem512_decaps(
+        &mut self,
+        decapsulation_key: &SecretBytes<1632>,
+        ciphertext: &MlKem512Ciphertext,
+    ) -> Result<(SecretBytes<32>, ServiceOutput)> {
+        let shared_secret = MlKem512::decaps(decapsulation_key, ciphertext)?;
+        Ok((shared_secret, service_output("ML-KEM-512", 32)?))
+    }
+
+    /// Generates an ML-KEM-768 key pair from the boundary DRBG.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or propagates internal failures.
+    pub fn mlkem768_keygen(
+        &mut self,
+    ) -> Result<(MlKem768EncapsulationKey, SecretBytes<2400>, ServiceOutput)> {
+        self.require_seeded()?;
+        self.module.require_entropy_declaration()?;
+        let (encapsulation_key, decapsulation_key) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            MlKem768::keygen(&mut rbg)?
+        };
+        if let Err(error) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            MlKem768::pairwise_check(&encapsulation_key, &decapsulation_key, &mut rbg)
+        } {
+            return Err(self.module.fail(error));
+        }
+        Ok((
+            encapsulation_key,
+            decapsulation_key,
+            service_output("ML-KEM-768", 3584)?,
+        ))
+    }
+
+    /// Encapsulates an ML-KEM-768 shared secret using the boundary DRBG.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG, malformed keys, or internal failures.
+    pub fn mlkem768_encaps(
+        &mut self,
+        encapsulation_key: &MlKem768EncapsulationKey,
+    ) -> Result<(MlKem768Ciphertext, SecretBytes<32>, ServiceOutput)> {
+        self.require_seeded()?;
+        let mut rbg = ModuleRbg {
+            drbg: &mut self.module.drbg,
+        };
+        let (ciphertext, shared_secret) = MlKem768::encaps(encapsulation_key, &mut rbg)?;
+        Ok((
+            ciphertext,
+            shared_secret,
+            service_output("ML-KEM-768", 1120)?,
+        ))
+    }
+
+    /// Decapsulates an ML-KEM-768 ciphertext with implicit rejection.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed decapsulation keys or propagates internal failures.
+    pub fn mlkem768_decaps(
+        &mut self,
+        decapsulation_key: &SecretBytes<2400>,
+        ciphertext: &MlKem768Ciphertext,
+    ) -> Result<(SecretBytes<32>, ServiceOutput)> {
+        let shared_secret = MlKem768::decaps(decapsulation_key, ciphertext)?;
+        Ok((shared_secret, service_output("ML-KEM-768", 32)?))
+    }
+
+    /// Generates an ML-KEM-1024 key pair from the boundary DRBG.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG or propagates internal failures.
+    pub fn mlkem1024_keygen(
+        &mut self,
+    ) -> Result<(MlKem1024EncapsulationKey, SecretBytes<3168>, ServiceOutput)> {
+        self.require_seeded()?;
+        self.module.require_entropy_declaration()?;
+        let (encapsulation_key, decapsulation_key) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            MlKem1024::keygen(&mut rbg)?
+        };
+        if let Err(error) = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            MlKem1024::pairwise_check(&encapsulation_key, &decapsulation_key, &mut rbg)
+        } {
+            return Err(self.module.fail(error));
+        }
+        Ok((
+            encapsulation_key,
+            decapsulation_key,
+            service_output("ML-KEM-1024", 4736)?,
+        ))
+    }
+
+    /// Encapsulates an ML-KEM-1024 shared secret using the boundary DRBG.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG, malformed keys, or internal failures.
+    pub fn mlkem1024_encaps(
+        &mut self,
+        encapsulation_key: &MlKem1024EncapsulationKey,
+    ) -> Result<(MlKem1024Ciphertext, SecretBytes<32>, ServiceOutput)> {
+        self.require_seeded()?;
+        let mut rbg = ModuleRbg {
+            drbg: &mut self.module.drbg,
+        };
+        let (ciphertext, shared_secret) = MlKem1024::encaps(encapsulation_key, &mut rbg)?;
+        Ok((
+            ciphertext,
+            shared_secret,
+            service_output("ML-KEM-1024", 1600)?,
+        ))
+    }
+
+    /// Decapsulates an ML-KEM-1024 ciphertext with implicit rejection.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed decapsulation keys or propagates internal failures.
+    pub fn mlkem1024_decaps(
+        &mut self,
+        decapsulation_key: &SecretBytes<3168>,
+        ciphertext: &MlKem1024Ciphertext,
+    ) -> Result<(SecretBytes<32>, ServiceOutput)> {
+        let shared_secret = MlKem1024::decaps(decapsulation_key, ciphertext)?;
+        Ok((shared_secret, service_output("ML-KEM-1024", 32)?))
     }
 }

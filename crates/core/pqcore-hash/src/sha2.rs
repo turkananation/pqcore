@@ -4,6 +4,7 @@
 //! `get`/`get_mut`, so there is no indexing and no unchecked length
 //! arithmetic. All word arithmetic is explicitly wrapping.
 
+use pqcore_secret::{zeroize_volatile, zeroize_volatile_u32, zeroize_volatile_u64};
 use pqcore_types::error::{Error, Result};
 use pqcore_types::traits::Hash;
 
@@ -185,10 +186,12 @@ fn compress256(state: &mut [u32; 8], block: &[u8; SHA256_BLOCK]) {
         a = t1.wrapping_add(t2);
     }
 
-    let working = [a, b, c, d, e, f, g, h];
+    let mut working = [a, b, c, d, e, f, g, h];
     for (slot, value) in state.iter_mut().zip(working.iter()) {
         *slot = slot.wrapping_add(*value);
     }
+    zeroize_volatile_u32(&mut schedule);
+    zeroize_volatile_u32(&mut working);
 }
 
 fn compress512(state: &mut [u64; 8], block: &[u8; SHA512_BLOCK]) {
@@ -239,203 +242,280 @@ fn compress512(state: &mut [u64; 8], block: &[u8; SHA512_BLOCK]) {
         a = t1.wrapping_add(t2);
     }
 
-    let working = [a, b, c, d, e, f, g, h];
+    let mut working = [a, b, c, d, e, f, g, h];
     for (slot, value) in state.iter_mut().zip(working.iter()) {
         *slot = slot.wrapping_add(*value);
     }
+    zeroize_volatile_u64(&mut schedule);
+    zeroize_volatile_u64(&mut working);
 }
 
-/// Streaming SHA-256.
-pub struct Sha256 {
-    state: [u32; 8],
-    buffer: [u8; SHA256_BLOCK],
-    buffered: usize,
-    length_bytes: u64,
-}
+const SHA224_IV: [u32; 8] = [
+    0xC1059ED8, 0x367CD507, 0x3070DD17, 0xF70E5939, 0xFFC00B31, 0x68581511, 0x64F98FA7, 0xBEFA4FA4,
+];
 
-impl Sha256 {
-    /// Creates an empty instance.
-    pub const fn new() -> Self {
-        Self {
-            state: H256,
-            buffer: [0; SHA256_BLOCK],
-            buffered: 0,
-            length_bytes: 0,
+const SHA384_IV: [u64; 8] = [
+    0xCBBB9D5DC1059ED8,
+    0x629A292A367CD507,
+    0x9159015A3070DD17,
+    0x152FECD8F70E5939,
+    0x67332667FFC00B31,
+    0x8EB44A8768581511,
+    0xDB0C2E0D64F98FA7,
+    0x47B5481DBEFA4FA4,
+];
+
+const SHA512_224_IV: [u64; 8] = [
+    0x8C3D37C819544DA2,
+    0x73E1996689DCD4D6,
+    0x1DFAB7AE32FF9C82,
+    0x679DD514582F9FCF,
+    0x0F6D2B697BD44DA8,
+    0x77E36F7304C48942,
+    0x3F9D85A86A1D36C8,
+    0x1112E6AD91D692A1,
+];
+
+const SHA512_256_IV: [u64; 8] = [
+    0x22312194FC2BF72C,
+    0x9F555FA3C84C64C2,
+    0x2393B86B6F53B151,
+    0x963877195940EABD,
+    0x96283EE2A88EFFE3,
+    0xBE5E1E2553863992,
+    0x2B0199FC2C85B8AA,
+    0x0EB72DDC81C52CA2,
+];
+
+macro_rules! sha256_family {
+    ($name:ident, $iv:expr, $output:expr, $doc:expr) => {
+        #[doc = $doc]
+        pub struct $name {
+            state: [u32; 8],
+            buffer: [u8; SHA256_BLOCK],
+            buffered: usize,
+            length_bytes: u64,
         }
-    }
 
-    /// Absorbs input.
-    ///
-    /// # Errors
-    ///
-    /// Returns an overflow error when the total length exceeds `u64` bytes.
-    pub fn update(&mut self, data: &[u8]) -> Result<()> {
-        let length = u64::try_from(data.len()).map_err(|_| Error::overflow(DETAIL_LENGTH))?;
-        self.length_bytes = self
-            .length_bytes
-            .checked_add(length)
-            .ok_or(Error::overflow(DETAIL_LENGTH))?;
-        self.append_raw(data)
-    }
-
-    /// Finalizes and returns the 32-byte digest.
-    ///
-    /// # Errors
-    ///
-    /// Returns an overflow error when the message bit length does not fit in
-    /// 64 bits.
-    pub fn digest(mut self) -> Result<[u8; SHA256_OUTPUT]> {
-        let bit_length = self
-            .length_bytes
-            .checked_mul(8)
-            .ok_or(Error::overflow(DETAIL_LENGTH))?;
-        self.append_raw(&[0x80])?;
-        while self.buffered != 56 {
-            self.append_raw(&[0])?;
-        }
-        self.append_raw(&bit_length.to_be_bytes())?;
-        let mut out = [0_u8; SHA256_OUTPUT];
-        let (chunks, _) = out.as_chunks_mut::<4>();
-        for (chunk, word) in chunks.iter_mut().zip(self.state.iter()) {
-            chunk.copy_from_slice(&word.to_be_bytes());
-        }
-        Ok(out)
-    }
-
-    fn append_raw(&mut self, data: &[u8]) -> Result<()> {
-        for byte in data {
-            let index = self.buffered;
-            match self.buffer.get_mut(index) {
-                Some(slot) => *slot = *byte,
-                None => return Err(Error::internal(DETAIL_STATE)),
+        impl $name {
+            /// Creates an empty instance.
+            pub const fn new() -> Self {
+                Self {
+                    state: $iv,
+                    buffer: [0; SHA256_BLOCK],
+                    buffered: 0,
+                    length_bytes: 0,
+                }
             }
-            self.buffered = self.buffered.wrapping_add(1);
-            if self.buffered == SHA256_BLOCK {
-                let block = self.buffer;
-                compress256(&mut self.state, &block);
-                self.buffered = 0;
+
+            /// Absorbs input.
+            ///
+            /// # Errors
+            ///
+            /// Returns an overflow error when the total length exceeds `u64` bytes.
+            pub fn update(&mut self, data: &[u8]) -> Result<()> {
+                let length =
+                    u64::try_from(data.len()).map_err(|_| Error::overflow(DETAIL_LENGTH))?;
+                self.length_bytes = self
+                    .length_bytes
+                    .checked_add(length)
+                    .ok_or(Error::overflow(DETAIL_LENGTH))?;
+                self.append_raw(data)
             }
-        }
-        Ok(())
-    }
-}
 
-impl Default for Sha256 {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Hash for Sha256 {
-    const OUTPUT_BYTES: usize = SHA256_OUTPUT;
-
-    fn hash(input: &[u8], out: &mut [u8]) -> Result<()> {
-        if out.len() != Self::OUTPUT_BYTES {
-            return Err(Error::invalid_length(DETAIL_LENGTH));
-        }
-        let mut instance = Self::new();
-        instance.update(input)?;
-        let digest = instance.digest()?;
-        out.copy_from_slice(&digest);
-        Ok(())
-    }
-}
-
-/// Streaming SHA-512.
-pub struct Sha512 {
-    state: [u64; 8],
-    buffer: [u8; SHA512_BLOCK],
-    buffered: usize,
-    length_bytes: u128,
-}
-
-impl Sha512 {
-    /// Creates an empty instance.
-    pub const fn new() -> Self {
-        Self {
-            state: H512,
-            buffer: [0; SHA512_BLOCK],
-            buffered: 0,
-            length_bytes: 0,
-        }
-    }
-
-    /// Absorbs input.
-    ///
-    /// # Errors
-    ///
-    /// Returns an overflow error when the total length exceeds `u128` bytes.
-    pub fn update(&mut self, data: &[u8]) -> Result<()> {
-        let length = match u64::try_from(data.len()) {
-            Ok(length) => u128::from(length),
-            Err(_) => return Err(Error::overflow(DETAIL_LENGTH)),
-        };
-        self.length_bytes = self
-            .length_bytes
-            .checked_add(length)
-            .ok_or(Error::overflow(DETAIL_LENGTH))?;
-        self.append_raw(data)
-    }
-
-    /// Finalizes and returns the 64-byte digest.
-    ///
-    /// # Errors
-    ///
-    /// Returns an overflow error when the message bit length does not fit in
-    /// 128 bits.
-    pub fn digest(mut self) -> Result<[u8; SHA512_OUTPUT]> {
-        let bit_length = self
-            .length_bytes
-            .checked_mul(8)
-            .ok_or(Error::overflow(DETAIL_LENGTH))?;
-        self.append_raw(&[0x80])?;
-        while self.buffered != 112 {
-            self.append_raw(&[0])?;
-        }
-        self.append_raw(&bit_length.to_be_bytes())?;
-        let mut out = [0_u8; SHA512_OUTPUT];
-        let (chunks, _) = out.as_chunks_mut::<8>();
-        for (chunk, word) in chunks.iter_mut().zip(self.state.iter()) {
-            chunk.copy_from_slice(&word.to_be_bytes());
-        }
-        Ok(out)
-    }
-
-    fn append_raw(&mut self, data: &[u8]) -> Result<()> {
-        for byte in data {
-            let index = self.buffered;
-            match self.buffer.get_mut(index) {
-                Some(slot) => *slot = *byte,
-                None => return Err(Error::internal(DETAIL_STATE)),
+            /// Finalizes and returns the digest.
+            ///
+            /// # Errors
+            ///
+            /// Returns an overflow error when the message bit length does not fit in
+            /// 64 bits.
+            pub fn digest(mut self) -> Result<[u8; $output]> {
+                let bit_length = self
+                    .length_bytes
+                    .checked_mul(8)
+                    .ok_or(Error::overflow(DETAIL_LENGTH))?;
+                self.append_raw(&[0x80])?;
+                while self.buffered != 56 {
+                    self.append_raw(&[0])?;
+                }
+                self.append_raw(&bit_length.to_be_bytes())?;
+                let mut full = [0_u8; SHA256_OUTPUT];
+                let (chunks, _) = full.as_chunks_mut::<4>();
+                for (chunk, word) in chunks.iter_mut().zip(self.state.iter()) {
+                    chunk.copy_from_slice(&word.to_be_bytes());
+                }
+                let mut out = [0_u8; $output];
+                out.copy_from_slice(full.get(..$output).unwrap_or_default());
+                zeroize_volatile(&mut full);
+                Ok(out)
             }
-            self.buffered = self.buffered.wrapping_add(1);
-            if self.buffered == SHA512_BLOCK {
-                let block = self.buffer;
-                compress512(&mut self.state, &block);
-                self.buffered = 0;
+
+            fn append_raw(&mut self, data: &[u8]) -> Result<()> {
+                for byte in data {
+                    let index = self.buffered;
+                    match self.buffer.get_mut(index) {
+                        Some(slot) => *slot = *byte,
+                        None => return Err(Error::internal(DETAIL_STATE)),
+                    }
+                    self.buffered = self.buffered.wrapping_add(1);
+                    if self.buffered == SHA256_BLOCK {
+                        let mut block = self.buffer;
+                        compress256(&mut self.state, &block);
+                        zeroize_volatile(&mut block);
+                        self.buffered = 0;
+                    }
+                }
+                Ok(())
             }
         }
-        Ok(())
-    }
-}
 
-impl Default for Sha512 {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Hash for Sha512 {
-    const OUTPUT_BYTES: usize = SHA512_OUTPUT;
-
-    fn hash(input: &[u8], out: &mut [u8]) -> Result<()> {
-        if out.len() != Self::OUTPUT_BYTES {
-            return Err(Error::invalid_length(DETAIL_LENGTH));
+        impl Drop for $name {
+            fn drop(&mut self) {
+                zeroize_volatile_u32(&mut self.state);
+                zeroize_volatile(&mut self.buffer);
+            }
         }
-        let mut instance = Self::new();
-        instance.update(input)?;
-        let digest = instance.digest()?;
-        out.copy_from_slice(&digest);
-        Ok(())
-    }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self::new()
+            }
+        }
+
+        impl Hash for $name {
+            const OUTPUT_BYTES: usize = $output;
+
+            fn hash(input: &[u8], out: &mut [u8]) -> Result<()> {
+                if out.len() != Self::OUTPUT_BYTES {
+                    return Err(Error::invalid_length(DETAIL_LENGTH));
+                }
+                let mut instance = Self::new();
+                instance.update(input)?;
+                let digest = instance.digest()?;
+                out.copy_from_slice(&digest);
+                Ok(())
+            }
+        }
+    };
 }
+
+macro_rules! sha512_family {
+    ($name:ident, $iv:expr, $output:expr, $doc:expr) => {
+        #[doc = $doc]
+        pub struct $name {
+            state: [u64; 8],
+            buffer: [u8; SHA512_BLOCK],
+            buffered: usize,
+            length_bytes: u128,
+        }
+
+        impl $name {
+            /// Creates an empty instance.
+            pub const fn new() -> Self {
+                Self {
+                    state: $iv,
+                    buffer: [0; SHA512_BLOCK],
+                    buffered: 0,
+                    length_bytes: 0,
+                }
+            }
+
+            /// Absorbs input.
+            ///
+            /// # Errors
+            ///
+            /// Returns an overflow error when the total length exceeds `u128` bytes.
+            pub fn update(&mut self, data: &[u8]) -> Result<()> {
+                let length = match u64::try_from(data.len()) {
+                    Ok(length) => u128::from(length),
+                    Err(_) => return Err(Error::overflow(DETAIL_LENGTH)),
+                };
+                self.length_bytes = self
+                    .length_bytes
+                    .checked_add(length)
+                    .ok_or(Error::overflow(DETAIL_LENGTH))?;
+                self.append_raw(data)
+            }
+
+            /// Finalizes and returns the digest.
+            ///
+            /// # Errors
+            ///
+            /// Returns an overflow error when the message bit length does not fit in
+            /// 128 bits.
+            pub fn digest(mut self) -> Result<[u8; $output]> {
+                let bit_length = self
+                    .length_bytes
+                    .checked_mul(8)
+                    .ok_or(Error::overflow(DETAIL_LENGTH))?;
+                self.append_raw(&[0x80])?;
+                while self.buffered != 112 {
+                    self.append_raw(&[0])?;
+                }
+                self.append_raw(&bit_length.to_be_bytes())?;
+                let mut full = [0_u8; SHA512_OUTPUT];
+                let (chunks, _) = full.as_chunks_mut::<8>();
+                for (chunk, word) in chunks.iter_mut().zip(self.state.iter()) {
+                    chunk.copy_from_slice(&word.to_be_bytes());
+                }
+                let mut out = [0_u8; $output];
+                out.copy_from_slice(full.get(..$output).unwrap_or_default());
+                zeroize_volatile(&mut full);
+                Ok(out)
+            }
+
+            fn append_raw(&mut self, data: &[u8]) -> Result<()> {
+                for byte in data {
+                    let index = self.buffered;
+                    match self.buffer.get_mut(index) {
+                        Some(slot) => *slot = *byte,
+                        None => return Err(Error::internal(DETAIL_STATE)),
+                    }
+                    self.buffered = self.buffered.wrapping_add(1);
+                    if self.buffered == SHA512_BLOCK {
+                        let mut block = self.buffer;
+                        compress512(&mut self.state, &block);
+                        zeroize_volatile(&mut block);
+                        self.buffered = 0;
+                    }
+                }
+                Ok(())
+            }
+        }
+
+        impl Drop for $name {
+            fn drop(&mut self) {
+                zeroize_volatile_u64(&mut self.state);
+                zeroize_volatile(&mut self.buffer);
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self::new()
+            }
+        }
+
+        impl Hash for $name {
+            const OUTPUT_BYTES: usize = $output;
+
+            fn hash(input: &[u8], out: &mut [u8]) -> Result<()> {
+                if out.len() != Self::OUTPUT_BYTES {
+                    return Err(Error::invalid_length(DETAIL_LENGTH));
+                }
+                let mut instance = Self::new();
+                instance.update(input)?;
+                let digest = instance.digest()?;
+                out.copy_from_slice(&digest);
+                Ok(())
+            }
+        }
+    };
+}
+
+sha256_family!(Sha224, SHA224_IV, 28, "Streaming SHA-224.");
+sha256_family!(Sha256, H256, 32, "Streaming SHA-256.");
+sha512_family!(Sha384, SHA384_IV, 48, "Streaming SHA-384.");
+sha512_family!(Sha512, H512, 64, "Streaming SHA-512.");
+sha512_family!(Sha512Trunc224, SHA512_224_IV, 28, "Streaming SHA-512/224.");
+sha512_family!(Sha512Trunc256, SHA512_256_IV, 32, "Streaming SHA-512/256.");

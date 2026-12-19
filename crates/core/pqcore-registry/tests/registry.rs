@@ -2,7 +2,7 @@
 
 use std::vec::Vec;
 
-use crate::{
+use pqcore_registry::{
     ALGORITHMS, AlgorithmKind, ApprovalStatus, approved_count, find, find_by_id, is_approved,
 };
 use pqcore_types::AlgId;

@@ -1,0 +1,60 @@
+rules:
+  - id: pqcore-no-unsafe-in-nonboundary-crates
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      unsafe is only permitted in inventoried boundary modules. Use the
+      pqcore-secret or FFI boundary instead, and keep the inventory in
+      scripts/check-unsafe.sh current.
+    paths:
+      include:
+        - crates/**/src/**
+        - xtask/src/**
+      exclude:
+        - crates/secret/pqcore-secret/**
+        - crates/ffi/pqcore-ffi/**
+        - crates/platform/pqcore-platform-std/**
+        - crates/platform/pqcore-platform-wasm/**
+        - crates/platform/pqcore-platform-baremetal/**
+        - crates/platform/pqcore-hw-backend/**
+    pattern-either:
+      - pattern: unsafe { ... }
+      - pattern: unsafe fn $NAME(...) { ... }
+
+  - id: pqcore-no-unwrap-in-production
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      unwrap in production code can panic. Return a typed error or use the
+      checked constructor.
+    paths:
+      include:
+        - crates/**/src/**
+        - xtask/src/**
+    pattern: $VALUE.unwrap()
+
+  - id: pqcore-no-expect-in-production
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      expect in production code can panic. Return a typed error or use the
+      checked constructor.
+    paths:
+      include:
+        - crates/**/src/**
+        - xtask/src/**
+    pattern: $VALUE.expect(...)
+
+  - id: pqcore-no-private-key-material
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Private key or certificate-key material must never be committed. Use
+      test-only public vectors and keep secrets out of the repository.
+    paths:
+      include:
+        - "**/*"
+      exclude:
+        - target/**
+        - testdata/**
+    pattern-regex: '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----'

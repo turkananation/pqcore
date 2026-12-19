@@ -1,0 +1,28 @@
+[package]
+name = "pqcore-entropy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-entropy"
+keywords.workspace = true
+categories.workspace = true
+description = "Platform entropy health tests, SHAKE256 conditioning, QRNG transport adapter, and mobile OS CSPRNG callbacks."
+
+[lib]
+name = "pqcore_entropy"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-hash.workspace = true
+pqcore-secret.workspace = true
+
+[dev-dependencies]
+pqcore-module.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "pqcore-mlkem-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-mlkem-simd"
+keywords.workspace = true
+categories.workspace = true
+description = "Safe lane-structured ML-KEM polynomial backend, bit-identical to the portable kernel."
+
+[lib]
+name = "pqcore_mlkem_simd"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-math.workspace = true
+
+[lints]
+workspace = true

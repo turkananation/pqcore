@@ -16,20 +16,20 @@
     clippy::indexing_slicing
 )]
 
-#[cfg(test)]
-extern crate std;
-
+pub mod bits;
 pub mod hmac;
 pub mod keccak;
 pub mod sha2;
-
-#[cfg(test)]
-mod tests;
 
 #[cfg(kani)]
 #[path = "../kani/proofs.rs"]
 mod kani_proofs;
 
+pub use bits::BitSponge;
 pub use hmac::{hmac_sha256, hmac_sha512, verify_hmac_sha256, verify_hmac_sha512};
-pub use keccak::{KeccakSponge, Sha3_256, Sha3_512, Shake128, Shake256, keccak_f1600};
-pub use sha2::{Sha256, Sha512};
+pub use keccak::{
+    KeccakSponge, SHA3_224_RATE, SHA3_256_RATE, SHA3_384_RATE, SHA3_512_RATE, SHAKE128_RATE,
+    SHAKE256_RATE, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256, ShakeReader,
+    keccak_f1600, named_rate,
+};
+pub use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512Trunc224, Sha512Trunc256};

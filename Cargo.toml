@@ -11,6 +11,7 @@ members = [
     "crates/platform/pqcore-platform-std",
     "crates/platform/pqcore-platform-wasm",
     "crates/platform/pqcore-platform-baremetal",
+    "crates/platform/pqcore-entropy",
     "crates/platform/pqcore-hw-backend",
     "crates/algos/pqcore-mlkem",
     "crates/algos/pqcore-mldsa",
@@ -19,6 +20,7 @@ members = [
     "crates/algos/pqcore-xmss",
     "crates/algos/experimental/pqcore-fndsa",
     "crates/algos/experimental/pqcore-hqc",
+    "crates/simd/pqcore-mlkem-simd",
     "crates/tools/pqcore-ref",
     "crates/tools/pqcore-vectors",
     "crates/ffi/pqcore-ffi",
@@ -47,6 +49,7 @@ pqcore-registry = { path = "crates/core/pqcore-registry", version = "=0.1.0" }
 pqcore-secret = { path = "crates/secret/pqcore-secret", version = "=0.1.0" }
 pqcore-module = { path = "crates/module/pqcore-module", version = "=0.1.0" }
 pqcore-ref = { path = "crates/tools/pqcore-ref", version = "=0.1.0" }
+pqcore-mlkem = { path = "crates/algos/pqcore-mlkem", version = "=0.1.0" }
 
 [workspace.lints.rust]
 missing_docs = "deny"

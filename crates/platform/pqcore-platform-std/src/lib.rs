@@ -104,22 +104,3 @@ impl IntegrityRegion for FileIntegrityRegion {
         &self.expected
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::OsEntropy;
-    use pqcore_drbg::EntropySource;
-
-    // REQ: PQC-PORT-006
-    #[test]
-    fn os_entropy_fills_buffers() -> pqcore_types::Result<()> {
-        let mut source = OsEntropy::new()?;
-        let mut first = [0_u8; 32];
-        let mut second = [0_u8; 32];
-        source.fill(&mut first)?;
-        source.fill(&mut second)?;
-        assert_ne!(first, second);
-        assert!(first.iter().any(|byte| *byte != 0));
-        Ok(())
-    }
-}

@@ -32,6 +32,8 @@ pub const ALGORITHMS: &[AlgorithmEntry] = &[
     AlgorithmEntry { id: "HQC-128", algorithm_id: AlgId::from_registry(23), kind: AlgorithmKind::Kem, standard: "FIPS 207 (planned)", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
     AlgorithmEntry { id: "HQC-192", algorithm_id: AlgId::from_registry(24), kind: AlgorithmKind::Kem, standard: "FIPS 207 (planned)", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
     AlgorithmEntry { id: "HQC-256", algorithm_id: AlgId::from_registry(25), kind: AlgorithmKind::Kem, standard: "FIPS 207 (planned)", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
+    AlgorithmEntry { id: "SHA3-224", algorithm_id: AlgId::from_registry(35), kind: AlgorithmKind::Hash, standard: "FIPS 202", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
+    AlgorithmEntry { id: "SHA3-384", algorithm_id: AlgId::from_registry(36), kind: AlgorithmKind::Hash, standard: "FIPS 202", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
     AlgorithmEntry { id: "SHA-256", algorithm_id: AlgId::from_registry(26), kind: AlgorithmKind::Hash, standard: "FIPS 180-4", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
     AlgorithmEntry { id: "SHA-512", algorithm_id: AlgId::from_registry(27), kind: AlgorithmKind::Hash, standard: "FIPS 180-4", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
     AlgorithmEntry { id: "SHA3-256", algorithm_id: AlgId::from_registry(28), kind: AlgorithmKind::Hash, standard: "FIPS 202", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
@@ -41,4 +43,8 @@ pub const ALGORITHMS: &[AlgorithmEntry] = &[
     AlgorithmEntry { id: "HMAC-SHA256", algorithm_id: AlgId::from_registry(32), kind: AlgorithmKind::Mac, standard: "FIPS 198-1", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
     AlgorithmEntry { id: "HMAC-SHA512", algorithm_id: AlgId::from_registry(33), kind: AlgorithmKind::Mac, standard: "FIPS 198-1", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
     AlgorithmEntry { id: "HMAC_DRBG-SHA256", algorithm_id: AlgId::from_registry(34), kind: AlgorithmKind::Drbg, standard: "SP 800-90A", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
+    AlgorithmEntry { id: "SHA-224", algorithm_id: AlgId::from_registry(37), kind: AlgorithmKind::Hash, standard: "FIPS 180-4", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
+    AlgorithmEntry { id: "SHA-384", algorithm_id: AlgId::from_registry(38), kind: AlgorithmKind::Hash, standard: "FIPS 180-4", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
+    AlgorithmEntry { id: "SHA-512/224", algorithm_id: AlgId::from_registry(39), kind: AlgorithmKind::Hash, standard: "FIPS 180-4", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
+    AlgorithmEntry { id: "SHA-512/256", algorithm_id: AlgId::from_registry(40), kind: AlgorithmKind::Hash, standard: "FIPS 180-4", security_category: 0, approval: ApprovalStatus::Draft, evidence: &[], cavp_cert: "" },
 ];

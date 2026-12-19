@@ -272,6 +272,26 @@ cavp_cert = ""
 # Owned hash, MAC, XOF, and DRBG implementations inside the boundary. They stay
 # draft until CAVP evidence is committed.
 [[algorithm]]
+numeric_id = 35
+id = "SHA3-224"
+kind = "hash"
+standard = "FIPS 202"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 36
+id = "SHA3-384"
+kind = "hash"
+standard = "FIPS 202"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
 numeric_id = 26
 id = "SHA-256"
 kind = "hash"
@@ -356,6 +376,46 @@ numeric_id = 34
 id = "HMAC_DRBG-SHA256"
 kind = "drbg"
 standard = "SP 800-90A"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 37
+id = "SHA-224"
+kind = "hash"
+standard = "FIPS 180-4"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 38
+id = "SHA-384"
+kind = "hash"
+standard = "FIPS 180-4"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 39
+id = "SHA-512/224"
+kind = "hash"
+standard = "FIPS 180-4"
+security_category = 0
+approval = "draft"
+evidence = []
+cavp_cert = ""
+
+[[algorithm]]
+numeric_id = 40
+id = "SHA-512/256"
+kind = "hash"
+standard = "FIPS 180-4"
 security_category = 0
 approval = "draft"
 evidence = []

@@ -12,6 +12,8 @@ libfuzzer-sys = "=0.4.13"
 pqcore-ffi = { path = "../../crates/ffi/pqcore-ffi" }
 pqcore-hash = { path = "../../crates/core/pqcore-hash" }
 pqcore-math = { path = "../../crates/core/pqcore-math" }
+pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
+pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
 
 [[bin]]
 name = "hash_sponge"
@@ -23,6 +25,20 @@ bench = false
 [[bin]]
 name = "ntt_kernel"
 path = "fuzz_targets/ntt_kernel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mlkem_decaps"
+path = "fuzz_targets/mlkem_decaps.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shake_incremental"
+path = "fuzz_targets/shake_incremental.rs"
 test = false
 doc = false
 bench = false
