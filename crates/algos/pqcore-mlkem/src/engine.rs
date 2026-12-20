@@ -6,10 +6,10 @@
 
 use pqcore_ct::{eq_bytes, eq_mask_u8, select_u8};
 use pqcore_hash::{SHAKE128_RATE, Sha3_256, Sha3_512, Shake128, Shake256};
+use pqcore_math::MlKemKernel;
 use pqcore_math::mlkem::{
-    N, POLY_BYTES, Poly, Q, base_mul_add, decode_compressed, decode_poly_12_lenient,
-    decode_poly_12_strict, encode_compressed_unchecked, encode_poly_12, field_add, field_sub,
-    inv_ntt, ntt, reduce_poly, sample_cbd,
+    N, POLY_BYTES, Poly, Q, decode_compressed, decode_poly_12_lenient, decode_poly_12_strict,
+    encode_compressed_unchecked, encode_poly_12, field_add, field_sub,
 };
 use pqcore_secret::{zeroize_volatile, zeroize_volatile_u16};
 use pqcore_types::error::{Error, Result};
@@ -322,7 +322,13 @@ fn sample_ntt(rho: &[u8; 32], column: u8, row: u8, out: &mut Poly) -> Result<()>
     Ok(())
 }
 
-fn sample_prf(seed: &[u8], nonce: u8, eta: u32, out: &mut Poly) -> Result<()> {
+fn sample_prf<K: MlKemKernel>(
+    kernel: &K,
+    seed: &[u8],
+    nonce: u8,
+    eta: u32,
+    out: &mut Poly,
+) -> Result<()> {
     require_len(seed.len(), 32)?;
     let length = usize::try_from(eta)
         .map_err(|_| Error::invalid_argument(DETAIL_INTERNAL))?
@@ -333,8 +339,8 @@ fn sample_prf(seed: &[u8], nonce: u8, eta: u32, out: &mut Poly) -> Result<()> {
         .get_mut(..length)
         .ok_or(Error::invalid_argument(DETAIL_INTERNAL))?;
     let nonce_slice = core::slice::from_ref(&nonce);
-    let result =
-        shake256_into(&[seed, nonce_slice], prefix).and_then(|()| sample_cbd(prefix, eta, out));
+    let result = shake256_into(&[seed, nonce_slice], prefix)
+        .and_then(|()| kernel.sample_cbd(prefix, eta, out));
     zeroize_volatile(&mut stream);
     result
 }
@@ -488,16 +494,22 @@ fn derive_rho_sigma(work: &mut KeygenWork, d: &[u8; 32], k_byte: u8) -> Result<(
     result
 }
 
-fn sample_keygen_noise(shape: Shape, sigma: &[u8; 32], polys: &mut [Poly]) -> Result<()> {
+fn sample_keygen_noise<K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    sigma: &[u8; 32],
+    polys: &mut [Poly],
+) -> Result<()> {
     for (index, poly) in polys.iter_mut().take(shape.k).enumerate() {
         let nonce = small_index(index)?;
-        sample_prf(sigma, nonce, shape.eta1, poly)?;
-        ntt(poly);
+        sample_prf(kernel, sigma, nonce, shape.eta1, poly)?;
+        kernel.ntt(poly)?;
     }
     Ok(())
 }
 
-fn keygen_body(
+fn keygen_body<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     z: &[u8; 32],
     work: &mut KeygenWork,
@@ -511,18 +523,18 @@ fn keygen_body(
         rho,
         sigma,
     } = work;
-    sample_keygen_noise(shape, sigma, s_hat)?;
+    sample_keygen_noise(kernel, shape, sigma, s_hat)?;
     let k = shape.k;
     for (i, target) in t_hat.iter_mut().take(k).enumerate() {
         let nonce = small_index(k.wrapping_add(i))?;
-        sample_prf(sigma, nonce, shape.eta1, target)?;
-        ntt(target);
+        sample_prf(kernel, sigma, nonce, shape.eta1, target)?;
+        kernel.ntt(target)?;
         for (j, s_poly) in s_hat.iter().take(k).enumerate() {
             sample_ntt(rho, small_index(j)?, small_index(i)?, scratch)?;
-            base_mul_add(target, scratch, s_poly);
+            kernel.base_mul_add(target, scratch, s_poly)?;
             zeroize_volatile_u16(scratch);
         }
-        reduce_poly(target);
+        kernel.reduce(target)?;
     }
     let packed_len = polyvec_bytes(shape)?;
     let public_t = public_key
@@ -579,7 +591,8 @@ fn pack_secret_key(
     result
 }
 
-pub(crate) fn keygen(
+pub(crate) fn keygen_with<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     d: &[u8; 32],
     z: &[u8; 32],
@@ -592,7 +605,7 @@ pub(crate) fn keygen(
     let k_byte = small_index(shape.k)?;
     let mut result = derive_rho_sigma(&mut work, d, k_byte);
     if result.is_ok() {
-        result = keygen_body(shape, z, &mut work, public_key, secret_key);
+        result = keygen_body(kernel, shape, z, &mut work, public_key, secret_key);
     }
     work.zeroize();
     result
@@ -604,7 +617,8 @@ fn copy_key(out: &mut [u8; 32], key: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn encaps(
+pub(crate) fn encaps_with<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     public_key: &[u8],
     message: &[u8; 32],
@@ -623,8 +637,10 @@ pub(crate) fn encaps(
     }
     if result.is_ok() {
         result = match (kr.get(..32), kr.get(32..64)) {
-            (Some(key), Some(coins)) => encrypt_body(shape, public_key, message, coins, ciphertext)
-                .and_then(|()| copy_key(shared_secret, key)),
+            (Some(key), Some(coins)) => {
+                encrypt_body(kernel, shape, public_key, message, coins, ciphertext)
+                    .and_then(|()| copy_key(shared_secret, key))
+            }
             _ => Err(Error::internal(DETAIL_INTERNAL)),
         };
     }
@@ -653,12 +669,17 @@ fn decode_public_key(
     Ok(())
 }
 
-fn sample_encaps_noise(shape: Shape, coins: &[u8], r_hat: &mut [Poly]) -> Result<()> {
+fn sample_encaps_noise<K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    coins: &[u8],
+    r_hat: &mut [Poly],
+) -> Result<()> {
     require_len(coins.len(), 32)?;
     for (index, poly) in r_hat.iter_mut().take(shape.k).enumerate() {
         let nonce = small_index(index)?;
-        sample_prf(coins, nonce, shape.eta1, poly)?;
-        ntt(poly);
+        sample_prf(kernel, coins, nonce, shape.eta1, poly)?;
+        kernel.ntt(poly)?;
     }
     Ok(())
 }
@@ -671,7 +692,8 @@ fn compressed_width(bits: u32) -> Result<usize> {
     Ok(width)
 }
 
-fn compute_u(
+fn compute_u<K: MlKemKernel>(
+    kernel: &K,
     context: &EncContext<'_>,
     rho: &[u8; 32],
     r_hat: &[Poly],
@@ -684,13 +706,13 @@ fn compute_u(
         pair.accumulator.fill(0);
         for (j, r_poly) in r_hat.iter().take(shape.k).enumerate() {
             sample_ntt(rho, small_index(i)?, small_index(j)?, &mut pair.scratch)?;
-            base_mul_add(&mut pair.accumulator, &pair.scratch, r_poly);
+            kernel.base_mul_add(&mut pair.accumulator, &pair.scratch, r_poly)?;
             zeroize_volatile_u16(&mut pair.scratch);
         }
-        reduce_poly(&mut pair.accumulator);
-        inv_ntt(&mut pair.accumulator);
+        kernel.reduce(&mut pair.accumulator)?;
+        kernel.inv_ntt(&mut pair.accumulator)?;
         let nonce = small_index(shape.k.wrapping_add(i))?;
-        sample_prf(context.coins, nonce, shape.eta2, &mut pair.scratch)?;
+        sample_prf(kernel, context.coins, nonce, shape.eta2, &mut pair.scratch)?;
         add_poly(&mut pair.accumulator, &pair.scratch);
         encode_compressed_unchecked(&pair.accumulator, shape.du, chunk)?;
         zeroize_volatile_u16(&mut pair.accumulator);
@@ -699,7 +721,8 @@ fn compute_u(
     Ok(())
 }
 
-fn compute_v(
+fn compute_v<K: MlKemKernel>(
+    kernel: &K,
     context: &EncContext<'_>,
     t_hat: &[Poly],
     r_hat: &[Poly],
@@ -709,12 +732,12 @@ fn compute_v(
     let shape = context.shape;
     pair.accumulator.fill(0);
     for (t_poly, r_poly) in t_hat.iter().take(shape.k).zip(r_hat.iter().take(shape.k)) {
-        base_mul_add(&mut pair.accumulator, t_poly, r_poly);
+        kernel.base_mul_add(&mut pair.accumulator, t_poly, r_poly)?;
     }
-    reduce_poly(&mut pair.accumulator);
-    inv_ntt(&mut pair.accumulator);
+    kernel.reduce(&mut pair.accumulator)?;
+    kernel.inv_ntt(&mut pair.accumulator)?;
     let nonce = small_index(shape.k.wrapping_mul(2))?;
-    sample_prf(context.coins, nonce, shape.eta2, &mut pair.scratch)?;
+    sample_prf(kernel, context.coins, nonce, shape.eta2, &mut pair.scratch)?;
     add_poly(&mut pair.accumulator, &pair.scratch);
     add_message(&mut pair.accumulator, context.message)?;
     encode_compressed_unchecked(&pair.accumulator, shape.dv, out)?;
@@ -723,7 +746,8 @@ fn compute_v(
     Ok(())
 }
 
-fn encrypt_body(
+fn encrypt_body<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     public_key: &[u8],
     message: &[u8; 32],
@@ -734,12 +758,15 @@ fn encrypt_body(
     require_len(public_key.len(), shape.public_key_bytes)?;
     require_len(ciphertext.len(), shape.ciphertext_bytes)?;
     let mut work = EncryptWork::new();
-    let result = encrypt_work(shape, public_key, message, coins, ciphertext, &mut work);
+    let result = encrypt_work(
+        kernel, shape, public_key, message, coins, ciphertext, &mut work,
+    );
     work.zeroize();
     result
 }
 
-fn encrypt_work(
+fn encrypt_work<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     public_key: &[u8],
     message: &[u8; 32],
@@ -748,7 +775,7 @@ fn encrypt_work(
     work: &mut EncryptWork,
 ) -> Result<()> {
     decode_public_key(shape, public_key, &mut work.t_hat, &mut work.rho)?;
-    sample_encaps_noise(shape, coins, &mut work.r_hat)?;
+    sample_encaps_noise(kernel, shape, coins, &mut work.r_hat)?;
     let u_total = compressed_width(shape.du)?
         .checked_mul(shape.k)
         .ok_or(Error::overflow(DETAIL_LENGTH))?;
@@ -760,11 +787,19 @@ fn encrypt_work(
         message,
     };
     let rho = work.rho;
-    compute_u(&context, &rho, &work.r_hat, u_bytes, &mut work.pair)?;
-    compute_v(&context, &work.t_hat, &work.r_hat, v_bytes, &mut work.pair)
+    compute_u(kernel, &context, &rho, &work.r_hat, u_bytes, &mut work.pair)?;
+    compute_v(
+        kernel,
+        &context,
+        &work.t_hat,
+        &work.r_hat,
+        v_bytes,
+        &mut work.pair,
+    )
 }
 
-fn decrypt_message(
+fn decrypt_message<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     s_hat: &[Poly],
     ciphertext: &[u8],
@@ -792,14 +827,14 @@ fn decrypt_message(
         .zip(s_hat.iter().take(shape.k))
     {
         decode_compressed(chunk, shape.du, &mut scratch.scratch)?;
-        ntt(&mut scratch.scratch);
-        base_mul_add(&mut scratch.accumulator, s_poly, &scratch.scratch);
+        kernel.ntt(&mut scratch.scratch)?;
+        kernel.base_mul_add(&mut scratch.accumulator, s_poly, &scratch.scratch)?;
         zeroize_volatile_u16(&mut scratch.scratch);
         count = count.wrapping_add(1);
     }
     require_len(count, shape.k)?;
-    reduce_poly(&mut scratch.accumulator);
-    inv_ntt(&mut scratch.accumulator);
+    kernel.reduce(&mut scratch.accumulator)?;
+    kernel.inv_ntt(&mut scratch.accumulator)?;
     for (coefficient, v_coefficient) in scratch.accumulator.iter_mut().zip(scratch.v.iter()) {
         *coefficient = field_sub(*v_coefficient, *coefficient);
     }
@@ -866,7 +901,8 @@ fn split_secret_key(shape: Shape, secret_key: &[u8]) -> Result<SecretKeyParts<'_
     })
 }
 
-fn decaps_inner(
+fn decaps_inner<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     secret_key: &[u8],
     ciphertext: &[u8],
@@ -876,6 +912,7 @@ fn decaps_inner(
     let parts = split_secret_key(shape, secret_key)?;
     decode_polys(shape, parts.s_bytes, &mut work.s_hat, false)?;
     decrypt_message(
+        kernel,
         shape,
         &work.s_hat,
         ciphertext,
@@ -892,13 +929,21 @@ fn decaps_inner(
         .c_prime
         .get_mut(..ciphertext.len())
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
-    encrypt_body(shape, parts.pk_bytes, &work.message, coins, c_prime_slot)?;
+    encrypt_body(
+        kernel,
+        shape,
+        parts.pk_bytes,
+        &work.message,
+        coins,
+        c_prime_slot,
+    )?;
     shake256_into(&[parts.z_bytes, ciphertext], &mut work.k_bar)?;
     let mask = equal_mask(ciphertext, c_prime_slot)?;
     select_shared(mask, key_prime, &work.k_bar, shared_secret)
 }
 
-pub(crate) fn decaps(
+pub(crate) fn decaps_with<K: MlKemKernel>(
+    kernel: &K,
     shape: Shape,
     secret_key: &[u8],
     ciphertext: &[u8],
@@ -907,7 +952,14 @@ pub(crate) fn decaps(
     validate_decapsulation_key(shape, secret_key)?;
     validate_ciphertext(shape, ciphertext)?;
     let mut work = DecapsWork::new();
-    let result = decaps_inner(shape, secret_key, ciphertext, &mut work, shared_secret);
+    let result = decaps_inner(
+        kernel,
+        shape,
+        secret_key,
+        ciphertext,
+        &mut work,
+        shared_secret,
+    );
     work.zeroize();
     result
 }

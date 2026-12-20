@@ -37,6 +37,9 @@ in `pqcore-secret`.
   mask identities where Kani harnesses exist.
 - Secret-dependent modular reduction is branchless: Barrett performs two masked
   subtractions; Montgomery performs one masked subtraction.
+- The ML-DSA/ML-KEM SIMD kernels and the ML-DSA hardware adapter (software
+  accelerator) are bit-identical reimplementations of the reviewed scalar
+  kernels; they add no variable-time operation.
 - Secret types do not implement `Eq`, `Ord`, `Index`, `Copy`, or a
   content-revealing `Debug`.
 - The `Masked` kernel representation is reserved but unsupported.

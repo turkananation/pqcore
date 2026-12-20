@@ -20,5 +20,8 @@ path = "src/lib.rs"
 pqcore-types.workspace = true
 pqcore-math.workspace = true
 
+[dev-dependencies]
+pqcore-mlkem.workspace = true
+
 [lints]
 workspace = true

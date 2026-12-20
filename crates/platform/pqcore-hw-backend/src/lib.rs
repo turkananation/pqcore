@@ -5,7 +5,10 @@
 //! [`KernelAccelerator`]. [`SoftwareKernel`] is the bit-identical reference
 //! accelerator used for differential tests (PQC-HW-004). The representation
 //! parameter reserves the masked/shared seam required by PQC-HW-008 without
-//! claiming a masked implementation.
+//! claiming a masked implementation. The [`mldsa`] module provides the
+//! analogous ML-DSA polynomial boundary, [`slhdsa`] provides the SLH-DSA
+//! hash/tree boundary, [`keccak`] provides the Keccak-f\[1600\] permutation
+//! boundary, and [`hqc`] provides the HQC vector/code boundary.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -18,6 +21,11 @@
     clippy::unimplemented,
     clippy::indexing_slicing
 )]
+
+pub mod hqc;
+pub mod keccak;
+pub mod mldsa;
+pub mod slhdsa;
 
 use core::marker::PhantomData;
 

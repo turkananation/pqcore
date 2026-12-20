@@ -51,12 +51,15 @@ fn pads<const BLOCK: usize>(
     Ok((inner, outer))
 }
 
-/// Computes HMAC-SHA-256.
+/// Computes HMAC-SHA-256 over a message provided as consecutive parts.
+///
+/// This is the streaming companion to [`hmac_sha256`] for callers that keep
+/// domain-separation prefixes and message bytes in separate buffers.
 ///
 /// # Errors
 ///
 /// Propagates hash state errors.
-pub fn hmac_sha256(key: &[u8], message: &[u8]) -> Result<[u8; 32]> {
+pub fn hmac_sha256_parts(key: &[u8], parts: &[&[u8]]) -> Result<[u8; 32]> {
     let long = if key.len() > SHA256_BLOCK {
         let mut hasher = Sha256::new();
         hasher.update(key)?;
@@ -68,7 +71,9 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> Result<[u8; 32]> {
     let (inner_pad, outer_pad) = pads::<SHA256_BLOCK>(key, long_slice)?;
     let mut inner = Sha256::new();
     inner.update(inner_pad.as_secret_slice())?;
-    inner.update(message)?;
+    for part in parts {
+        inner.update(part)?;
+    }
     let inner_digest = SecretBytes::<32>::from_array(inner.digest()?);
     let mut outer = Sha256::new();
     outer.update(outer_pad.as_secret_slice())?;
@@ -76,12 +81,24 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> Result<[u8; 32]> {
     outer.digest()
 }
 
-/// Computes HMAC-SHA-512.
+/// Computes HMAC-SHA-256.
 ///
 /// # Errors
 ///
 /// Propagates hash state errors.
-pub fn hmac_sha512(key: &[u8], message: &[u8]) -> Result<[u8; 64]> {
+pub fn hmac_sha256(key: &[u8], message: &[u8]) -> Result<[u8; 32]> {
+    hmac_sha256_parts(key, &[message])
+}
+
+/// Computes HMAC-SHA-512 over a message provided as consecutive parts.
+///
+/// This is the streaming companion to [`hmac_sha512`] for callers that keep
+/// domain-separation prefixes and message bytes in separate buffers.
+///
+/// # Errors
+///
+/// Propagates hash state errors.
+pub fn hmac_sha512_parts(key: &[u8], parts: &[&[u8]]) -> Result<[u8; 64]> {
     let long = if key.len() > SHA512_BLOCK {
         let mut hasher = Sha512::new();
         hasher.update(key)?;
@@ -93,12 +110,23 @@ pub fn hmac_sha512(key: &[u8], message: &[u8]) -> Result<[u8; 64]> {
     let (inner_pad, outer_pad) = pads::<SHA512_BLOCK>(key, long_slice)?;
     let mut inner = Sha512::new();
     inner.update(inner_pad.as_secret_slice())?;
-    inner.update(message)?;
+    for part in parts {
+        inner.update(part)?;
+    }
     let inner_digest = SecretBytes::<64>::from_array(inner.digest()?);
     let mut outer = Sha512::new();
     outer.update(outer_pad.as_secret_slice())?;
     outer.update(inner_digest.as_secret_slice())?;
     outer.digest()
+}
+
+/// Computes HMAC-SHA-512.
+///
+/// # Errors
+///
+/// Propagates hash state errors.
+pub fn hmac_sha512(key: &[u8], message: &[u8]) -> Result<[u8; 64]> {
+    hmac_sha512_parts(key, &[message])
 }
 
 /// Verifies an HMAC-SHA-256 tag in constant time.

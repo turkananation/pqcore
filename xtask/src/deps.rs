@@ -119,8 +119,25 @@ const ALLOWED: &[(&str, &[&str])] = &[
         "pqcore-entropy",
         &["pqcore-types", "pqcore-hash", "pqcore-secret"],
     ),
-    ("pqcore-hw-backend", &["pqcore-types", "pqcore-math"]),
+    (
+        "pqcore-hw-backend",
+        &[
+            "pqcore-types",
+            "pqcore-hash",
+            "pqcore-math",
+            "pqcore-mldsa",
+            "pqcore-slhdsa",
+            "pqcore-hqc",
+        ],
+    ),
     ("pqcore-mlkem-simd", &["pqcore-types", "pqcore-math"]),
+    ("pqcore-hqc-simd", &["pqcore-types", "pqcore-secret", "pqcore-hqc"]),
+    ("pqcore-mldsa-simd", &["pqcore-types", "pqcore-mldsa"]),
+    ("pqcore-slhdsa-simd", &["pqcore-types", "pqcore-slhdsa"]),
+    (
+        "pqcore-keccak-simd",
+        &["pqcore-types", "pqcore-hash", "pqcore-secret"],
+    ),
     ("pqcore-ffi", &["pqcore-types", "pqcore-module"]),
     ("pqcore-ref", &["pqcore-types"]),
     (
@@ -131,6 +148,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "pqcore-math",
             "pqcore-mlkem",
             "pqcore-mldsa",
+            "pqcore-slhdsa",
             "pqcore-secret",
             "pqcore-ref",
         ],
@@ -149,7 +167,8 @@ fn manifest_path(name: &str) -> String {
         "pqcore-module" => format!("crates/module/{name}/Cargo.toml"),
         "pqcore-ffi" => format!("crates/ffi/{name}/Cargo.toml"),
         "pqcore-ref" | "pqcore-vectors" => format!("crates/tools/{name}/Cargo.toml"),
-        "pqcore-mlkem-simd" => format!("crates/simd/{name}/Cargo.toml"),
+        "pqcore-mlkem-simd" | "pqcore-mldsa-simd" | "pqcore-slhdsa-simd" | "pqcore-keccak-simd"
+        | "pqcore-hqc-simd" => format!("crates/simd/{name}/Cargo.toml"),
         _ => format!("crates/platform/{name}/Cargo.toml"),
     }
 }

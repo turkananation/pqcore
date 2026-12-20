@@ -18,3 +18,7 @@ pqcore-platform-baremetal
 pqcore-entropy
 pqcore-hw-backend
 pqcore-mlkem-simd
+pqcore-mldsa-simd
+pqcore-slhdsa-simd
+pqcore-keccak-simd
+pqcore-hqc-simd

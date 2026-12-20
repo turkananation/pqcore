@@ -10,7 +10,7 @@ homepage.workspace = true
 documentation = "https://docs.rs/pqcore-fndsa"
 keywords.workspace = true
 categories.workspace = true
-description = "FN-DSA (FIPS 206 draft) experimental plugin scaffold for PQCore."
+description = "FN-DSA (FIPS 206 draft, Falcon) experimental implementation for PQCore."
 
 [lib]
 name = "pqcore_fndsa"
@@ -18,6 +18,13 @@ path = "src/lib.rs"
 
 [dependencies]
 pqcore-types.workspace = true
+pqcore-hash.workspace = true
+pqcore-secret.workspace = true
+pqcore-ct.workspace = true
+
+[dev-dependencies]
+pqcore-secret.workspace = true
+pqcore-hash.workspace = true
 
 [lints]
 workspace = true

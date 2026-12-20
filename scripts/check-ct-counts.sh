@@ -42,6 +42,8 @@ gated=(
     "mldsa-ntt:0,1,2"
     "mldsa-rounding:0,1,2"
     "mldsa-packing:0,1,2"
+    "mlkem-simd-ntt:0,1,2"
+    "mldsa-simd-kernel:0,1,2"
 )
 
 # Recorded: counts are reported for the record but differences are expected.

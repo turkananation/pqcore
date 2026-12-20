@@ -7,7 +7,8 @@ use pqcore_hash::Shake256;
 use pqcore_secret::{zeroize_volatile, zeroize_volatile_i32};
 use pqcore_types::error::{Error, Result};
 
-use crate::ntt::{N, Poly, inv_ntt, ntt, pointwise_mul};
+use crate::kernel::{MlDsaKernel, PortableMlDsaKernel};
+use crate::ntt::{N, Poly};
 use crate::packing::{
     pk_decode, pk_encode, sig_decode, sig_encode, signature_bytes, sk_decode, sk_encode, w1_encode,
 };
@@ -162,8 +163,14 @@ fn poly_canonical(poly: &mut Poly) {
 }
 
 /// Adds `left * right` in the NTT domain into `accumulator`.
-fn pointwise_accumulate(accumulator: &mut Poly, left: &Poly, right: &Poly) {
-    let product = ScrubPoly::from_poly(pointwise_mul(left, right));
+fn pointwise_accumulate<K: MlDsaKernel>(
+    kernel: &K,
+    accumulator: &mut Poly,
+    left: &Poly,
+    right: &Poly,
+) -> Result<()> {
+    let mut product = ScrubPoly::new();
+    kernel.pointwise_mul(product.as_mut_array(), left, right)?;
     for index in 0..N {
         set(
             accumulator,
@@ -171,6 +178,7 @@ fn pointwise_accumulate(accumulator: &mut Poly, left: &Poly, right: &Poly) {
             add_mod_q(get(accumulator, index), get(product.as_array(), index)),
         );
     }
+    Ok(())
 }
 
 fn max_norm(polys: &[Poly], count: usize) -> i32 {
@@ -234,7 +242,8 @@ fn expand_s<P: MlDsaParams>(rho_prime: &[u8; 64], s1: &mut [Poly], s2: &mut [Pol
     Ok(())
 }
 
-fn matrix_times_vector<P: MlDsaParams>(
+fn matrix_times_vector<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     matrix: &[Poly],
     vector: &[Poly],
     out: &mut [Poly],
@@ -243,7 +252,7 @@ fn matrix_times_vector<P: MlDsaParams>(
     for (index, poly) in vector.iter().take(P::L).enumerate() {
         if let Some(slot) = transformed.get_mut(index) {
             *slot = *poly;
-            ntt(slot);
+            kernel.ntt(slot)?;
         }
     }
     for row in 0..P::K {
@@ -254,9 +263,9 @@ fn matrix_times_vector<P: MlDsaParams>(
             let v = transformed
                 .get(column)
                 .ok_or(Error::internal(DETAIL_LENGTH))?;
-            pointwise_accumulate(accumulator.as_mut_array(), a, v);
+            pointwise_accumulate(kernel, accumulator.as_mut_array(), a, v)?;
         }
-        inv_ntt(accumulator.as_mut_array());
+        kernel.inv_ntt(accumulator.as_mut_array())?;
         if let Some(slot) = out.get_mut(row) {
             *slot = *accumulator.as_array();
         }
@@ -270,6 +279,24 @@ fn matrix_times_vector<P: MlDsaParams>(
 ///
 /// Rejects wrong output lengths and propagates sampling errors.
 pub fn keygen<P: MlDsaParams>(
+    xi: &[u8; 32],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+) -> Result<()> {
+    keygen_with_kernel::<P, _>(&PortableMlDsaKernel::new(), xi, public_key, secret_key)
+}
+
+/// Kernel-parameterized key generation.
+///
+/// Produces exactly the same bytes as [`keygen`] when `kernel` is the portable
+/// reference. Any [`MlDsaKernel`] backend may be supplied; it must be
+/// bit-identical to the portable kernel.
+///
+/// # Errors
+///
+/// Rejects wrong output lengths and propagates sampling or kernel errors.
+pub fn keygen_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     xi: &[u8; 32],
     public_key: &mut [u8],
     secret_key: &mut [u8],
@@ -288,7 +315,7 @@ pub fn keygen<P: MlDsaParams>(
     let mut t = ScrubPolys::<MAX_K>::new();
     expand_a::<P>(&rho, &mut matrix)?;
     expand_s::<P>(rho_prime.as_array(), s1.as_mut_slice(), s2.as_mut_slice())?;
-    matrix_times_vector::<P>(&matrix, s1.as_slice(), t.as_mut_slice())?;
+    matrix_times_vector::<P, K>(kernel, &matrix, s1.as_slice(), t.as_mut_slice())?;
     add_noise::<P>(t.as_mut_slice(), s2.as_slice())?;
     encode_keypair::<P>(
         &rho,
@@ -342,7 +369,33 @@ pub fn sign<P: MlDsaParams>(
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
-    sign_prepared::<P>(secret_key, None, message, rnd, signature)
+    sign_prepared::<P, _>(
+        &PortableMlDsaKernel::new(),
+        secret_key,
+        None,
+        message,
+        rnd,
+        signature,
+    )
+}
+
+/// Kernel-parameterized signing of a prepared message `M'`.
+///
+/// Produces exactly the same signature as [`sign`] when `kernel` is the
+/// portable reference and the inputs are identical.
+///
+/// # Errors
+///
+/// Rejects malformed keys or signatures and propagates internal or kernel
+/// failures.
+pub fn sign_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
+    secret_key: &[u8],
+    message: &[&[u8]],
+    rnd: &[u8; 32],
+    signature: &mut [u8],
+) -> Result<()> {
+    sign_prepared::<P, K>(kernel, secret_key, None, message, rnd, signature)
 }
 
 /// Signs with a caller-supplied `mu` (the FIPS 204 `externalMu` interface).
@@ -356,7 +409,30 @@ pub fn sign_with_mu<P: MlDsaParams>(
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
-    sign_prepared::<P>(secret_key, Some(mu), &[], rnd, signature)
+    sign_prepared::<P, _>(
+        &PortableMlDsaKernel::new(),
+        secret_key,
+        Some(mu),
+        &[],
+        rnd,
+        signature,
+    )
+}
+
+/// Kernel-parameterized signing with a caller-supplied `mu`.
+///
+/// # Errors
+///
+/// Rejects malformed keys or signatures and propagates internal or kernel
+/// failures.
+pub fn sign_with_mu_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
+    secret_key: &[u8],
+    mu: &[u8; 64],
+    rnd: &[u8; 32],
+    signature: &mut [u8],
+) -> Result<()> {
+    sign_prepared::<P, K>(kernel, secret_key, Some(mu), &[], rnd, signature)
 }
 
 struct SignWork {
@@ -389,7 +465,8 @@ impl SignWork {
     }
 }
 
-fn sign_prepared<P: MlDsaParams>(
+fn sign_prepared<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     secret_key: &[u8],
     external_mu: Option<&[u8; 64]>,
     message: &[&[u8]],
@@ -425,9 +502,9 @@ fn sign_prepared<P: MlDsaParams>(
     }
     let mut matrix = [zero_poly(); MAX_MATRIX];
     expand_a::<P>(&rho, &mut matrix)?;
-    ntt_vector(work.s1.as_slice(), work.s1_hat.as_mut_slice())?;
-    ntt_vector(work.s2.as_slice(), work.s2_hat.as_mut_slice())?;
-    ntt_vector(work.t0.as_slice(), work.t0_hat.as_mut_slice())?;
+    ntt_vector(kernel, work.s1.as_slice(), work.s1_hat.as_mut_slice())?;
+    ntt_vector(kernel, work.s2.as_slice(), work.s2_hat.as_mut_slice())?;
+    ntt_vector(kernel, work.t0.as_slice(), work.t0_hat.as_mut_slice())?;
     let step = u16::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?;
     let mut kappa = 0_u16;
     let context = sign_context(
@@ -439,7 +516,7 @@ fn sign_prepared<P: MlDsaParams>(
         work.rho_pp.as_array(),
     );
     for _ in 0..1000 {
-        if sign_attempt::<P>(&context, kappa, signature)? {
+        if sign_attempt::<P, K>(kernel, &context, kappa, signature)? {
             return Ok(());
         }
         kappa = kappa.wrapping_add(step);
@@ -460,7 +537,32 @@ pub fn verify<P: MlDsaParams>(
     message: &[&[u8]],
     signature: &[u8],
 ) -> Result<()> {
-    verify_prepared::<P>(public_key, None, message, signature)
+    verify_prepared::<P, _>(
+        &PortableMlDsaKernel::new(),
+        public_key,
+        None,
+        message,
+        signature,
+    )
+}
+
+/// Kernel-parameterized verification of a prepared message `M'`.
+///
+/// Behaves exactly like [`verify`] when `kernel` is the portable reference.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::AuthenticationFailed`] for an invalid signature and
+/// propagates malformed encodings or kernel failures.
+///
+/// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+pub fn verify_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
+    public_key: &[u8],
+    message: &[&[u8]],
+    signature: &[u8],
+) -> Result<()> {
+    verify_prepared::<P, K>(kernel, public_key, None, message, signature)
 }
 
 /// Verifies with a caller-supplied `mu` (the FIPS 204 `externalMu` interface).
@@ -476,10 +578,34 @@ pub fn verify_with_mu<P: MlDsaParams>(
     mu: &[u8; 64],
     signature: &[u8],
 ) -> Result<()> {
-    verify_prepared::<P>(public_key, Some(mu), &[], signature)
+    verify_prepared::<P, _>(
+        &PortableMlDsaKernel::new(),
+        public_key,
+        Some(mu),
+        &[],
+        signature,
+    )
 }
 
-fn verify_prepared<P: MlDsaParams>(
+/// Kernel-parameterized verification with a caller-supplied `mu`.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::AuthenticationFailed`] for an invalid signature and
+/// propagates malformed encodings or kernel failures.
+///
+/// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+pub fn verify_with_mu_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
+    public_key: &[u8],
+    mu: &[u8; 64],
+    signature: &[u8],
+) -> Result<()> {
+    verify_prepared::<P, K>(kernel, public_key, Some(mu), &[], signature)
+}
+
+fn verify_prepared<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     public_key: &[u8],
     external_mu: Option<&[u8; 64]>,
     message: &[&[u8]],
@@ -516,9 +642,9 @@ fn verify_prepared<P: MlDsaParams>(
     let mut matrix = [zero_poly(); MAX_MATRIX];
     expand_a::<P>(&rho, &mut matrix)?;
     let mut c = sample_in_ball(c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(), P::TAU)?;
-    ntt(&mut c);
+    kernel.ntt(&mut c)?;
     let mut z_hat = [zero_poly(); MAX_L];
-    ntt_vector(&z, &mut z_hat)?;
+    ntt_vector(kernel, &z, &mut z_hat)?;
     let mut t1_hat = [zero_poly(); MAX_K];
     for (index, poly) in t1.iter().take(P::K).enumerate() {
         if let Some(slot) = t1_hat.get_mut(index) {
@@ -529,11 +655,11 @@ fn verify_prepared<P: MlDsaParams>(
                     get(poly, position).wrapping_shl(crate::rounding::D),
                 );
             }
-            ntt(slot);
+            kernel.ntt(slot)?;
         }
     }
     let mut w1 = [zero_poly(); MAX_K];
-    recompute_w1::<P>(&matrix, &c, &z_hat, &t1_hat, &hint, &mut w1)?;
+    recompute_w1::<P, K>(kernel, &matrix, &c, &z_hat, &t1_hat, &hint, &mut w1)?;
     check_challenge::<P>(
         &mu,
         &w1,
@@ -618,11 +744,11 @@ fn encode_keypair<P: MlDsaParams>(
     sk_encode::<P>(rho, key, tr.as_array(), s1, s2, t0.as_slice(), secret_key)
 }
 
-fn ntt_vector(input: &[Poly], out: &mut [Poly]) -> Result<()> {
+fn ntt_vector<K: MlDsaKernel>(kernel: &K, input: &[Poly], out: &mut [Poly]) -> Result<()> {
     for index in 0..input.len().min(out.len()) {
         if let (Some(source), Some(target)) = (input.get(index), out.get_mut(index)) {
             *target = *source;
-            ntt(target);
+            kernel.ntt(target)?;
         }
     }
     Ok(())
@@ -639,7 +765,8 @@ fn high_bits_vector<P: MlDsaParams>(w: &[Poly], w1: &mut [Poly]) -> Result<()> {
     Ok(())
 }
 
-fn sample_challenge<P: MlDsaParams>(
+fn sample_challenge<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     mu: &[u8; 64],
     w1: &[Poly],
     c_tilde: &mut [u8; 64],
@@ -670,22 +797,25 @@ fn sample_challenge<P: MlDsaParams>(
         P::TAU,
     )?);
     *c_hat = *sampled.as_array();
-    ntt(c_hat);
+    kernel.ntt(c_hat)?;
     Ok(())
 }
 
-fn compute_z<P: MlDsaParams>(
+fn compute_z<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     y: &[Poly],
     c_hat: &Poly,
     s1_hat: &[Poly],
     z: &mut [Poly],
 ) -> Result<bool> {
     for column in 0..P::L {
-        let mut cs1 = ScrubPoly::from_poly(pointwise_mul(
+        let mut cs1 = ScrubPoly::new();
+        kernel.pointwise_mul(
+            cs1.as_mut_array(),
             c_hat,
             s1_hat.get(column).ok_or(Error::internal(DETAIL_LENGTH))?,
-        ));
-        inv_ntt(cs1.as_mut_array());
+        )?;
+        kernel.inv_ntt(cs1.as_mut_array())?;
         if let (Some(mask), Some(out)) = (y.get(column), z.get_mut(column)) {
             for index in 0..N {
                 set(
@@ -699,7 +829,8 @@ fn compute_z<P: MlDsaParams>(
     Ok(max_norm(z, P::L) < P::GAMMA1.wrapping_sub(P::BETA))
 }
 
-fn compute_w0<P: MlDsaParams>(
+fn compute_w0<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     w: &[Poly],
     c_hat: &Poly,
     s2_hat: &[Poly],
@@ -707,11 +838,13 @@ fn compute_w0<P: MlDsaParams>(
     cs2_all: &mut [Poly],
 ) -> Result<bool> {
     for row in 0..P::K {
-        let mut cs2 = ScrubPoly::from_poly(pointwise_mul(
+        let mut cs2 = ScrubPoly::new();
+        kernel.pointwise_mul(
+            cs2.as_mut_array(),
             c_hat,
             s2_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
-        ));
-        inv_ntt(cs2.as_mut_array());
+        )?;
+        kernel.inv_ntt(cs2.as_mut_array())?;
         if let Some(slot) = cs2_all.get_mut(row) {
             *slot = *cs2.as_array();
         }
@@ -725,13 +858,20 @@ fn compute_w0<P: MlDsaParams>(
     Ok(max_norm(w0, P::K) < P::GAMMA2.wrapping_sub(P::BETA))
 }
 
-fn compute_ct0<P: MlDsaParams>(c_hat: &Poly, t0_hat: &[Poly], ct0: &mut [Poly]) -> Result<bool> {
+fn compute_ct0<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
+    c_hat: &Poly,
+    t0_hat: &[Poly],
+    ct0: &mut [Poly],
+) -> Result<bool> {
     for row in 0..P::K {
-        let mut product = ScrubPoly::from_poly(pointwise_mul(
+        let mut product = ScrubPoly::new();
+        kernel.pointwise_mul(
+            product.as_mut_array(),
             c_hat,
             t0_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
-        ));
-        inv_ntt(product.as_mut_array());
+        )?;
+        kernel.inv_ntt(product.as_mut_array())?;
         if let Some(slot) = ct0.get_mut(row) {
             for index in 0..N {
                 set(slot, index, reduce32(get(product.as_array(), index)));
@@ -828,7 +968,8 @@ impl SignAttemptWork {
     }
 }
 
-fn sign_attempt<P: MlDsaParams>(
+fn sign_attempt<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     context: &SignContext<'_>,
     kappa: u16,
     signature: &mut [u8],
@@ -840,15 +981,22 @@ fn sign_attempt<P: MlDsaParams>(
         .get_mut(..P::L)
         .ok_or(Error::internal(DETAIL_LENGTH))?;
     expand_mask(context.rho_pp, kappa, P::GAMMA1, y_out)?;
-    matrix_times_vector::<P>(context.matrix, work.y.as_slice(), work.w.as_mut_slice())?;
+    matrix_times_vector::<P, K>(
+        kernel,
+        context.matrix,
+        work.y.as_slice(),
+        work.w.as_mut_slice(),
+    )?;
     high_bits_vector::<P>(work.w.as_slice(), work.w1.as_mut_slice())?;
-    sample_challenge::<P>(
+    sample_challenge::<P, K>(
+        kernel,
         context.mu,
         work.w1.as_slice(),
         work.c_tilde.as_mut_array(),
         work.c_hat.as_mut_array(),
     )?;
-    if !compute_z::<P>(
+    if !compute_z::<P, K>(
+        kernel,
         work.y.as_slice(),
         work.c_hat.as_array(),
         context.s1_hat,
@@ -856,7 +1004,8 @@ fn sign_attempt<P: MlDsaParams>(
     )? {
         return Ok(false);
     }
-    if !compute_w0::<P>(
+    if !compute_w0::<P, K>(
+        kernel,
         work.w.as_slice(),
         work.c_hat.as_array(),
         context.s2_hat,
@@ -865,13 +1014,21 @@ fn sign_attempt<P: MlDsaParams>(
     )? {
         return Ok(false);
     }
-    if !compute_ct0::<P>(
+    if !compute_ct0::<P, K>(
+        kernel,
         work.c_hat.as_array(),
         context.t0_hat,
         work.ct0.as_mut_slice(),
     )? {
         return Ok(false);
     }
+    finish_attempt::<P>(&mut work, signature)
+}
+
+fn finish_attempt<P: MlDsaParams>(
+    work: &mut SignAttemptWork,
+    signature: &mut [u8],
+) -> Result<bool> {
     if !build_hint::<P>(
         work.w.as_slice(),
         work.cs2_all.as_slice(),
@@ -892,7 +1049,8 @@ fn sign_attempt<P: MlDsaParams>(
     Ok(true)
 }
 
-fn recompute_w1<P: MlDsaParams>(
+fn recompute_w1<P: MlDsaParams, K: MlDsaKernel>(
+    kernel: &K,
     matrix: &[Poly],
     c_hat: &Poly,
     z_hat: &[Poly],
@@ -906,17 +1064,19 @@ fn recompute_w1<P: MlDsaParams>(
             let index = matrix_index(row, column, P::L)?;
             let a = matrix.get(index).ok_or(Error::internal(DETAIL_LENGTH))?;
             let v = z_hat.get(column).ok_or(Error::internal(DETAIL_LENGTH))?;
-            pointwise_accumulate(&mut accumulator, a, v);
+            pointwise_accumulate(kernel, &mut accumulator, a, v)?;
         }
-        let product = pointwise_mul(
+        let mut product = ScrubPoly::new();
+        kernel.pointwise_mul(
+            product.as_mut_array(),
             c_hat,
             t1_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
-        );
+        )?;
         for index in 0..N {
-            let value = sub_mod_q(get(&accumulator, index), get(&product, index));
+            let value = sub_mod_q(get(&accumulator, index), get(product.as_array(), index));
             set(&mut accumulator, index, value);
         }
-        inv_ntt(&mut accumulator);
+        kernel.inv_ntt(&mut accumulator)?;
         if let Some(target) = w1.get_mut(row) {
             for index in 0..N {
                 let hint_value = u8::try_from(get(

@@ -153,6 +153,9 @@ dependencies = [
 name = "pqcore-fndsa"
 version = "0.1.0"
 dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
  "pqcore-types",
 ]
 
@@ -169,6 +172,18 @@ dependencies = [
 name = "pqcore-hqc"
 version = "0.1.0"
 dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-hqc-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-hqc",
+ "pqcore-secret",
  "pqcore-types",
 ]
 
@@ -176,8 +191,24 @@ dependencies = [
 name = "pqcore-hw-backend"
 version = "0.1.0"
 dependencies = [
+ "pqcore-hash",
+ "pqcore-hqc",
  "pqcore-math",
+ "pqcore-mldsa",
+ "pqcore-secret",
+ "pqcore-slhdsa",
  "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-keccak-simd"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+ "serde_json",
 ]
 
 [[package]]
@@ -206,6 +237,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-mldsa-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-mldsa",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-mlkem"
 version = "0.1.0"
 dependencies = [
@@ -221,6 +260,7 @@ name = "pqcore-mlkem-simd"
 version = "0.1.0"
 dependencies = [
  "pqcore-math",
+ "pqcore-mlkem",
  "pqcore-types",
 ]
 
@@ -287,6 +327,18 @@ dependencies = [
 name = "pqcore-slhdsa"
 version = "0.1.0"
 dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-slhdsa-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-secret",
+ "pqcore-slhdsa",
  "pqcore-types",
 ]
 
@@ -305,6 +357,7 @@ dependencies = [
  "pqcore-mlkem",
  "pqcore-ref",
  "pqcore-secret",
+ "pqcore-slhdsa",
  "pqcore-types",
  "serde_json",
  "sha2",

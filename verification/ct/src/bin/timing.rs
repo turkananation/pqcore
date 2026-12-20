@@ -15,13 +15,13 @@ use std::time::Instant;
 
 use pqcore_ct::{eq_bytes, select_u8};
 use pqcore_hash::Sha3_256;
-use pqcore_mlkem::MlKem512;
 use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
 use pqcore_mldsa::packing::{pack_bits, unpack_bits};
 use pqcore_mldsa::reduce::Q_I32;
 use pqcore_mldsa::rounding::{
     GAMMA2_32, GAMMA2_88, decompose, high_bits, low_bits, make_hint, power2round,
 };
+use pqcore_mlkem::MlKem512;
 use pqcore_types::Result;
 
 const THRESHOLD: f64 = 10.0;
@@ -69,9 +69,9 @@ fn variance(values: &[f64]) -> f64 {
 }
 
 fn welch(left: &[f64], right: &[f64]) -> f64 {
-    let denominator =
-        (variance(left) / f64_samples(left.len()) + variance(right) / f64_samples(right.len()))
-            .sqrt();
+    let denominator = (variance(left) / f64_samples(left.len())
+        + variance(right) / f64_samples(right.len()))
+    .sqrt();
     if denominator == 0.0 {
         return 0.0;
     }
@@ -177,9 +177,8 @@ fn mldsa_ntt_scenario() -> f64 {
             ntt(&mut poly);
             inv_ntt(&mut poly);
             let product = pointwise_mul(&poly, black_box(&other));
-            accumulator = accumulator.wrapping_add(word_bits(
-                product.first().copied().unwrap_or(0),
-            ));
+            accumulator =
+                accumulator.wrapping_add(word_bits(product.first().copied().unwrap_or(0)));
         }
         accumulator
     })
@@ -280,5 +279,9 @@ fn main() -> ExitCode {
     println!(
         "timing: informational only; a pass is not a constant-time proof (see docs/CT_REVIEW.md)"
     );
-    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }

@@ -10,8 +10,8 @@ fully replaces.
 | --- | --- | --- |
 | Source rules | `pqcore-ct`, review | Branch-free masks/selects; no secret-dependent indices |
 | Mask identities | Kani (`pqcore-ct/kani`) | Equality, less-than, select, and `eq_bytes` are correct for all inputs |
-| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (31 scenarios x debug/release, 62 Valgrind runs) |
-| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 10 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
+| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (33 scenarios x debug/release, 66 Valgrind runs) |
+| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 12 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
 | UB / provenance | Miri (`scripts/check-miri.sh`) | No undefined behavior in the documented subset |
 | Timing | `verification/ct` timing binary | Informational Welch t statistic; noisy, never a proof |
 | Codegen | This checklist | Human review of the emitted instructions for secret paths |
@@ -57,11 +57,13 @@ manual disassembly review (recorded below for commit `9c24c30`).
 | ML-KEM key generation | `z`, secret-key encoding | Constant time except standard rejection sampling driven by public `rho` | C (`mlkem-keygen-*`), N | `d`-derived `rho` is public; `SampleNTT` loop count is public |
 | ML-KEM encapsulation | message, randomness | Constant time | C (`mlkem-encaps-512`) | Only ML-KEM-512 is exercised; the three sets share the engine |
 | ML-KEM decapsulation, valid and invalid ciphertext | decapsulation key, ciphertext | Constant time, including implicit rejection | C (`mlkem-decaps-{512,768,1024}`, `mlkem-decaps-invalid-*`), N | N compares one valid and two corrupted ciphertexts |
-| ML-KEM arithmetic kernels | coefficients | Constant time | C (`mlkem-kernel`), N | Bounded coefficient ranges are a documented precondition |
+| ML-KEM arithmetic kernels | coefficients | Constant time | C (`mlkem-kernel`), N (`mlkem-ntt`, `mlkem-simd-ntt`) | Bounded coefficient ranges are a documented precondition |
+| ML-KEM SIMD kernel | coefficients | Constant time | C (`simd`), N (`mlkem-simd-ntt`) | Safe lane-structured Rust; no intrinsics and no speedup claim |
 | ML-DSA key generation | `xi` | **Not constant time**: rejection sampling of secret `s1`/`s2` | N (recorded, counts vary), C only for a public-defined run (`mldsa-keygen-public`) | Timing reveals rejection counts, a FIPS 204 property; no ctgrind secret-taint claim |
 | ML-DSA signing | signing key, `rnd`, message | **Not constant time**: rejection loop, samplers, hint encoding | N (recorded, counts vary), C covers the kernels below, not full signing | Timing reveals the number of rejected candidates and hint weight, as the standard allows |
 | ML-DSA verification | none (public data) | Public-data operation; variable time permitted | C (`mldsa-verify-{44,65,87}`), N (recorded) | Handles only public keys, messages, signatures |
 | ML-DSA NTT, rounding, packing kernels | coefficients | Constant time | C (`mldsa-ntt`, `mldsa-rounding`, `mldsa-packing`), N | Kernel-level only; not the full signing path |
+| ML-DSA SIMD and hardware-adapter kernels | coefficients | Constant time | C (`mldsa-simd`, `mldsa-hw-software`), N (`mldsa-simd-kernel`) | Kernel-level only; the hardware adapter runs the software reference accelerator, not real hardware |
 | ML-DSA secret-key packing (`sk_encode`), signature packing (`sig_encode`, `w1_encode`) | secret coefficients | Constant time | C (`mldsa-keygen-pack`, `mldsa-sign-pack`, `mldsa-w1-encode`) | Hint encoding branches on published hint bits |
 | ML-DSA secret-key decoding (`sk_decode`/`decode_eta`) | secret-key coefficients | Aggregate validity only | Source review | Not ctgrind-covered; the single final branch reveals key validity, not the failing index |
 | ML-DSA masking sampler (`expand_mask`) | secret-derived XOF output | **Not constant time**: rejection sampling | C (`mldsa-expand-mask`, no branch on sampled values), N (recorded) | FIPS 204 Algorithm 28 rejection loop |
@@ -170,6 +172,7 @@ container. The x86_64 binary covers every parameter set.
 | ML-KEM kernels/validation | `mlkem-kernel`, `mlkem-public-validation` |
 | SIMD kernel | `simd` |
 | ML-DSA NTT/rounding/packing | `mldsa-ntt`, `mldsa-rounding`, `mldsa-packing` |
+| ML-DSA SIMD and hardware-adapter kernels | `mldsa-simd`, `mldsa-hw-software` |
 | ML-DSA key/signature packing | `mldsa-keygen-pack`, `mldsa-sign-pack`, `mldsa-w1-encode` |
 | ML-DSA masking sampler | `mldsa-expand-mask` (intentional rejection loop) |
 | ML-DSA keygen/verify | `mldsa-keygen-public` (no secret taint), `mldsa-verify-{44,65,87}` |

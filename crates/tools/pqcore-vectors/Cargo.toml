@@ -23,6 +23,7 @@ pqcore-ref.workspace = true
 pqcore-math.workspace = true
 pqcore-mlkem.workspace = true
 pqcore-mldsa.workspace = true
+pqcore-slhdsa.workspace = true
 pqcore-secret.workspace = true
 hex = "=0.4.3"
 serde_json = "=1.0.157"

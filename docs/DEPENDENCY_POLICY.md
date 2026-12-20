@@ -28,13 +28,16 @@ Rules:
 | pqcore-drbg | types, ct, secret, hash |
 | pqcore-registry | types |
 | pqcore-mlkem, pqcore-mldsa | types, ct, secret, hash, math |
-| pqcore-slhdsa, pqcore-lms, pqcore-xmss | types, ct, secret, hash |
+| pqcore-slhdsa | types, ct, secret, hash |
+| pqcore-lms, pqcore-xmss | types, ct, secret, hash |
 | pqcore-module | types, ct, secret, hash, drbg, registry, mlkem, mldsa, slhdsa, lms, xmss |
 | experimental algorithm crates | types, ct, secret, hash, math |
 | pqcore-platform-* | types, secret, drbg, module |
 | pqcore-entropy | types, hash, secret |
-| pqcore-hw-backend | types, math |
+| pqcore-hw-backend | types, math, mldsa, slhdsa |
 | pqcore-mlkem-simd | types, math |
+| pqcore-mldsa-simd | types, mldsa |
+| pqcore-slhdsa-simd | types, slhdsa |
 | pqcore-ffi | types, module |
 | pqcore-ref | types (and std), deliberately nothing else |
 | pqcore-vectors | everything (host only) |

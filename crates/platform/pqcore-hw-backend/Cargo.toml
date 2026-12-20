@@ -10,7 +10,7 @@ homepage.workspace = true
 documentation = "https://docs.rs/pqcore-hw-backend"
 keywords.workspace = true
 categories.workspace = true
-description = "PQCore hardware kernel backend: NTT kernel offload with a bit-identical software backend."
+description = "PQCore hardware kernel backend: NTT, ML-DSA, SLH-DSA, Keccak, and HQC kernel offload with bit-identical software backends."
 
 [lib]
 name = "pqcore_hw_backend"
@@ -18,7 +18,14 @@ path = "src/lib.rs"
 
 [dependencies]
 pqcore-types.workspace = true
+pqcore-hash.workspace = true
 pqcore-math.workspace = true
+pqcore-mldsa.workspace = true
+pqcore-slhdsa.workspace = true
+pqcore-hqc.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+pqcore-secret.workspace = true

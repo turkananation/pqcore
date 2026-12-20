@@ -83,5 +83,25 @@ the consuming expectations change in the same review.
 | Portable vs SIMD bit-identity | `crates/simd/pqcore-mlkem-simd/tests/differential.rs` (executed) |
 | Public boundary services | `crates/module/pqcore-module/tests/` (lifecycle + ML-KEM services) |
 
+## SLH-DSA evidence map
+
+| Claim | Evidence location |
+| --- | --- |
+| Parameter sizes and registry ids | `crates/algos/pqcore-slhdsa/tests/metadata.rs` |
+| Derived `m`, `len`, and signature sizes | `crates/algos/pqcore-slhdsa/tests/params.rs` |
+| Address encoding, WOTS+/XMSS/FORS/HT roundtrips | unit tests in `crates/algos/pqcore-slhdsa/src/` |
+| Pure, pre-hash, context, hedged/deterministic roundtrips | `crates/algos/pqcore-slhdsa/tests/api.rs` |
+| Full NIST ACVP sample corpus, all 12 sets | `testdata/slhdsa/acvp/` + `crates/tools/pqcore-vectors/tests/slhdsa.rs` (1,248 cases) |
+| ACVP smoke subset | `testdata/slhdsa/acvp_smoke.txt` + `pqcore-slhdsa/tests/acvp.rs` |
+| Portable vs lane-structured bit-identity | `crates/simd/pqcore-slhdsa-simd/tests/differential.rs` |
+| Kernel instruction counts | `docs/BENCHMARKS.md` (SLH-DSA kernel backends) |
+| CT counts and ctgrind scenarios | `verification/ct` (`slhdsa-kernel`, `slhdsa-simd-kernel`) |
+
+The full corpus runs once, concurrently, with per-operation sharding:
+
+```bash
+cargo test --release -p pqcore-vectors --test slhdsa --offline -- --test-threads=4
+```
+
 No test in this repository constitutes a CMVP certificate or an ACVP
 validation. Registry rows remain `draft` until real evidence exists.

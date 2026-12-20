@@ -8,7 +8,13 @@ pub const N: usize = 256;
 /// Polynomial with 256 signed coefficients.
 pub type Poly = [i32; N];
 
-const ZETAS: [i32; N] = [
+/// Twiddle factors in transform order.
+///
+/// Index 0 is a sentinel; the forward transform consumes indices `1..N` in
+/// increasing order and the inverse transform consumes them in decreasing
+/// order. The table is public so backend kernel crates can reproduce the
+/// portable arithmetic exactly.
+pub const ZETAS: [i32; N] = [
     1, 4808194, 3765607, 3761513, 5178923, 5496691, 5234739, 5178987, 7778734, 3542485, 2682288,
     2129892, 3764867, 7375178, 557458, 7159240, 5010068, 4317364, 2663378, 6705802, 4855975,
     7946292, 676590, 7044481, 5152541, 1714295, 2453983, 1460718, 7737789, 4795319, 2815639,

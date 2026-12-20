@@ -1,0 +1,28 @@
+[package]
+name = "pqcore-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "pqcore-bench"
+path = "src/main.rs"
+
+[dependencies]
+pqcore-types = { path = "../../crates/core/pqcore-types" }
+pqcore-ct = { path = "../../crates/core/pqcore-ct" }
+pqcore-hash = { path = "../../crates/core/pqcore-hash" }
+pqcore-math = { path = "../../crates/core/pqcore-math" }
+pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
+pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
+pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
+pqcore-mlkem-simd = { path = "../../crates/simd/pqcore-mlkem-simd" }
+pqcore-mldsa-simd = { path = "../../crates/simd/pqcore-mldsa-simd" }
+pqcore-hw-backend = { path = "../../crates/platform/pqcore-hw-backend" }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+
+[workspace]

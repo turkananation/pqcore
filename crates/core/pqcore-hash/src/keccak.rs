@@ -8,6 +8,8 @@ use pqcore_secret::zeroize_volatile_u64;
 use pqcore_types::error::{Error, Result};
 use pqcore_types::traits::{Hash, Xof};
 
+use crate::keccak_kernel::{KeccakKernel, PortableKeccakKernel};
+
 /// Number of lanes in the Keccak state.
 pub const STATE_LANES: usize = 25;
 /// Keccak state: 25 lanes of 64 bits.
@@ -250,15 +252,20 @@ fn squeeze_byte(state: &State, position: usize) -> Result<u8> {
 }
 
 /// Sponge construction over Keccak-f\[1600\].
-pub struct KeccakSponge {
+///
+/// `K` selects the Keccak backend. The default [`PortableKeccakKernel`] keeps
+/// the plain `KeccakSponge` name working as the scalar sponge; an accelerated
+/// backend is installed with [`KeccakSponge::new_with_kernel`].
+pub struct KeccakSponge<K: KeccakKernel = PortableKeccakKernel> {
     state: State,
     rate: usize,
     position: usize,
     domain: u8,
     squeezing: bool,
+    kernel: K,
 }
 
-impl KeccakSponge {
+impl KeccakSponge<PortableKeccakKernel> {
     /// Creates a sponge with a byte rate and domain-separation suffix.
     ///
     /// # Errors
@@ -266,6 +273,18 @@ impl KeccakSponge {
     /// Rejects a zero rate, a rate above 200, or a rate that is not a multiple
     /// of eight.
     pub fn new(rate: usize, domain: u8) -> Result<Self> {
+        Self::new_with_kernel(PortableKeccakKernel::new(), rate, domain)
+    }
+}
+
+impl<K: KeccakKernel> KeccakSponge<K> {
+    /// Creates a sponge over a specific Keccak backend.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a zero rate, a rate above 200, or a rate that is not a multiple
+    /// of eight.
+    pub fn new_with_kernel(kernel: K, rate: usize, domain: u8) -> Result<Self> {
         if !valid_rate(rate) {
             return Err(Error::invalid_argument(DETAIL_RATE));
         }
@@ -275,7 +294,13 @@ impl KeccakSponge {
             position: 0,
             domain,
             squeezing: false,
+            kernel,
         })
+    }
+
+    /// Returns the configured Keccak backend.
+    pub const fn kernel(&self) -> &K {
+        &self.kernel
     }
 
     /// Returns the configured byte rate.
@@ -309,7 +334,7 @@ impl KeccakSponge {
             self.position = advance_squeeze_position(position, self.rate)
                 .ok_or(Error::internal(DETAIL_STATE))?;
             if self.position == self.rate {
-                self.permute();
+                self.permute()?;
                 self.position = 0;
             }
         }
@@ -329,7 +354,7 @@ impl KeccakSponge {
             padding_positions(self.position, self.rate).ok_or(Error::internal(DETAIL_STATE))?;
         self.xor_at(suffix_position, self.domain)?;
         self.xor_at(final_position, 0x80)?;
-        self.permute();
+        self.permute()?;
         self.position = 0;
         self.squeezing = true;
         Ok(())
@@ -346,7 +371,7 @@ impl KeccakSponge {
         }
         for destination in out {
             if self.position == self.rate {
-                self.permute();
+                self.permute()?;
                 self.position = 0;
             }
             let position =
@@ -358,8 +383,8 @@ impl KeccakSponge {
         Ok(())
     }
 
-    fn permute(&mut self) {
-        keccak_f1600(&mut self.state);
+    fn permute(&mut self) -> Result<()> {
+        self.kernel.permute(&mut self.state)
     }
 
     fn xor_at(&mut self, position: usize, byte: u8) -> Result<()> {
@@ -380,7 +405,7 @@ impl KeccakSponge {
     }
 }
 
-impl Drop for KeccakSponge {
+impl<K: KeccakKernel> Drop for KeccakSponge<K> {
     fn drop(&mut self) {
         zeroize_volatile_u64(&mut self.state);
     }
@@ -450,11 +475,16 @@ sha3_type!(Sha3_384, SHA3_384_RATE, 48, "SHA3-384.");
 sha3_type!(Sha3_512, SHA3_512_RATE, 64, "SHA3-512.");
 
 /// Finalized SHAKE state that supports incremental output.
-pub struct ShakeReader {
-    sponge: KeccakSponge,
+pub struct ShakeReader<K: KeccakKernel = PortableKeccakKernel> {
+    sponge: KeccakSponge<K>,
 }
 
-impl ShakeReader {
+impl<K: KeccakKernel> ShakeReader<K> {
+    /// Wraps an already finalized sponge.
+    pub(crate) const fn from_sponge(sponge: KeccakSponge<K>) -> Self {
+        Self { sponge }
+    }
+
     /// Squeezes the next `out.len()` bytes of output.
     ///
     /// Repeated calls concatenate to the one-shot output. A zero-length call

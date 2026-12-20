@@ -60,7 +60,8 @@ are never reachable from the module.
 | `pqcore-module` | **Boundary**: lifecycle, integrity, CASTs, DRBG, services | implemented, no approved services |
 | `pqcore-mlkem` | ML-KEM-512/768/1024 (FIPS 203), deterministic APIs, validation, `Kem` trait | implemented; registry rows `draft` |
 | `pqcore-mldsa` | ML-DSA-44/65/87 (FIPS 204), typed API, HashML-DSA with all 12 pre-hash OIDs | implemented; registry rows `draft` |
-| `pqcore-slhdsa` | SLH-DSA plugin scaffold | scaffold, typed `Unsupported` |
+| `pqcore-slhdsa` | SLH-DSA (FIPS 205), all 12 sets, pure and HashSLH-DSA | implemented; registry rows `draft` |
+| `pqcore-slhdsa-simd` | Lane-structured SLH-DSA hash/tree backend | implemented, bit-identical differential tests |
 | `pqcore-lms`, `pqcore-xmss` | Stateful verification-only plugins | scaffold, typed `Unsupported` |
 | `pqcore-fndsa`, `pqcore-hqc` | Experimental plugins outside the boundary | scaffold, typed `Unsupported` |
 | `pqcore-platform-std` | OS entropy and file-backed integrity region | implemented, locally tested |

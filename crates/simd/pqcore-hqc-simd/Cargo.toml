@@ -1,0 +1,25 @@
+[package]
+name = "pqcore-hqc-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-hqc-simd"
+keywords.workspace = true
+categories.workspace = true
+description = "Safe lane-structured HQC arithmetic backend, bit-identical to the portable kernel."
+
+[lib]
+name = "pqcore_hqc_simd"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-secret.workspace = true
+pqcore-hqc.workspace = true
+
+[lints]
+workspace = true

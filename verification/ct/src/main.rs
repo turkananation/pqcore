@@ -12,12 +12,14 @@ use std::process::ExitCode;
 
 use pqcore_ct::{eq_bytes, eq_mask_u8, lt_mask_u32, select_u8, select_u32};
 use pqcore_hash::{Sha3_256, Sha512, Shake256, hmac_sha256, hmac_sha512};
+use pqcore_hw_backend::mldsa::{HwMlDsaKernel, SoftwareMlDsaAccelerator};
 use pqcore_math::mlkem::{
     POLY_BYTES as KEM_POLY_BYTES, Poly as KemPoly, base_mul_add, decode_compressed,
     decode_poly_12_lenient, encode_compressed_unchecked, encode_poly_12, field_add, field_mul,
     inv_ntt as kem_inv_ntt, ntt as kem_ntt, reduce_poly, sample_cbd,
 };
 use pqcore_math::{MlKemKernel as _, PortableMlKemKernel};
+use pqcore_mldsa::MlDsaKernel;
 use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
 use pqcore_mldsa::packing::{
     pack_bits, sig_encode, signature_bytes, sk_encode, unpack_bits, w1_encode,
@@ -30,9 +32,14 @@ use pqcore_mldsa::sampling::expand_mask;
 use pqcore_mldsa::{
     MlDsa44 as Dsa44, MlDsa65 as Dsa65, MlDsa87 as Dsa87, PublicKey, SignatureBytes,
 };
+use pqcore_mldsa_simd::SimdMlDsaKernel;
 use pqcore_mlkem::{MlKem512, MlKem768, MlKem1024};
 use pqcore_mlkem_simd::SimdMlKemKernel;
 use pqcore_secret::SecretBytes;
+use pqcore_slhdsa::SlhDsaSha2_128f;
+use pqcore_slhdsa::address::{Address as SlhDsaAddress, AddressType as SlhDsaAddressType};
+use pqcore_slhdsa::kernel::SlhDsaKernel;
+use pqcore_slhdsa_simd::SimdSlhDsaKernel;
 use pqcore_types::Result;
 use pqcore_types::error::Error;
 
@@ -238,6 +245,69 @@ fn run_mldsa_ntt() {
     let mut other: Poly = [0_i32; 256];
     mark_undefined_i32(&mut other);
     let _ = pointwise_mul(&poly, &other);
+}
+
+/// Every ML-DSA kernel entry point on secret-marked coefficients.
+fn run_mldsa_kernel_tainted(kernel: &impl MlDsaKernel) -> Result<()> {
+    let mut poly: Poly = [0_i32; 256];
+    mark_undefined_i32(&mut poly);
+    kernel.ntt(&mut poly)?;
+    kernel.inv_ntt(&mut poly)?;
+    let mut other: Poly = [0_i32; 256];
+    mark_undefined_i32(&mut other);
+    let mut product = [0_i32; 256];
+    kernel.pointwise_mul(&mut product, &poly, &other)?;
+    kernel.reduce(&mut product)?;
+    kernel.caddq(&mut product)?;
+    kernel.csubq(&mut product)?;
+    Ok(())
+}
+
+/// The lane-structured ML-DSA kernel on secret coefficients.
+fn run_mldsa_simd() -> Result<()> {
+    run_mldsa_kernel_tainted(&SimdMlDsaKernel::new())
+}
+
+/// The ML-DSA hardware adapter backed by the software reference accelerator.
+fn run_mldsa_hw_software() -> Result<()> {
+    run_mldsa_kernel_tainted(&HwMlDsaKernel::new(SoftwareMlDsaAccelerator::new()))
+}
+
+/// The lane-structured SLH-DSA kernel on secret WOTS+ and tree inputs.
+fn run_slhdsa_kernel() -> Result<()> {
+    let kernel = SimdSlhDsaKernel::new();
+    let n = 16_usize;
+    let count = 4_usize;
+    let mut inputs = vec![0_u8; count.wrapping_mul(n)];
+    mark_undefined(&mut inputs);
+    let chains = [0_u32, 1, 2, 3];
+    let starts = [0_u32; 4];
+    let steps = [5_u32; 4];
+    let pk_seed = secret_bytes::<16>(0x42);
+    let mut wots_address = SlhDsaAddress::new();
+    wots_address.set_type_and_clear(SlhDsaAddressType::WotsHash);
+    wots_address.set_key_pair(1);
+    let mut outputs = vec![0_u8; count.wrapping_mul(n)];
+    kernel.wots_chain_batch::<SlhDsaSha2_128f>(
+        &inputs,
+        &chains,
+        &starts,
+        &steps,
+        &pk_seed,
+        &wots_address,
+        &mut outputs,
+    )?;
+
+    let mut left = vec![0_u8; count.wrapping_mul(n)];
+    let mut right = vec![0_u8; count.wrapping_mul(n)];
+    mark_undefined(&mut left);
+    mark_undefined(&mut right);
+    let mut tree_address = SlhDsaAddress::new();
+    tree_address.set_type_and_clear(SlhDsaAddressType::Tree);
+    tree_address.set_tree_height(1);
+    let addresses = [tree_address; 4];
+    kernel.tree_hash_batch::<SlhDsaSha2_128f>(&left, &right, &pk_seed, &addresses, &mut outputs)?;
+    Ok(())
 }
 
 /// Rounding and hint helpers on a secret coefficient.
@@ -714,6 +784,12 @@ fn run() -> Result<()> {
     if run_all || scenario == "mldsa-ntt" {
         run_mldsa_ntt();
     }
+    if run_all || scenario == "mldsa-simd" {
+        run_mldsa_simd()?;
+    }
+    if run_all || scenario == "mldsa-hw-software" {
+        run_mldsa_hw_software()?;
+    }
     if run_all || scenario == "mldsa-rounding" {
         run_mldsa_rounding();
     }
@@ -758,6 +834,9 @@ fn run() -> Result<()> {
     }
     if run_all || scenario == "mldsa-verify-87" {
         run_mldsa_verify_87()?;
+    }
+    if run_all || scenario == "slhdsa-kernel" {
+        run_slhdsa_kernel()?;
     }
     Ok(())
 }

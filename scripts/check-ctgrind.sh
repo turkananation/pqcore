@@ -34,6 +34,8 @@ scenarios=(
     mlkem-kernel
     mlkem-public-validation
     mldsa-ntt
+    mldsa-simd
+    mldsa-hw-software
     mldsa-rounding
     mldsa-packing
     mldsa-keygen-pack

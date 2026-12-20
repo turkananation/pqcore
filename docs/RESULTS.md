@@ -104,7 +104,8 @@ certification result.
 | Android/iOS execution | Callback plumbing only; no device or JNI/Swift integration |
 | ID Quantique QRNG / TRNG hardware | Mock transports only; no silicon or vendor driver |
 | NIST ACVP sessions | No ACVP certificate for any algorithm; local corpora are Dart/Wycheproof sourced |
-| SLH-DSA/LMS/XMSS behavior | Not implemented; typed `Unsupported` stubs |
+| SLH-DSA behavior | Implemented for all 12 FIPS 205 parameter sets; full NIST ACVP sample corpus passes locally; not validated or certified |
+| LMS/XMSS behavior | Not implemented; typed `Unsupported` stubs |
 | Full-workspace Miri | Documented subset only; full vector corpora and rejection loops are outside budget |
 | Manual disassembly review | Completed 2026-12-20 for commit `9c24c30`: x86_64 full harness plus aarch64/thumbv7em/riscv32imac cross corpus; static review, not a proof |
 | Timing proof | None; the Welch harness is informational and ctgrind is dynamic evidence for exercised inputs only |

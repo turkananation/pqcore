@@ -25,8 +25,9 @@ named gap; **scaffolded** = structure and typed stubs exist, no algorithm;
 | PQC-FIPS-014 stable API | implemented | No internal re-exports from the module |
 | PQC-ALG-001 ML-KEM | implemented locally | ML-KEM-512/768/1024; 3000/3000 Dart `pqcrypto` KAT records, 240 ACVP-style cases, and 1698 Wycheproof cases pass; validation and implicit-rejection tests; module services return `NonApproved`; registry rows `draft` |
 | PQC-ALG-002 ML-DSA | implemented locally | ML-DSA-44/65/87 with pure, internal, HashML-DSA, and externalMu entry points, context strings, and all 12 pre-hash OIDs; Dart KAT checks, 615 ACVP-style cases, and 1138 Wycheproof cases pass; module services, CASTs, and PCTs; registry rows `draft` |
-| PQC-ALG-003..004 | scaffolded | SLH-DSA, LMS, XMSS return typed `Unsupported` |
-| PQC-ALG-007 ACVP/KATs | partial | ML-KEM and ML-DSA pass the checked-in Dart ACVP-style corpora and KATs; no NIST ACVP session or certificate exists for any algorithm |
+| PQC-ALG-003 SLH-DSA | implemented locally | SLH-DSA (FIPS 205) for all 12 parameter sets with pure and HashSLH-DSA APIs and context strings; the full NIST ACVP sample corpus (120 keyGen, 624 sigGen, 504 sigVer) passes via `pqcore-vectors`; registry rows `draft` |
+| PQC-ALG-004 LMS/XMSS | scaffolded | LMS and XMSS return typed `Unsupported` |
+| PQC-ALG-007 ACVP/KATs | partial | ML-KEM, ML-DSA, and SLH-DSA pass the checked-in ACVP-style corpora and KATs; no NIST ACVP session or certificate exists for any algorithm |
 | PQC-ALG-005 hardware restriction | implemented structurally | Software signing is absent from the stateful trait |
 | PQC-ALG-006 owned hash | implemented | SHA-224/256/384/512, SHA-512/224/256, SHA3-224/256/384/512, SHAKE128/256 with incremental output, HMAC-SHA256/512 |
 | PQC-ALG-008 typed/id dispatch | partial | Typed traits exist; registry id lookup exists; no algorithm dispatch match yet |

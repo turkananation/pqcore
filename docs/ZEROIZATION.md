@@ -41,6 +41,7 @@ supports each claim, and which residual risks remain.
 | `pqcore-entropy` | Raw conditioning chunks and failed conditioning/checked/mobile/Windows output slices | Volatile zeroize per chunk and on error | `tests/checked.rs`, `tests/qrng.rs`, Miri |
 | `pqcore-entropy` | SHAKE256 conditioning state | `Drop` | `tests/health.rs`, Miri |
 | `pqcore-mlkem-simd` | None owned; operates in place on caller buffers | Caller contract | `tests/differential.rs` |
+| `pqcore-slhdsa-simd` | None owned; operates in place on caller buffers | Caller contract | `tests/differential.rs` |
 
 ## Deliberately not treated as secret
 

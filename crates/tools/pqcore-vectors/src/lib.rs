@@ -20,6 +20,7 @@ use std::path::Path;
 pub mod fips202;
 pub mod mldsa;
 pub mod mlkem;
+pub mod slhdsa;
 mod oracle;
 pub mod sp800_185;
 

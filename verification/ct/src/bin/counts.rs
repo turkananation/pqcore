@@ -16,7 +16,9 @@ use std::hint::black_box;
 use std::process::ExitCode;
 
 use pqcore_hash::{Sha3_256, Shake256, hmac_sha256};
+use pqcore_math::MlKemKernel;
 use pqcore_math::mlkem::{Poly as KemPoly, inv_ntt as kem_inv_ntt, ntt as kem_ntt, sample_cbd};
+use pqcore_mldsa::MlDsaKernel;
 use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
 use pqcore_mldsa::packing::{pack_bits, unpack_bits};
 use pqcore_mldsa::reduce::Q_I32;
@@ -25,7 +27,13 @@ use pqcore_mldsa::rounding::{
 };
 use pqcore_mldsa::sampling::expand_mask;
 use pqcore_mldsa::{MlDsa44, SignatureBytes};
+use pqcore_mldsa_simd::SimdMlDsaKernel;
 use pqcore_mlkem::{MlKem512, MlKem512Ciphertext};
+use pqcore_mlkem_simd::SimdMlKemKernel;
+use pqcore_slhdsa::SlhDsaSha2_128f;
+use pqcore_slhdsa::address::{Address as SlhDsaAddress, AddressType as SlhDsaAddressType};
+use pqcore_slhdsa::kernel::{PortableSlhDsaKernel, SlhDsaKernel as _};
+use pqcore_slhdsa_simd::SimdSlhDsaKernel;
 use pqcore_types::Result;
 use pqcore_types::error::Error;
 
@@ -152,6 +160,36 @@ fn run(scenario: &str, variant: u32) -> Result<()> {
             let product = measure(|| pointwise_mul(&poly, &other));
             black_box(product[0]);
         }
+        "mlkem-simd-ntt" => {
+            let simd = SimdMlKemKernel::new();
+            let mut poly = kem_poly(variant);
+            let other = kem_poly(variant.wrapping_add(5));
+            let mut accumulator = [0_u16; 256];
+            measure(|| -> Result<()> {
+                simd.ntt(&mut poly)?;
+                simd.inv_ntt(&mut poly)?;
+                simd.base_mul_add(&mut accumulator, &poly, &other)?;
+                simd.reduce(&mut accumulator)?;
+                Ok(())
+            })?;
+            black_box(poly[0]);
+        }
+        "mldsa-simd-kernel" => {
+            let simd = SimdMlDsaKernel::new();
+            let mut poly = dsa_poly(variant);
+            let other = dsa_poly(variant.wrapping_add(5));
+            let mut product = [0_i32; 256];
+            measure(|| -> Result<()> {
+                simd.ntt(&mut poly)?;
+                simd.inv_ntt(&mut poly)?;
+                simd.pointwise_mul(&mut product, &poly, &other)?;
+                simd.reduce(&mut product)?;
+                simd.caddq(&mut product)?;
+                simd.csubq(&mut product)?;
+                Ok(())
+            })?;
+            black_box(product[0]);
+        }
         "mldsa-rounding" => {
             let value = i32::try_from(variant)
                 .unwrap_or(0)
@@ -220,6 +258,52 @@ fn run(scenario: &str, variant: u32) -> Result<()> {
             }
             let signature = SignatureBytes::<2420>::from_bytes(&bytes)?;
             let _ = measure(|| MlDsa44::verify(&public, b"counts", b"", &signature));
+        }
+        "slhdsa-kernel" => {
+            let inputs = fill(variant.wrapping_add(1), 4_usize.wrapping_mul(16));
+            let pk_seed = fill(variant.wrapping_add(2), 16);
+            let chains = [0_u32, 1, 2, 3];
+            let starts = [0_u32; 4];
+            let steps = [5_u32; 4];
+            let mut address = SlhDsaAddress::new();
+            address.set_type_and_clear(SlhDsaAddressType::WotsHash);
+            address.set_key_pair(1);
+            let mut outputs = [0_u8; 64];
+            measure(|| -> Result<()> {
+                PortableSlhDsaKernel::new().wots_chain_batch::<SlhDsaSha2_128f>(
+                    &inputs,
+                    &chains,
+                    &starts,
+                    &steps,
+                    &pk_seed,
+                    &address,
+                    &mut outputs,
+                )
+            })?;
+            black_box(outputs);
+        }
+        "slhdsa-simd-kernel" => {
+            let inputs = fill(variant.wrapping_add(1), 4_usize.wrapping_mul(16));
+            let pk_seed = fill(variant.wrapping_add(2), 16);
+            let chains = [0_u32, 1, 2, 3];
+            let starts = [0_u32; 4];
+            let steps = [5_u32; 4];
+            let mut address = SlhDsaAddress::new();
+            address.set_type_and_clear(SlhDsaAddressType::WotsHash);
+            address.set_key_pair(1);
+            let mut outputs = [0_u8; 64];
+            measure(|| -> Result<()> {
+                SimdSlhDsaKernel::new().wots_chain_batch::<SlhDsaSha2_128f>(
+                    &inputs,
+                    &chains,
+                    &starts,
+                    &steps,
+                    &pk_seed,
+                    &address,
+                    &mut outputs,
+                )
+            })?;
+            black_box(outputs);
         }
         _ => return Err(Error::invalid_argument(DETAIL_SCENARIO)),
     }

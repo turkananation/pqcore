@@ -19,7 +19,9 @@
 pub mod bits;
 pub mod hmac;
 pub mod keccak;
+pub mod keccak_kernel;
 pub mod sha2;
+pub mod sp800_185;
 
 #[cfg(kani)]
 #[path = "../kani/proofs.rs"]
@@ -32,4 +34,6 @@ pub use keccak::{
     SHAKE256_RATE, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256, ShakeReader,
     keccak_f1600, named_rate,
 };
+pub use keccak_kernel::{KeccakKernel, PortableKeccakKernel};
 pub use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512Trunc224, Sha512Trunc256};
+pub use sp800_185::{CShake, Kmac, ParallelHash, TupleHash};

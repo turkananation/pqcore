@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 pqcore-ffi = { path = "../../crates/ffi/pqcore-ffi" }
 pqcore-hash = { path = "../../crates/core/pqcore-hash" }
+pqcore-hqc = { path = "../../crates/algos/experimental/pqcore-hqc" }
 pqcore-math = { path = "../../crates/core/pqcore-math" }
 pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
 pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
@@ -26,6 +27,27 @@ bench = false
 [[bin]]
 name = "ntt_kernel"
 path = "fuzz_targets/ntt_kernel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hqc_keygen"
+path = "fuzz_targets/hqc_keygen.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hqc_encaps"
+path = "fuzz_targets/hqc_encaps.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hqc_decaps"
+path = "fuzz_targets/hqc_decaps.rs"
 test = false
 doc = false
 bench = false

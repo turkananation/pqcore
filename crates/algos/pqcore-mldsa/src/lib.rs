@@ -22,6 +22,7 @@
 )]
 
 pub mod engine;
+pub mod kernel;
 pub mod ntt;
 pub mod packing;
 pub mod params;
@@ -41,6 +42,7 @@ use pqcore_secret::SecretBytes;
 use pqcore_types::traits::{Rbg, Signature};
 use pqcore_types::{Error, Result};
 
+pub use kernel::{MlDsaKernel, PortableMlDsaKernel};
 pub use params::{MlDsa44, MlDsa65, MlDsa87, MlDsaParams};
 
 const DETAIL_LENGTH: u32 = 0x01B0;
@@ -338,9 +340,26 @@ macro_rules! mldsa_level {
             ///
             /// Propagates internal failures.
             pub fn keygen_derand(xi: &[u8; 32]) -> Result<(PublicKey<$pk>, SecretBytes<$sk>)> {
+                Self::keygen_with_kernel(&PortableMlDsaKernel::new(), xi)
+            }
+
+            /// Generates a key pair from a 32-byte seed with `kernel`.
+            ///
+            /// # Errors
+            ///
+            /// Propagates internal or kernel failures.
+            pub fn keygen_with_kernel<K: MlDsaKernel>(
+                kernel: &K,
+                xi: &[u8; 32],
+            ) -> Result<(PublicKey<$pk>, SecretBytes<$sk>)> {
                 let mut public_key = [0_u8; $pk];
                 let mut secret_key = [0_u8; $sk];
-                let result = engine::keygen::<Self>(xi, &mut public_key, &mut secret_key);
+                let result = engine::keygen_with_kernel::<Self, K>(
+                    kernel,
+                    xi,
+                    &mut public_key,
+                    &mut secret_key,
+                );
                 let secret = SecretBytes::from_array(secret_key);
                 pqcore_secret::zeroize_volatile(&mut secret_key);
                 match result {
@@ -390,7 +409,30 @@ macro_rules! mldsa_level {
                 rnd: &[u8; 32],
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
-                let result = engine::sign_with_mu::<Self>(
+                Self::sign_with_mu_with_kernel(
+                    &PortableMlDsaKernel::new(),
+                    secret_key,
+                    mu,
+                    rnd,
+                    signature,
+                )
+            }
+
+            /// Signs with a caller-supplied `mu` using `kernel`.
+            ///
+            /// # Errors
+            ///
+            /// Rejects malformed keys or signatures and propagates internal or
+            /// kernel failures.
+            pub fn sign_with_mu_with_kernel<K: MlDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                mu: &[u8; 64],
+                rnd: &[u8; 32],
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
+                let result = engine::sign_with_mu_with_kernel::<Self, K>(
+                    kernel,
                     secret_key.as_secret_slice(),
                     mu,
                     rnd,
@@ -414,8 +456,32 @@ macro_rules! mldsa_level {
                 rnd: &[u8; 32],
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
+                Self::sign_with_kernel(
+                    &PortableMlDsaKernel::new(),
+                    secret_key,
+                    message,
+                    context,
+                    rnd,
+                    signature,
+                )
+            }
+
+            /// Signs a message with a context string using `kernel` (Algorithm 2).
+            ///
+            /// # Errors
+            ///
+            /// Rejects a context longer than 255 bytes and propagates failures.
+            pub fn sign_with_kernel<K: MlDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                rnd: &[u8; 32],
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
                 let (prefix, _) = context_prefix(context, 0)?;
-                let result = engine::sign::<Self>(
+                let result = engine::sign_with_kernel::<Self, K>(
+                    kernel,
                     secret_key.as_secret_slice(),
                     &[&prefix, context, message],
                     rnd,
@@ -496,7 +562,34 @@ macro_rules! mldsa_level {
                 mu: &[u8; 64],
                 signature: &SignatureBytes<$sig>,
             ) -> Result<()> {
-                engine::verify_with_mu::<Self>(public_key.as_bytes(), mu, signature.as_bytes())
+                Self::verify_with_mu_with_kernel(
+                    &PortableMlDsaKernel::new(),
+                    public_key,
+                    mu,
+                    signature,
+                )
+            }
+
+            /// Verifies with a caller-supplied `mu` using `kernel`.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ErrorCode::AuthenticationFailed`] for an invalid
+            /// signature and propagates malformed encodings.
+            ///
+            /// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+            pub fn verify_with_mu_with_kernel<K: MlDsaKernel>(
+                kernel: &K,
+                public_key: &PublicKey<$pk>,
+                mu: &[u8; 64],
+                signature: &SignatureBytes<$sig>,
+            ) -> Result<()> {
+                engine::verify_with_mu_with_kernel::<Self, K>(
+                    kernel,
+                    public_key.as_bytes(),
+                    mu,
+                    signature.as_bytes(),
+                )
             }
 
             /// Verifies a message with a context string (Algorithm 3).
@@ -513,8 +606,33 @@ macro_rules! mldsa_level {
                 context: &[u8],
                 signature: &SignatureBytes<$sig>,
             ) -> Result<()> {
+                Self::verify_with_kernel(
+                    &PortableMlDsaKernel::new(),
+                    public_key,
+                    message,
+                    context,
+                    signature,
+                )
+            }
+
+            /// Verifies a message with a context string using `kernel` (Algorithm 3).
+            ///
+            /// # Errors
+            ///
+            /// Rejects a long context, returns [`ErrorCode::AuthenticationFailed`]
+            /// for an invalid signature, and propagates malformed encodings.
+            ///
+            /// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+            pub fn verify_with_kernel<K: MlDsaKernel>(
+                kernel: &K,
+                public_key: &PublicKey<$pk>,
+                message: &[u8],
+                context: &[u8],
+                signature: &SignatureBytes<$sig>,
+            ) -> Result<()> {
                 let (prefix, _) = context_prefix(context, 0)?;
-                engine::verify::<Self>(
+                engine::verify_with_kernel::<Self, K>(
+                    kernel,
                     public_key.as_bytes(),
                     &[&prefix, context, message],
                     signature.as_bytes(),

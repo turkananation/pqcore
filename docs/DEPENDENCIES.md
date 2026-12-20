@@ -28,15 +28,18 @@ No third-party crate is inside the boundary.
 | pqcore-module | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-drbg, pqcore-registry |
 | pqcore-mlkem | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-math |
 | pqcore-mldsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
-| pqcore-slhdsa, pqcore-lms, pqcore-xmss, pqcore-fndsa, pqcore-hqc | pqcore-types |
+| pqcore-slhdsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
+| pqcore-lms, pqcore-xmss, pqcore-fndsa, pqcore-hqc | pqcore-types |
 | pqcore-platform-std | pqcore-types, pqcore-drbg, pqcore-module |
 | pqcore-platform-wasm, pqcore-platform-baremetal | pqcore-types, pqcore-drbg, pqcore-module |
 | pqcore-entropy | pqcore-types, pqcore-hash, pqcore-secret |
-| pqcore-hw-backend | pqcore-types, pqcore-math |
+| pqcore-hw-backend | pqcore-types, pqcore-math, pqcore-mldsa, pqcore-slhdsa |
 | pqcore-mlkem-simd | pqcore-types, pqcore-math |
+| pqcore-mldsa-simd | pqcore-types, pqcore-mldsa |
+| pqcore-slhdsa-simd | pqcore-types, pqcore-slhdsa |
 | pqcore-ffi | pqcore-types, pqcore-module |
 | pqcore-ref | none |
-| pqcore-vectors | pqcore-types, pqcore-hash, pqcore-math, pqcore-mlkem, pqcore-mldsa, pqcore-secret, pqcore-ref |
+| pqcore-vectors | pqcore-types, pqcore-hash, pqcore-math, pqcore-mlkem, pqcore-mldsa, pqcore-slhdsa, pqcore-secret, pqcore-ref |
 
 ## Host-only third-party crates
 

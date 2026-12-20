@@ -24,6 +24,7 @@
 
 mod engine;
 
+use pqcore_math::{MlKemKernel, PortableMlKemKernel};
 use pqcore_secret::{SecretBytes, zeroize_volatile};
 use pqcore_types::traits::{Kem, Rbg};
 use pqcore_types::{AlgId, Error, ParameterSet, Result};
@@ -116,9 +117,18 @@ fn keygen_derand_generic<const PK: usize, const SK: usize>(
     d: &[u8; 32],
     z: &[u8; 32],
 ) -> Result<(EncapsulationKey<PK>, SecretBytes<SK>)> {
+    keygen_derand_with(&PortableMlKemKernel::new(), shape, d, z)
+}
+
+fn keygen_derand_with<const PK: usize, const SK: usize, K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    d: &[u8; 32],
+    z: &[u8; 32],
+) -> Result<(EncapsulationKey<PK>, SecretBytes<SK>)> {
     let mut pk_bytes = [0_u8; PK];
     let mut sk_bytes = [0_u8; SK];
-    let result = engine::keygen(shape, d, z, &mut pk_bytes, &mut sk_bytes);
+    let result = engine::keygen_with(kernel, shape, d, z, &mut pk_bytes, &mut sk_bytes);
     let sk = SecretBytes::from_array(sk_bytes);
     zeroize_volatile(&mut sk_bytes);
     match result {
@@ -135,9 +145,19 @@ fn encaps_derand_generic<const PK: usize, const CT: usize>(
     ek: &EncapsulationKey<PK>,
     message: &[u8; 32],
 ) -> Result<(Ciphertext<CT>, SecretBytes<32>)> {
+    encaps_derand_with(&PortableMlKemKernel::new(), shape, ek, message)
+}
+
+fn encaps_derand_with<const PK: usize, const CT: usize, K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    ek: &EncapsulationKey<PK>,
+    message: &[u8; 32],
+) -> Result<(Ciphertext<CT>, SecretBytes<32>)> {
     let mut ct_bytes = [0_u8; CT];
     let mut shared_bytes = [0_u8; 32];
-    let result = engine::encaps(
+    let result = engine::encaps_with(
+        kernel,
         shape,
         ek.as_ref(),
         message,
@@ -160,8 +180,18 @@ fn decaps_generic<const SK: usize, const CT: usize>(
     dk: &SecretBytes<SK>,
     ciphertext: &Ciphertext<CT>,
 ) -> Result<SecretBytes<32>> {
+    decaps_with(&PortableMlKemKernel::new(), shape, dk, ciphertext)
+}
+
+fn decaps_with<const SK: usize, const CT: usize, K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    dk: &SecretBytes<SK>,
+    ciphertext: &Ciphertext<CT>,
+) -> Result<SecretBytes<32>> {
     let mut shared_bytes = [0_u8; 32];
-    let result = engine::decaps(
+    let result = engine::decaps_with(
+        kernel,
         shape,
         dk.as_secret_slice(),
         ciphertext.as_ref(),
@@ -253,6 +283,51 @@ impl MlKem512 {
         ciphertext: &MlKem512Ciphertext,
     ) -> Result<SecretBytes<32>> {
         decaps_generic(SHAPE_512, dk, ciphertext)
+    }
+
+    /// Kernel-parameterized deterministic key generation.
+    ///
+    /// Backend hook: returns exactly the bytes of [`MlKem512::keygen_derand`]
+    /// when `kernel` is the portable reference.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or kernel failures.
+    #[doc(hidden)]
+    pub fn keygen_derand_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        d: &[u8; 32],
+        z: &[u8; 32],
+    ) -> Result<(MlKem512EncapsulationKey, SecretBytes<1632>)> {
+        keygen_derand_with(kernel, SHAPE_512, d, z)
+    }
+
+    /// Kernel-parameterized deterministic encapsulation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a malformed encapsulation key or propagates kernel failures.
+    #[doc(hidden)]
+    pub fn encaps_derand_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        ek: &MlKem512EncapsulationKey,
+        message: &[u8; 32],
+    ) -> Result<(MlKem512Ciphertext, SecretBytes<32>)> {
+        encaps_derand_with(kernel, SHAPE_512, ek, message)
+    }
+
+    /// Kernel-parameterized decapsulation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid decapsulation key or propagates kernel failures.
+    #[doc(hidden)]
+    pub fn decaps_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        dk: &SecretBytes<1632>,
+        ciphertext: &MlKem512Ciphertext,
+    ) -> Result<SecretBytes<32>> {
+        decaps_with(kernel, SHAPE_512, dk, ciphertext)
     }
 
     /// Checks a key pair by encapsulating and decapsulating.
@@ -383,6 +458,51 @@ impl MlKem768 {
         decaps_generic(SHAPE_768, dk, ciphertext)
     }
 
+    /// Kernel-parameterized deterministic key generation.
+    ///
+    /// Backend hook: returns exactly the bytes of [`MlKem768::keygen_derand`]
+    /// when `kernel` is the portable reference.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or kernel failures.
+    #[doc(hidden)]
+    pub fn keygen_derand_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        d: &[u8; 32],
+        z: &[u8; 32],
+    ) -> Result<(MlKem768EncapsulationKey, SecretBytes<2400>)> {
+        keygen_derand_with(kernel, SHAPE_768, d, z)
+    }
+
+    /// Kernel-parameterized deterministic encapsulation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a malformed encapsulation key or propagates kernel failures.
+    #[doc(hidden)]
+    pub fn encaps_derand_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        ek: &MlKem768EncapsulationKey,
+        message: &[u8; 32],
+    ) -> Result<(MlKem768Ciphertext, SecretBytes<32>)> {
+        encaps_derand_with(kernel, SHAPE_768, ek, message)
+    }
+
+    /// Kernel-parameterized decapsulation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid decapsulation key or propagates kernel failures.
+    #[doc(hidden)]
+    pub fn decaps_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        dk: &SecretBytes<2400>,
+        ciphertext: &MlKem768Ciphertext,
+    ) -> Result<SecretBytes<32>> {
+        decaps_with(kernel, SHAPE_768, dk, ciphertext)
+    }
+
     /// Checks a key pair by encapsulating and decapsulating.
     ///
     /// # Errors
@@ -509,6 +629,51 @@ impl MlKem1024 {
         ciphertext: &MlKem1024Ciphertext,
     ) -> Result<SecretBytes<32>> {
         decaps_generic(SHAPE_1024, dk, ciphertext)
+    }
+
+    /// Kernel-parameterized deterministic key generation.
+    ///
+    /// Backend hook: returns exactly the bytes of [`MlKem1024::keygen_derand`]
+    /// when `kernel` is the portable reference.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or kernel failures.
+    #[doc(hidden)]
+    pub fn keygen_derand_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        d: &[u8; 32],
+        z: &[u8; 32],
+    ) -> Result<(MlKem1024EncapsulationKey, SecretBytes<3168>)> {
+        keygen_derand_with(kernel, SHAPE_1024, d, z)
+    }
+
+    /// Kernel-parameterized deterministic encapsulation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a malformed encapsulation key or propagates kernel failures.
+    #[doc(hidden)]
+    pub fn encaps_derand_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        ek: &MlKem1024EncapsulationKey,
+        message: &[u8; 32],
+    ) -> Result<(MlKem1024Ciphertext, SecretBytes<32>)> {
+        encaps_derand_with(kernel, SHAPE_1024, ek, message)
+    }
+
+    /// Kernel-parameterized decapsulation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid decapsulation key or propagates kernel failures.
+    #[doc(hidden)]
+    pub fn decaps_with_kernel<K: MlKemKernel>(
+        kernel: &K,
+        dk: &SecretBytes<3168>,
+        ciphertext: &MlKem1024Ciphertext,
+    ) -> Result<SecretBytes<32>> {
+        decaps_with(kernel, SHAPE_1024, dk, ciphertext)
     }
 
     /// Checks a key pair by encapsulating and decapsulating.

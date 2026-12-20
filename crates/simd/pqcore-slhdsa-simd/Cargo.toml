@@ -1,0 +1,27 @@
+[package]
+name = "pqcore-slhdsa-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-slhdsa-simd"
+keywords.workspace = true
+categories.workspace = true
+description = "Lane-structured SLH-DSA backend for PQCore."
+
+[lib]
+name = "pqcore_slhdsa_simd"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-slhdsa.workspace = true
+pqcore-types.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+pqcore-secret.workspace = true

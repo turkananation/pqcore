@@ -1,8 +1,9 @@
 //! Keccak-f[1600], sponge API, and padding-boundary black-box tests.
 
 use pqcore_hash::{
-    KeccakSponge, SHA3_224_RATE, SHA3_256_RATE, SHA3_384_RATE, SHA3_512_RATE, SHAKE128_RATE,
-    SHAKE256_RATE, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256, keccak_f1600,
+    KeccakKernel, KeccakSponge, PortableKeccakKernel, SHA3_224_RATE, SHA3_256_RATE, SHA3_384_RATE,
+    SHA3_512_RATE, SHAKE128_RATE, SHAKE256_RATE, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128,
+    Shake256, keccak_f1600,
 };
 use pqcore_types::Result;
 
@@ -221,5 +222,46 @@ fn sha3_256_million_byte_message_matches_known_answer() -> Result<()> {
             0x11, 0x58, 0x91, 0xC1,
         ]
     );
+    Ok(())
+}
+
+// REQ: PQC-ALG-006
+#[test]
+fn kernel_seam_matches_default_sponge_and_permutation() -> Result<()> {
+    let mut default = KeccakSponge::new(136, 0x06)?;
+    let mut custom = KeccakSponge::new_with_kernel(PortableKeccakKernel::new(), 136, 0x06)?;
+    default.absorb(b"kernel seam")?;
+    custom.absorb(b"kernel seam")?;
+    default.finalize()?;
+    custom.finalize()?;
+    let mut first = [0_u8; 32];
+    let mut second = [0_u8; 32];
+    default.squeeze(&mut first)?;
+    custom.squeeze(&mut second)?;
+    assert_eq!(first, second);
+
+    let kernel = PortableKeccakKernel::new();
+    let states = [
+        core::array::from_fn(|index| u64::try_from(index).unwrap_or(0)),
+        [u64::MAX; 25],
+        [0x0123_4567_89AB_CDEF_u64; 25],
+        [1_u64; 25],
+    ];
+    let mut expected = states;
+    for state in expected.iter_mut() {
+        keccak_f1600(state);
+    }
+    let mut paired = states;
+    for pair in paired.as_chunks_mut::<2>().0 {
+        let [first, second] = pair;
+        kernel.permute_x2([first, second])?;
+    }
+    assert_eq!(paired, expected);
+    let mut quad = states;
+    for group in quad.as_chunks_mut::<4>().0 {
+        let [first, second, third, fourth] = group;
+        kernel.permute_x4([first, second, third, fourth])?;
+    }
+    assert_eq!(quad, expected);
     Ok(())
 }
