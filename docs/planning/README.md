@@ -12,11 +12,13 @@ and no algorithm here is certified, validated, or approved.
 | --- | --- | --- | --- | --- | --- |
 | FN-DSA (Falcon) | [FN_DSA.md](FN_DSA.md) | FIPS 206, no public draft found | 21 `FN-DSA-512`, 22 `FN-DSA-1024` | `pqcore-fndsa` experimental stub | Falcon round-3 KATs pinned; no ACVP; no Wycheproof |
 | HQC | [HQC.md](HQC.md) | FIPS 207 planned; HQC selected March 2025 | 23 `HQC-128`, 24 `HQC-192`, 25 `HQC-256` | `pqcore-hqc` experimental stub | HQC v5.1 KATs pinned; no ACVP; no Wycheproof |
+| FrodoKEM | [FRODOKEM.md](FRODOKEM.md) | ISO/IEC 18033-2:2006/Amd 2:2026; NIST round 3 alternate, not selected; **non-approved** | none yet; target 3 `draft` rows | planned `pqcore-frodokem` (outside the approved boundary) | Full 12-file KAT corpus pinned; no ACVP; no Wycheproof |
 
 ML-KEM, ML-DSA, and SLH-DSA already have implementations and evidence maps in
 `docs/TESTING.md`, `docs/RESULTS.md`, and `docs/BENCHMARKS.md`; they do not
-need planning documents. The two plans here are for algorithms that are not
-yet standardized.
+need planning documents. The plans here cover algorithms that are not
+standardized by NIST; FrodoKEM has an ISO standard but is not a FIPS
+algorithm.
 
 ## The golden path these plans follow
 
