@@ -109,3 +109,15 @@ fn hashml_dsa_roundtrip_and_context_bound() -> Result<()> {
 fn secret_key_for_44() -> Result<pqcore_secret::SecretBytes<2560>> {
     Ok(MlDsa44::keygen_derand(&[1_u8; 32])?.1)
 }
+
+// REQ: PQC-ALG-002
+#[test]
+fn external_mu_roundtrip_binds_mu() -> Result<()> {
+    let (public_key, secret_key) = MlDsa87::keygen_derand(&[3_u8; 32])?;
+    let mu = [7_u8; 64];
+    let mut signature = SignatureBytes::<4627>::zeroed();
+    MlDsa87::sign_external_mu(&secret_key, &mu, &[0_u8; 32], &mut signature)?;
+    MlDsa87::verify_external_mu(&public_key, &mu, &signature)?;
+    assert!(MlDsa87::verify_external_mu(&public_key, &[8_u8; 64], &signature).is_err());
+    Ok(())
+}

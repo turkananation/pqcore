@@ -4,9 +4,9 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-hash_budget="${PQCORE_HASH_TEXT_BUDGET_BYTES:-20480}"
+hash_budget="${PQCORE_HASH_TEXT_BUDGET_BYTES:-32768}"
 math_budget="${PQCORE_MATH_TEXT_BUDGET_BYTES:-8192}"
-module_budget="${PQCORE_MODULE_TEXT_BUDGET_BYTES:-24576}"
+module_budget="${PQCORE_MODULE_TEXT_BUDGET_BYTES:-40960}"
 drbg_budget="${PQCORE_DRBG_TEXT_BUDGET_BYTES:-4096}"
 mlkem_budget="${PQCORE_MLKEM_TEXT_BUDGET_BYTES:-20480}"
 entropy_budget="${PQCORE_ENTROPY_TEXT_BUDGET_BYTES:-4096}"

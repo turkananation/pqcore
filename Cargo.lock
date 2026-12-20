@@ -301,6 +301,7 @@ dependencies = [
  "hex",
  "pqcore-hash",
  "pqcore-math",
+ "pqcore-mldsa",
  "pqcore-mlkem",
  "pqcore-ref",
  "pqcore-secret",

@@ -11,6 +11,11 @@ use std::process::ExitCode;
 use pqcore_ct::{eq_bytes, eq_mask_u8, lt_mask_u32, select_u8, select_u32};
 use pqcore_hash::{Sha3_256, Sha512, Shake256, hmac_sha256, hmac_sha512};
 use pqcore_math::{MlKemKernel, PortableMlKemKernel};
+use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
+use pqcore_mldsa::packing::{pack_bits, unpack_bits};
+use pqcore_mldsa::rounding::{
+    GAMMA2_32, GAMMA2_88, decompose, high_bits, low_bits, make_hint, power2round,
+};
 use pqcore_mlkem::{MlKem512, MlKem768, MlKem1024};
 use pqcore_mlkem_simd::SimdMlKemKernel;
 use pqcore_secret::SecretBytes;
@@ -196,6 +201,57 @@ fn run_mlkem_encaps_512() -> Result<()> {
     Ok(())
 }
 
+fn mark_undefined_i32(words: &mut [i32]) {
+    let bytes = words.as_mut_ptr().cast::<u8>();
+    // SAFETY: the i32 slice is valid for `words.len() * 4` writable bytes.
+    let length = words.len().wrapping_mul(4);
+    unsafe { pqcore_ct_make_undefined(bytes, length) }
+}
+
+fn secret_i32(value: i32) -> i32 {
+    let mut words = [value];
+    mark_undefined_i32(&mut words);
+    words[0]
+}
+
+/// NTT, inverse NTT, and pointwise multiplication on secret polynomials.
+fn run_mldsa_ntt() {
+    let mut poly: Poly = [0_i32; 256];
+    mark_undefined_i32(&mut poly);
+    ntt(&mut poly);
+    inv_ntt(&mut poly);
+    let mut other: Poly = [0_i32; 256];
+    mark_undefined_i32(&mut other);
+    let _ = pointwise_mul(&poly, &other);
+}
+
+/// Rounding and hint helpers on a secret coefficient.
+fn run_mldsa_rounding() {
+    let value = secret_i32(0x1234);
+    let _ = power2round(value);
+    let _ = decompose(value, GAMMA2_32);
+    let _ = decompose(value, GAMMA2_88);
+    let _ = high_bits(value, GAMMA2_32);
+    let _ = low_bits(value, GAMMA2_88);
+    // `z` and the hint are public in these helpers; only `value` is secret.
+    let _ = make_hint(0x55, value, GAMMA2_32);
+    let _ = make_hint(-0x55, value, GAMMA2_88);
+}
+
+/// Bit packing and unpacking of secret coefficients.
+fn run_mldsa_packing() -> Result<()> {
+    let mut values = [0_i32; 8];
+    for (index, slot) in values.iter_mut().enumerate() {
+        *slot = i32::try_from(index.wrapping_mul(37)).unwrap_or_default();
+    }
+    mark_undefined_i32(&mut values);
+    let mut packed = [0_u8; 10];
+    pack_bits(&values, 10, &mut packed)?;
+    let mut decoded = [0_i32; 8];
+    unpack_bits(&packed, 10, &mut decoded)?;
+    Ok(())
+}
+
 fn run_hmac() -> Result<()> {
     let key = secret_bytes::<32>(0x77);
     let _ = hmac_sha256(&key, b"constant-time harness")?;
@@ -266,6 +322,15 @@ fn run() -> Result<()> {
     }
     if run_all || scenario == "mlkem-decaps-1024" {
         run_mlkem_decaps_1024()?;
+    }
+    if run_all || scenario == "mldsa-ntt" {
+        run_mldsa_ntt();
+    }
+    if run_all || scenario == "mldsa-rounding" {
+        run_mldsa_rounding();
+    }
+    if run_all || scenario == "mldsa-packing" {
+        run_mldsa_packing()?;
     }
     Ok(())
 }

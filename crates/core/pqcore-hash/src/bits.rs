@@ -34,7 +34,7 @@ impl BitSponge {
     /// Creates a bit-oriented sponge.
     ///
     /// `rate` is in bytes (a nonzero multiple of eight, at most
-    /// [`MAX_RATE_BYTES`]). `domain` holds the domain-separation and first
+    /// [`crate::keccak::MAX_RATE_BYTES`]). `domain` holds the domain-separation and first
     /// padding bits in least-significant-first order, and `domain_bits` says
     /// how many of them are used (FIPS 202 uses 3 for SHA-3 and 5 for SHAKE,
     /// including the leading `pad10*1` bit).

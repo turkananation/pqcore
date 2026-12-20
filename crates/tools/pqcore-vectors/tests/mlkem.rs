@@ -33,3 +33,25 @@ fn mlkem_acvp_keygen_and_encapdecap_match() -> pqcore_types::Result<()> {
     assert_eq!(combined.total(), 240);
     Ok(())
 }
+
+// REQ: PQC-VER-004
+#[test]
+fn mlkem_wycheproof_hashes_match_pins() -> pqcore_types::Result<()> {
+    assert_eq!(
+        pqcore_vectors::mlkem::verify_wycheproof_hashes()?,
+        pqcore_vectors::mlkem::WYCHEPROOF_MLKEM_FILE_HASHES.len()
+    );
+    Ok(())
+}
+
+// REQ: PQC-VER-004
+#[test]
+fn mlkem_wycheproof_corpus_matches() -> pqcore_types::Result<()> {
+    let report = pqcore_vectors::mlkem::run_wycheproof_corpus()?;
+    assert_eq!(report.keygen, 300);
+    assert_eq!(report.encaps, 399);
+    assert_eq!(report.decaps, 483);
+    assert_eq!(report.rejected_shape, 516);
+    assert_eq!(report.total(), 1698);
+    Ok(())
+}

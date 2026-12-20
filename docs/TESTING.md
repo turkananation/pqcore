@@ -22,6 +22,7 @@ from the public API and from the separately compiled vector harness.
 | SBOM | `cargo xtask sbom [--check]` + `sbom/pqcore.spdx` | Deterministic SPDX 2.3 inventory |
 | Reproducible build | `scripts/check-reproducible.sh` | Two clean builds of the FFI static library must hash equal |
 | Cross-crate scenarios | `tests/` at repository root | End-to-end integration only when no single crate owns the setup |
+| Local CI gate / hooks | `scripts/check-ci-local.sh`, `.githooks/` | Pre-commit fast checks and pre-push full CI-equivalent gate; blocks on failure or missing prerequisites |
 
 Production crates keep `#![no_std]`, `#![forbid(unsafe_code)]` (except the
 inventoried secret/FFI/platform boundaries), and no third-party dependencies.
@@ -50,9 +51,23 @@ the consuming expectations change in the same review.
 - KAT runners fail on missing fields, unknown fields, duplicate counts, and
   truncated vectors instead of silently skipping them.
 - Timing claims require dedicated dynamic tooling in `verification/ct/`; the
-  ctgrind harness checks memory-tag flow, and unit tests demonstrate the
-  functional constant-time selection helpers. No statistical timing claim is
-  made.
+  ctgrind harness checks memory-tag flow, and `timing.rs` reports an
+  informational Welch t statistic. Neither is a constant-time proof, and no
+  statistical timing claim is made.
+
+## ML-DSA evidence map
+
+| Claim | Evidence location |
+| --- | --- |
+| Parameter sizes and registry ids | `crates/algos/pqcore-mldsa/tests/metadata.rs` |
+| NTT, rounding, sampling, packing kernels | `crates/algos/pqcore-mldsa/tests/{kernel,rounding,sampling,packing}.rs` |
+| FIPS 204 Dart KAT smoke records | `testdata/mldsa/` + `pqcore-mldsa/tests/kat.rs` (first records of pure/raw/hashed and deterministic/hedged files) |
+| Full ACVP-style corpus (keyGen/sigGen/sigVer) | `crates/tools/pqcore-vectors/tests/mldsa.rs` (615 cases) |
+| Wycheproof signing and verification corpus | `testdata/wycheproof/mldsa/` + `crates/tools/pqcore-vectors/tests/mldsa.rs` (1138 cases) |
+| Roundtrip, context binding, HashML-DSA, externalMu | `crates/algos/pqcore-mldsa/tests/metadata.rs` |
+| Module keygen/PCT/sign/verify services and CASTs | `crates/module/pqcore-module/tests/mlkem_services.rs` + `src/self_test.rs` |
+| Bounded scalar proofs | `crates/algos/pqcore-mldsa/kani/proofs.rs` (7 harnesses) |
+| Constant-time kernels | ctgrind scenarios + Miri kernel subset |
 
 ## ML-KEM evidence map
 
@@ -62,6 +77,7 @@ the consuming expectations change in the same review.
 | NTT/INTT/basemul scalar kernel | `crates/core/pqcore-math/tests/mlkem_kernel.rs` |
 | FIPS 203 deterministic vectors | `testdata/mlkem/` + `pqcore-mlkem/tests/kat.rs` (first record per level) |
 | Full Dart KAT + ACVP-style corpus | `crates/tools/pqcore-vectors/tests/mlkem.rs` (3000 KAT records, 240 ACVP cases) |
+| Wycheproof keygen, encapsulation, decapsulation corpus | `testdata/wycheproof/mlkem/` + `crates/tools/pqcore-vectors/tests/mlkem.rs` (1698 cases) |
 | Roundtrip and tamper behavior | `pqcore-mlkem/tests/kem.rs` |
 | Input validation and implicit rejection | `pqcore-mlkem/tests/validation.rs` |
 | Portable vs SIMD bit-identity | `crates/simd/pqcore-mlkem-simd/tests/differential.rs` (executed) |

@@ -18,6 +18,7 @@ use std::fs;
 use std::path::Path;
 
 pub mod fips202;
+pub mod mldsa;
 pub mod mlkem;
 mod oracle;
 pub mod sp800_185;

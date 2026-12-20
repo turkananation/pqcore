@@ -31,7 +31,7 @@ evidence.
 +--------+------------------+------------------+---------------------+-----------+
          |                  |                  |                     |
    pqcore-mlkem       pqcore-mldsa       pqcore-slhdsa        pqcore-lms/xmss
-   (typed stubs)      (typed stubs)      (typed stubs)        (verify-only stubs)
+   (FIPS 203)         (FIPS 204)         (typed stubs)        (verify-only stubs)
          |                  |                  |                     |
 +--------v------------------v------------------v---------------------v-----------+
 |  pqcore-hash | pqcore-math | pqcore-drbg | pqcore-registry | pqcore-ct          |
@@ -59,7 +59,7 @@ are never reachable from the module.
 | `pqcore-registry` | Generated tables from `registry/algorithms.toml` | implemented |
 | `pqcore-module` | **Boundary**: lifecycle, integrity, CASTs, DRBG, services | implemented, no approved services |
 | `pqcore-mlkem` | ML-KEM-512/768/1024 (FIPS 203), deterministic APIs, validation, `Kem` trait | implemented; registry rows `draft` |
-| `pqcore-mldsa` | ML-DSA-65 plugin metadata and kind-trait contract | scaffold, typed `Unsupported` |
+| `pqcore-mldsa` | ML-DSA-44/65/87 (FIPS 204), typed API, HashML-DSA with all 12 pre-hash OIDs | implemented; registry rows `draft` |
 | `pqcore-slhdsa` | SLH-DSA plugin scaffold | scaffold, typed `Unsupported` |
 | `pqcore-lms`, `pqcore-xmss` | Stateful verification-only plugins | scaffold, typed `Unsupported` |
 | `pqcore-fndsa`, `pqcore-hqc` | Experimental plugins outside the boundary | scaffold, typed `Unsupported` |
@@ -78,10 +78,20 @@ are never reachable from the module.
 - Working SHA-2, SHA-3, SHAKE, and HMAC with NIST FIPS 202 corpus vectors and
   differential tests against independent `sha2`/`sha3` oracles.
 - Working ML-KEM-512/768/1024, byte-compatible with the Dart `pqcrypto`
-  reference: 3000/3000 KAT records and 240 ACVP-style cases pass.
+  reference: 3000/3000 KAT records, 240 ACVP-style cases, and 1698/1698
+  Wycheproof cases pass.
+- Working ML-DSA-44/65/87 (FIPS 204) with external/internal interfaces,
+  external-mu, context strings, and HashML-DSA: 615/615 Dart `pqcrypto`
+  ACVP-style cases (75 keyGen, 360 sigGen, 180 sigVer) and 1138/1138
+  Wycheproof cases pass; module keygen PCTs, sign/verify services, and three
+  CASTs are implemented.
+- 30 bounded Kani harnesses across math, hash, `pqcore-ct`, secret handling,
+  and ML-DSA; a Miri kernel/metadata subset; 18 ctgrind scenarios in debug and
+  release (36 Valgrind runs); and an informational Welch t timing harness.
 - Working HMAC_DRBG with an independently generated KAT.
 - A working module lifecycle and typestate boundary, streaming integrity check,
-  twenty CASTs, DRBG and ML-KEM services, and stable C ABI.
+  twenty CASTs, DRBG, ML-KEM and ML-DSA services, pairwise consistency tests,
+  and stable C ABI.
 - Entropy health testing, conditioning, fail-latched QRNG/mobile adapters, and
   DRBG seeding through the module boundary (mock sources only).
 - A working registry pipeline: TOML -> generated Rust -> FIPS table, gated by
@@ -90,29 +100,35 @@ are never reachable from the module.
 
 ## What is deliberately not implemented
 
-- ML-DSA, SLH-DSA, LMS, XMSS, FN-DSA, HQC operations. The plugin contracts
+- SLH-DSA, LMS, XMSS, FN-DSA, HQC operations. The plugin contracts
   exist and return typed `Unsupported`.
-- NIST ACVP sessions or CAVP certificates, pairwise consistency tests,
-  approved-mode services, operator authentication, and any validation. The
-  checked-in ACVP-style corpus is not a NIST validation.
+- NIST ACVP sessions or CAVP certificates, approved-mode services, operator
+  authentication, and any validation. The checked-in ACVP-style and Wycheproof
+  corpora are not a NIST validation.
 - RTL, co-simulation, masked kernels, or a full accelerator.
-- Dynamic timing analysis, ctgrind, Wycheproof, or Miri runs.
+- A manual disassembly review or a proof of constant-time behavior; the
+  timing harness is informational and noisy, and ctgrind covers exercised
+  scenarios only.
 
 ## Verification
 
 | Gate | Result |
 | --- | --- |
 | Format / lint | `cargo fmt --check`, clippy `-D warnings`, 60-line functions, no `as` casts, no unchecked arithmetic |
-| Tests | 129 tests across the workspace |
-| Hash differential | 48-case deterministic corpus against `pqcore-ref` and `sha2`/`sha3` |
-| Kani | pass: 12 harnesses (6 ML-KEM kernel bounds, 6 FIPS 202 sponge/rate) |
+| Tests | 174 tests across the workspace |
+| Hash differential | 57 FIPS 202 corpus vectors executed, plus differential oracles against `pqcore-ref` and `sha2`/`sha3` |
+| Kani | pass: 30 harnesses (math 6, hash 6, ct 8, secret 3, ML-DSA 7) |
+| Miri | pass: documented kernel/metadata subset with strict provenance |
+| ctgrind | pass: 18 scenarios x debug/release (36 Valgrind runs) |
+| Timing | informational Welch t harness; noisy, not a proof |
+| Wycheproof | pass: ML-KEM 1698/1698, ML-DSA 1138/1138 |
 | `no_std` targets | 20 crates build for `riscv32imac`; workspace checks for `aarch64`; hash/math/module build for `wasm32` and `thumbv7em`; hash/math compile for big-endian `s390x` |
-| Size budgets | hash 19304/20480 B, math 5740/8192 B, module 17946/24576 B `.text` |
+| Size budgets | hash 29978/32768 B, math 5890/8192 B, module 33243/40960 B `.text`; ML-KEM worst-case stack <= 40 KiB |
 | Registry | 40 algorithms, generated table fresh, no approved row without evidence |
 | C header | cbindgen diff, C11 `_Static_assert`s, C++17 include |
 | C ABI | C link/run smoke over the static library |
 | Memory safety | no-alloc, unsafe-inventory, and hygiene scripts |
-| Supply chain | exact pins, committed lockfile, cargo-deny |
+| Supply chain | exact pins, committed lockfile, SBOM freshness, reproducible FFI build, cargo-deny |
 
 ## Commands
 
@@ -140,7 +156,24 @@ cargo run -p xtask -- verify
 # Kani 0.68.0 installed by scripts/install-kani.sh:
 cargo kani -p pqcore-math
 cargo kani -p pqcore-hash
+cargo kani -p pqcore-ct
+cargo kani -p pqcore-secret
+cargo kani -p pqcore-mldsa
+
+scripts/check-miri.sh
+scripts/check-ctgrind.sh
+cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked
+
+# One-time per clone: enable blocking pre-commit and pre-push hooks.
+scripts/install-git-hooks.sh
+# Full CI-equivalent gate (also runs from .githooks/pre-push).
+scripts/check-ci-local.sh
 ```
+
+`.githooks/pre-commit` runs the fast format/lint/hygiene gate. `.githooks/pre-push`
+runs `scripts/check-ci-local.sh`, which mirrors every executable CI job locally
+and fails closed if a required tool, target, or gate is missing, so a failing
+check blocks the push instead of surfacing in GitHub Actions.
 
 ## Layout
 
@@ -165,12 +198,13 @@ pqcore/
 
 Phase 0 decisions are recorded in `docs/adr/`. Phase 1 foundations are
 implemented for hashes, DRBG, registry, module boundary, C ABI, and tools.
-Phase 2 (ML-KEM) is implemented for all three parameter sets and backed by the
-Dart `pqcrypto` KAT and ACVP-style corpora. Phases 3–5 (ML-DSA, SLH-DSA,
-LMS/XMSS) remain scaffolded plugins. Phase 6 module work is partially done
-(FSM, 13 CASTs, indicator, DRBG, ML-KEM services, policy drafts). Phases 7–9
-(platforms, laboratory engagement, hardware) are not started beyond adapters,
-mock entropy tests, and golden vectors.
+Phases 2 (ML-KEM) and 3 (ML-DSA) are implemented for all parameter sets and
+backed by the Dart `pqcrypto` KAT/ACVP-style corpora and Wycheproof vectors.
+Phases 4–5 (SLH-DSA, LMS/XMSS) remain scaffolded plugins. Phase 6 module work
+is partially done (FSM, 20 CASTs, indicator, DRBG, ML-KEM/ML-DSA services,
+keygen PCTs, policy drafts). Phases 7–9 (platforms, laboratory engagement,
+hardware) are not started beyond adapters, mock entropy tests, and golden
+vectors.
 
 ## Security and license
 

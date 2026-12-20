@@ -142,8 +142,8 @@ checked.
       noise-aware results; add a disassembly review checklist for secret-path
       symbols. (t < 1 for all three scenarios; manual disassembly review still
       open.)
-- [ ] Expand the Miri subset where it stays within budget; keep the excluded
-      tests documented.
+- [x] Expand the Miri subset with an ML-DSA kernel/metadata run; keep the
+      excluded heavy corpora and rejection loops documented.
 - [ ] Add an ML-KEM decapsulation fuzz target (arbitrary secret key and
       ciphertext) and an incremental-XOF fuzz target; run short campaigns and
       record results.
@@ -154,6 +154,42 @@ checked.
 - [x] Add ctgrind and `cargo-deny` to `scripts/check.sh`; keep Miri and Kani as
       separate long gates.
 - [x] Generate an SBOM and verify a reproducible build (PQC-BLD-001/004).
+
+## 9. ML-DSA (FIPS 204), all levels
+
+- [x] Import the Dart `pqcrypto` ML-DSA KAT corpus (raw/pure/hashed,
+      deterministic/hedged, all three levels) into `testdata/mldsa/` with
+      provenance recorded.
+- [x] Implement the FIPS 204 keygen, sign, and verify engine (Algorithms 6 to
+      8) over the owned NTT, rounding, sampling, and packing kernels.
+- [x] Replace the ML-DSA-65-only stub with the typed per-level API
+      (`MlDsa44`, `MlDsa65`, `MlDsa87`), external and internal entry points,
+      context strings, and the `Signature` kind trait.
+- [x] Add the public HashML-DSA API with all 12 FIPS 204 Table 2 pre-hash
+      OIDs and per-level default pre-hashes.
+- [x] Add module keygen (with pairwise consistency), sign, and verify services
+      for all three levels, plus three ML-DSA CASTs (20 total).
+- [x] Import the Dart `pqcrypto` ML-DSA ACVP corpora (keyGen, sigGen, sigVer)
+      into `testdata/mldsa/acvp/` and run all 615 cases through the host-only
+      `pqcore-vectors` harness, including external/internal interfaces,
+      `externalMu`, all 12 pre-hashes, and deterministic/hedged signing.
+- [x] Add ML-DSA NTT, rounding, and packing scenarios to ctgrind and document
+      the intentionally variable-time signing and sampling loops.
+- [x] Add an ML-DSA subset to the Miri gate (kernels plus metadata).
+- [x] Add ML-DSA Kani harnesses (7 proofs over rounding, packing, and
+      sampling bounds).
+- [x] Import Wycheproof ML-DSA and ML-KEM corpora with SHA-256 pins and strict
+      runners: ML-DSA 1138/1138 (284 sign_seed, 217 sign_noseed, 595 verify,
+      42 rejected-shape), ML-KEM 1698/1698 (300 keygen, 399 encaps, 483 decaps,
+      516 rejected-shape); FIPS 204 verify rejects `||z||_inf >= gamma1 - beta`.
+- [x] Extend the informational Welch timing harness to ML-DSA NTT, rounding,
+      and packing; add ML-DSA to the CI Kani matrix and install Valgrind
+      headers in the timing job.
+- [x] Restructure `eq_bytes_matches_slice_equality` Kani proof with concrete
+      slice lengths so CBMC completes quickly without losing exhaustive length
+      coverage.
+- [x] Keep ML-DSA registry rows `draft` (verified in `registry/algorithms.toml`):
+      no NIST ACVP/CAVP certificate exists.
 
 ## Current turn log
 
@@ -199,3 +235,35 @@ checked.
   values recorded in `docs/RESULTS.md`; fixed a wildcard path dependency in
   `pqcore-vectors` so `cargo-deny` passes; made the fuzz-target check blocking
   in `scripts/check.sh`.
+- Implemented ML-DSA-44/65/87 end to end (FIPS 204 keygen, sign, verify) and
+  replaced the ML-DSA-65 stub with the typed per-level API, internal/external
+  entry points, context strings, and HashML-DSA with all 12 Table 2 OIDs.
+- Added ML-DSA module services (keygen with pairwise consistency, sign,
+  verify), three ML-DSA CASTs (20 total), and the accompanying FIPS docs.
+- Imported the Dart `pqcrypto` ML-DSA ACVP corpora and added the strict
+  host-only keyGen/sigGen/sigVer runner: 615/615 cases pass, including
+  `externalMu`, the internal interface, all pre-hashes, and hedged signing.
+- Added ML-DSA ctgrind scenarios, a Miri subset, and 7 Kani harnesses; the
+  signing and sampler rejection loops are documented as intentional
+  variable-time operations.
+- Added Wycheproof runners for ML-KEM and ML-DSA, fixed the FIPS 204 verify
+  norm-bound rejection, and pinned every corpus count and file hash.
+- Extended the informational Welch t timing harness to ML-DSA kernels,
+  installed Valgrind headers in the CI timing job, added ML-DSA to the Kani
+  matrix, and made the `pqcore-ct` slice-equality proof finish quickly while
+  keeping exhaustive concrete lengths.
+- Updated Miri invocation to resolve the locked workspace online (offline
+  resolution failed to load workspace-only crates on a fresh runner), fixed
+  the rustdoc link, and refreshed the fuzz lockfile and SBOM.
+- Refreshed RISC-V `.text` budgets after the completed FIPS 202 bit-sponge and
+  ML-DSA module services/CASTs grew measured sizes to hash 29978 B and module
+  33243 B; set hash 32768 B and module 40960 B with recorded headroom.
+- Added `scripts/check-ci-local.sh` (full CI-equivalent gate, fail-closed on
+  missing tools, targets, or gates), wired `.githooks/pre-commit` to
+  `scripts/check-fast.sh` and `.githooks/pre-push` to the full gate, and added
+  `scripts/install-git-hooks.sh`; installed the hooks locally
+  (`core.hooksPath=.githooks`) so failing checks block commits and pushes.
+- Reconciled README/RESULTS/TODO counts and evidence (174 tests, 30 Kani
+  harnesses, 57 FIPS 202 vectors, 18 ctgrind scenarios / 36 runs, ML-KEM and
+  ML-DSA Wycheproof corpora, Miri/timing evidence) and added ML-DSA
+  zeroization audit rows.

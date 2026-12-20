@@ -121,6 +121,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-mldsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-mlkem"
 version = "0.1.0"
 dependencies = [
@@ -138,6 +148,7 @@ dependencies = [
  "pqcore-ct",
  "pqcore-drbg",
  "pqcore-hash",
+ "pqcore-mldsa",
  "pqcore-mlkem",
  "pqcore-registry",
  "pqcore-secret",

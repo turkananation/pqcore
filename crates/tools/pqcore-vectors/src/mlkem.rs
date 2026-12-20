@@ -299,7 +299,7 @@ fn run_kat_record(record: &KatRecord, set: MlKemParameterSet) -> Result<()> {
     }
 }
 
-fn check_keypair(pk: &[u8], sk: &[u8], record: &KatRecord) -> Result<()> {
+fn check_kat_keypair(pk: &[u8], sk: &[u8], record: &KatRecord) -> Result<()> {
     if pk != record.pk.as_slice() || sk != record.sk.as_slice() {
         return Err(mismatch());
     }
@@ -308,7 +308,7 @@ fn check_keypair(pk: &[u8], sk: &[u8], record: &KatRecord) -> Result<()> {
 
 fn run_kat_512(record: &KatRecord) -> Result<()> {
     let (pk, sk) = MlKem512::keygen_derand(&record.d, &record.z)?;
-    check_keypair(pk.as_bytes(), sk.as_secret_slice(), record)?;
+    check_kat_keypair(pk.as_bytes(), sk.as_secret_slice(), record)?;
     let (ct, ss) = MlKem512::encaps_derand(&pk, &record.msg)?;
     if ct.as_bytes() != record.ct.as_slice() || ss.as_secret_slice() != record.ss.as_slice() {
         return Err(mismatch());
@@ -327,7 +327,7 @@ fn run_kat_512(record: &KatRecord) -> Result<()> {
 
 fn run_kat_768(record: &KatRecord) -> Result<()> {
     let (pk, sk) = MlKem768::keygen_derand(&record.d, &record.z)?;
-    check_keypair(pk.as_bytes(), sk.as_secret_slice(), record)?;
+    check_kat_keypair(pk.as_bytes(), sk.as_secret_slice(), record)?;
     let (ct, ss) = MlKem768::encaps_derand(&pk, &record.msg)?;
     if ct.as_bytes() != record.ct.as_slice() || ss.as_secret_slice() != record.ss.as_slice() {
         return Err(mismatch());
@@ -346,7 +346,7 @@ fn run_kat_768(record: &KatRecord) -> Result<()> {
 
 fn run_kat_1024(record: &KatRecord) -> Result<()> {
     let (pk, sk) = MlKem1024::keygen_derand(&record.d, &record.z)?;
-    check_keypair(pk.as_bytes(), sk.as_secret_slice(), record)?;
+    check_kat_keypair(pk.as_bytes(), sk.as_secret_slice(), record)?;
     let (ct, ss) = MlKem1024::encaps_derand(&pk, &record.msg)?;
     if ct.as_bytes() != record.ct.as_slice() || ss.as_secret_slice() != record.ss.as_slice() {
         return Err(mismatch());
@@ -928,5 +928,328 @@ pub fn run_acvp_corpus() -> Result<AcvpReport> {
         keygen,
         ..AcvpReport::default()
     });
+    Ok(report)
+}
+
+/// SHA-256 pins for the checked-in ML-KEM Wycheproof files.
+pub const WYCHEPROOF_MLKEM_FILE_HASHES: [(&str, &str); 9] = [
+    (
+        "mlkem/mlkem_512_test.json",
+        "18bc5455d5bf8226b3ab1d1deb51f3ed7c44b3d90039eb25416d40fa77e76f20",
+    ),
+    (
+        "mlkem/mlkem_512_encaps_test.json",
+        "85a69664f2e8243f5085f01fb22f9635b100b16a8935cf2b2ac94c127511a20c",
+    ),
+    (
+        "mlkem/mlkem_512_keygen_seed_test.json",
+        "877ae6f5550d0e802086e5812bdbd23c16afa31cd3bff9669cd9661d3fbf2d85",
+    ),
+    (
+        "mlkem/mlkem_768_test.json",
+        "c59c067ae794c343df575dd90f6f7458f51881b11a22d6e9d8677c8d9ee21e90",
+    ),
+    (
+        "mlkem/mlkem_768_encaps_test.json",
+        "9d4381f94c40853bba430245b94968b7390d9175aacd9f1ae4e250a71c78b713",
+    ),
+    (
+        "mlkem/mlkem_768_keygen_seed_test.json",
+        "fde5abe284396f4cb3c4610b90d680f0b57782e94c3365c97aee59e24881ebe4",
+    ),
+    (
+        "mlkem/mlkem_1024_test.json",
+        "17c5b764d78c05522f1980fcb41d82add573f11de5d13004ae0b83bf46d9c43a",
+    ),
+    (
+        "mlkem/mlkem_1024_encaps_test.json",
+        "da41e8daf57e40a6b334a722e3f56067817352f5583fdb2434da1a2cd611358e",
+    ),
+    (
+        "mlkem/mlkem_1024_keygen_seed_test.json",
+        "cd9241bf5d65a78e005866ea2c660615c17f50caa9afc2b96fd1573cc65617b5",
+    ),
+];
+
+/// Counts of ML-KEM Wycheproof cases executed.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WycheproofReport {
+    /// Key-generation-from-seed cases.
+    pub keygen: usize,
+    /// Encapsulation cases (including expected key rejections).
+    pub encaps: usize,
+    /// Decapsulation cases (including expected rejections).
+    pub decaps: usize,
+    /// Cases skipped because the vector deliberately uses a malformed input
+    /// shape that the typed API rejects before any operation.
+    pub rejected_shape: usize,
+}
+
+impl WycheproofReport {
+    /// Total number of executed cases.
+    pub const fn total(&self) -> usize {
+        self.keygen
+            .wrapping_add(self.encaps)
+            .wrapping_add(self.decaps)
+            .wrapping_add(self.rejected_shape)
+    }
+}
+
+fn wycheproof_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/wycheproof")
+}
+
+/// Verifies every checked-in ML-KEM Wycheproof file against its SHA-256 pin.
+///
+/// # Errors
+///
+/// Returns an error for unreadable files or any hash mismatch.
+pub fn verify_wycheproof_hashes() -> Result<usize> {
+    let directory = wycheproof_dir();
+    for (file, expected) in WYCHEPROOF_MLKEM_FILE_HASHES {
+        let bytes = fs::read(directory.join(file)).map_err(|_| internal(DETAIL_IO))?;
+        let digest = <sha2::Sha256 as sha2::Digest>::digest(&bytes);
+        if hex::encode(digest) != expected {
+            return Err(internal(DETAIL_HASH));
+        }
+    }
+    Ok(WYCHEPROOF_MLKEM_FILE_HASHES.len())
+}
+
+fn optional_hex(object: &serde_json::Map<String, Value>, key: &str) -> Result<Option<Vec<u8>>> {
+    match object.get(key) {
+        Some(Value::String(text)) => Ok(Some(hex_bytes(text)?)),
+        Some(Value::Null) | None => Ok(None),
+        Some(_) => Err(invalid(DETAIL_FIELD)),
+    }
+}
+
+fn wycheproof_set(group: &serde_json::Map<String, Value>) -> Result<MlKemParameterSet> {
+    MlKemParameterSet::parse(string(group, "parameterSet")?).ok_or_else(|| invalid(DETAIL_FIELD))
+}
+
+fn wycheproof_expects_invalid(object: &serde_json::Map<String, Value>) -> Result<bool> {
+    match string(object, "result")? {
+        "valid" => Ok(false),
+        "invalid" | "acceptable" => Ok(true),
+        _ => Err(invalid(DETAIL_FIELD)),
+    }
+}
+
+fn wycheproof_file(level: u16, kind: &str) -> PathBuf {
+    wycheproof_dir()
+        .join("mlkem")
+        .join(format!("mlkem_{level}_{kind}.json"))
+}
+
+fn run_wycheproof_keygen_file(path: &Path) -> Result<usize> {
+    let document = read_json(path)?;
+    let mut count = 0_usize;
+    for group in arrays(&document, "testGroups")? {
+        let group = object(group)?;
+        let set = wycheproof_set(group)?;
+        for test in test_array(group)? {
+            let test = object(test)?;
+            if wycheproof_expects_invalid(test)? {
+                return Err(mismatch());
+            }
+            let seed = optional_hex(test, "seed")?.ok_or_else(|| invalid(DETAIL_FIELD))?;
+            require_len(seed.len(), 64)?;
+            let d = fixed_32(seed.get(..32).ok_or_else(|| invalid(DETAIL_LENGTH))?)?;
+            let z = fixed_32(seed.get(32..).ok_or_else(|| invalid(DETAIL_LENGTH))?)?;
+            let expected_ek = parse_hex_field(test, "ek")?;
+            let expected_dk = parse_hex_field(test, "dk")?;
+            match set {
+                MlKemParameterSet::K512 => {
+                    let (ek, dk) = MlKem512::keygen_derand(&d, &z)?;
+                    check_keypair_bytes(
+                        ek.as_bytes(),
+                        dk.as_secret_slice(),
+                        &expected_ek,
+                        &expected_dk,
+                    )?;
+                }
+                MlKemParameterSet::K768 => {
+                    let (ek, dk) = MlKem768::keygen_derand(&d, &z)?;
+                    check_keypair_bytes(
+                        ek.as_bytes(),
+                        dk.as_secret_slice(),
+                        &expected_ek,
+                        &expected_dk,
+                    )?;
+                }
+                MlKemParameterSet::K1024 => {
+                    let (ek, dk) = MlKem1024::keygen_derand(&d, &z)?;
+                    check_keypair_bytes(
+                        ek.as_bytes(),
+                        dk.as_secret_slice(),
+                        &expected_ek,
+                        &expected_dk,
+                    )?;
+                }
+            }
+            count = count.wrapping_add(1);
+        }
+    }
+    Ok(count)
+}
+
+fn run_wycheproof_encaps_file(path: &Path) -> Result<(usize, usize)> {
+    let document = read_json(path)?;
+    let mut count = 0_usize;
+    let mut rejected = 0_usize;
+    for group in arrays(&document, "testGroups")? {
+        let group = object(group)?;
+        let set = wycheproof_set(group)?;
+        for test in test_array(group)? {
+            let test = object(test)?;
+            let expected_invalid = wycheproof_expects_invalid(test)?;
+            let ek = parse_hex_field(test, "ek")?;
+            let message = fixed_32(&optional_hex(test, "m")?.unwrap_or_default())?;
+            // `from_bytes` checks the length only; `encaps_derand` performs the
+            // full FIPS 203 modulus validation, which is what Wycheproof tests.
+            let outcome = match set {
+                MlKemParameterSet::K512 => MlKem512EncapsulationKey::from_bytes(&ek)
+                    .and_then(|key| MlKem512::encaps_derand(&key, &message))
+                    .map(|(c, k)| (c.as_bytes().to_vec(), k.as_secret_slice().to_vec())),
+                MlKemParameterSet::K768 => MlKem768EncapsulationKey::from_bytes(&ek)
+                    .and_then(|key| MlKem768::encaps_derand(&key, &message))
+                    .map(|(c, k)| (c.as_bytes().to_vec(), k.as_secret_slice().to_vec())),
+                MlKemParameterSet::K1024 => MlKem1024EncapsulationKey::from_bytes(&ek)
+                    .and_then(|key| MlKem1024::encaps_derand(&key, &message))
+                    .map(|(c, k)| (c.as_bytes().to_vec(), k.as_secret_slice().to_vec())),
+            };
+            if expected_invalid {
+                if outcome.is_ok() {
+                    return Err(mismatch());
+                }
+                rejected = rejected.wrapping_add(1);
+                continue;
+            }
+            let (actual_c, actual_k) = outcome?;
+            if actual_c != parse_hex_field(test, "c")? || actual_k != parse_hex_field(test, "K")? {
+                return Err(mismatch());
+            }
+            count = count.wrapping_add(1);
+        }
+    }
+    Ok((count, rejected))
+}
+
+fn check_keypair_bytes(
+    actual_pk: &[u8],
+    actual_sk: &[u8],
+    expected_pk: &[u8],
+    expected_sk: &[u8],
+) -> Result<()> {
+    if actual_pk != expected_pk || actual_sk != expected_sk {
+        return Err(mismatch());
+    }
+    Ok(())
+}
+
+fn decaps_wycheproof_case(
+    set: MlKemParameterSet,
+    seed: &[u8],
+    ciphertext: &[u8],
+    expected_ek: &[u8],
+    expected_k: &[u8],
+) -> Result<()> {
+    let d = fixed_32(seed.get(..32).ok_or_else(|| invalid(DETAIL_LENGTH))?)?;
+    let z = fixed_32(seed.get(32..).ok_or_else(|| invalid(DETAIL_LENGTH))?)?;
+    match set {
+        MlKemParameterSet::K512 => {
+            let (ek, dk) = MlKem512::keygen_derand(&d, &z)?;
+            if ek.as_bytes() != expected_ek {
+                return Err(mismatch());
+            }
+            let ciphertext = MlKem512Ciphertext::from_bytes(ciphertext)?;
+            if MlKem512::decaps(&dk, &ciphertext)?.as_secret_slice() != expected_k {
+                return Err(mismatch());
+            }
+        }
+        MlKemParameterSet::K768 => {
+            let (ek, dk) = MlKem768::keygen_derand(&d, &z)?;
+            if ek.as_bytes() != expected_ek {
+                return Err(mismatch());
+            }
+            let ciphertext = MlKem768Ciphertext::from_bytes(ciphertext)?;
+            if MlKem768::decaps(&dk, &ciphertext)?.as_secret_slice() != expected_k {
+                return Err(mismatch());
+            }
+        }
+        MlKemParameterSet::K1024 => {
+            let (ek, dk) = MlKem1024::keygen_derand(&d, &z)?;
+            if ek.as_bytes() != expected_ek {
+                return Err(mismatch());
+            }
+            let ciphertext = MlKem1024Ciphertext::from_bytes(ciphertext)?;
+            if MlKem1024::decaps(&dk, &ciphertext)?.as_secret_slice() != expected_k {
+                return Err(mismatch());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn run_wycheproof_decaps_file(path: &Path) -> Result<(usize, usize)> {
+    let document = read_json(path)?;
+    let mut count = 0_usize;
+    let mut rejected = 0_usize;
+    for group in arrays(&document, "testGroups")? {
+        let group = object(group)?;
+        let set = wycheproof_set(group)?;
+        for test in test_array(group)? {
+            let test = object(test)?;
+            let expected_invalid = wycheproof_expects_invalid(test)?;
+            let seed = optional_hex(test, "seed")?.unwrap_or_default();
+            let ciphertext = optional_hex(test, "c")?.unwrap_or_default();
+            let expected_k = optional_hex(test, "K")?.unwrap_or_default();
+            if seed.len() != 64
+                || ciphertext.len() != set.ciphertext_bytes()
+                || expected_k.is_empty()
+            {
+                if !expected_invalid {
+                    return Err(mismatch());
+                }
+                rejected = rejected.wrapping_add(1);
+                continue;
+            }
+            if expected_invalid {
+                return Err(mismatch());
+            }
+            let expected_ek = parse_hex_field(test, "ek")?;
+            decaps_wycheproof_case(set, &seed, &ciphertext, &expected_ek, &expected_k)?;
+            count = count.wrapping_add(1);
+        }
+    }
+    Ok((count, rejected))
+}
+
+/// Runs every checked-in ML-KEM Wycheproof corpus file.
+///
+/// # Errors
+///
+/// Propagates schema, encoding, or differential failures.
+pub fn run_wycheproof_corpus() -> Result<WycheproofReport> {
+    let mut report = WycheproofReport::default();
+    for level in [512_u16, 768, 1024] {
+        report.keygen = report
+            .keygen
+            .wrapping_add(run_wycheproof_keygen_file(&wycheproof_file(
+                level,
+                "keygen_seed_test",
+            ))?);
+        let (encaps, encaps_rejected) =
+            run_wycheproof_encaps_file(&wycheproof_file(level, "encaps_test"))?;
+        report.encaps = report.encaps.wrapping_add(encaps);
+        let (decaps, decaps_rejected) =
+            run_wycheproof_decaps_file(&wycheproof_file(level, "test"))?;
+        report.decaps = report.decaps.wrapping_add(decaps);
+        report.rejected_shape = report
+            .rejected_shape
+            .wrapping_add(encaps_rejected)
+            .wrapping_add(decaps_rejected);
+    }
     Ok(report)
 }

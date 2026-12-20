@@ -16,6 +16,9 @@ in `pqcore-secret`.
 | CSR encoding | `pqcore-device` | Output length depends on CN/key/signature lengths | All encoded values are public |
 | Index reserve | `pqcore-device` | Reads and compares the durable OTP counter | The counter is provisioning state, not a key; anti-reuse is the goal |
 | Failover decisions | `pqcore-module` | Branches on fault kind and lifecycle | Operational state is public |
+| ML-DSA signing rejection loop | `pqcore-mldsa` | Retries until the norm bounds accept a candidate | Inherent to FIPS 204 rejection sampling; bounded at 1000 attempts. The timing reveals only the number of rejected candidates, a documented property of the standard; the accepted signature distribution is independent of rejected ones |
+| ML-DSA sampler rejection | `pqcore-mldsa` | Rejects XOF candidates outside a range | Inherent to FIPS 204 Algorithms 6, 7, and 32 to 34; the loop bound is part of the sampler design and no other operation branches on the sampled values |
+| ML-DSA verification hint path | `pqcore-mldsa` | Branches on the decoded hint and high bits | Verification handles only public data (public key, message, signature) |
 
 ## Constant-time mechanisms
 
@@ -31,7 +34,9 @@ in `pqcore-secret`.
 
 ## Limitations
 
-Software constant time is best effort across compilers and targets. No dynamic
-timing measurement (dudect-style) or ctgrind memory-tag check has been run in
-this environment. Disassembly review of hot paths is a review activity, not an
-automated gate. Side-channel resistance in hardware is out of scope.
+Software constant time is best effort across compilers and targets. The
+informational Welch t harness in `verification/ct/src/bin/timing.rs` is noisy
+and is not a proof; ctgrind covers the exercised secret-marked scenarios only.
+Disassembly review of hot paths is a review activity, not an automated gate,
+and no review has been recorded yet. Side-channel resistance in hardware is
+out of scope.

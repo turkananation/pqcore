@@ -1,8 +1,9 @@
 //! ML-DSA KAT smoke tests against the Dart `pqcrypto` corpus.
 //!
-//! The full corpus is executed by the host-only `pqcore-vectors` harness.
-//! This test checks the first record of each deterministic pure file so the
-//! algorithm crate has direct corpus evidence.
+//! The host-only `pqcore-vectors` harness executes the ACVP corpus.
+//! This test checks the first record of the deterministic pure keygen files
+//! and one signature record from the pure (deterministic and hedged), raw, and
+//! hashed KAT files so the algorithm crate has direct corpus evidence.
 
 use std::collections::BTreeMap;
 use std::fs;

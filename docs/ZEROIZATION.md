@@ -29,6 +29,7 @@ supports each claim, and which residual risks remain.
 | `pqcore-module` | DRBG state on failure, zeroize service, and drop | `HmacDrbg::zeroize` | `tests/lifecycle.rs` |
 | `pqcore-mlkem` | Keygen, encrypt, decrypt, and decaps work structs | `zeroize` on every exit path | `tests/kem.rs`, `tests/validation.rs`, Miri |
 | `pqcore-mlkem` | PRF byte stream, G/H/KDF digests, stored-key hash | Volatile zeroize | `tests/kem.rs`, Miri |
+| `pqcore-mldsa` | Expanded seed, `key`, `tr`, `mu`, `rho'`, decoded `s1`/`s2`/`t0`, and NTT copies | Volatile zeroize on completed keygen/sign and rejected-attempt exits; `SecretBytes` at the typed API | `tests/kat.rs`, `tests/metadata.rs`, Miri rounding/sampling/packing subset |
 | `pqcore-entropy` | Raw conditioning chunks | Volatile zeroize per chunk | `tests/checked.rs`, Miri |
 | `pqcore-entropy` | SHAKE256 conditioning state | `Drop` | `tests/health.rs`, Miri |
 | `pqcore-mlkem-simd` | None owned; operates in place on caller buffers | Caller contract | `tests/differential.rs` |

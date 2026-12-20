@@ -28,6 +28,8 @@ would be planned as a separate layer using the same sponge.
 `crates/core/pqcore-hash` now provides:
 
 - `keccak_f1600` and a `KeccakSponge` with absorb/finalize/squeeze;
+- bit-oriented `BitSponge` with `absorb_bits`, `finalize`, and
+  `squeeze_bits` for non-byte-aligned FIPS 202 messages and outputs;
 - `Sha3_224`, `Sha3_256`, `Sha3_384`, `Sha3_512`, `Shake128`, and `Shake256`;
 - incremental SHAKE output through `ShakeReader::squeeze`;
 - volatile zeroization of sponge state and HMAC pad/intermediate buffers via
@@ -42,18 +44,16 @@ would be planned as a separate layer using the same sponge.
 The corpus contains `all_examples.json` (36 NIST examples, including 24
 non-byte-aligned messages), `byte_aligned_vectors.json` (12 records), and
 `shake_truncation.json` (9 empty-message SHAKE128 outputs with bit lengths
-4088..4096). The harness validates all 36 NIST examples, executes the 12
-byte-aligned records, executes the 9 truncation records, and reports
-`skipped_non_byte_messages = 24` because the owned sponge API is
-byte-aligned. Total executed vectors: 33.
+4088..4096). The harness validates and executes all 57 records: 36 examples
+through the bit-level/byte-level APIs, 12 byte-aligned vectors, and 9 truncation
+vectors, cross-checking each against an independent oracle.
 
 Remaining gaps:
 
-- the sponge API is byte-aligned only; FIPS 202 permits bit-aligned messages,
-  which the NIST examples cover but this API does not execute;
 - no CAVP/ACVP session or certificate accompanies the corpus;
-- no dynamic timing analysis of the permutation (control flow is
-  data-independent by construction, but no tooling run is claimed);
+- no dynamic timing proof for the permutation; the informational Welch t
+  harness reports one SHA3-256 scenario only, and control flow is
+  data-independent by construction;
 - cSHAKE, KMAC, TupleHash, and ParallelHash remain out of scope.
 
 ## Target API and invariants

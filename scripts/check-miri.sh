@@ -14,7 +14,10 @@ fi
 export MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check"
 
 run() {
-    cargo "+$toolchain" miri test "$@" --offline
+    # `--locked` keeps the pinned dependency graph; online resolution lets a
+    # fresh runner populate the sparse index instead of failing in `--offline`
+    # mode while resolving unrelated workspace members.
+    cargo "+$toolchain" miri test --locked "$@"
 }
 
 # Boundary and secret-handling crates.
@@ -34,6 +37,14 @@ run -p pqcore-entropy --test health --test checked --test windows --test mobile
 # ML-KEM containers and negative validation. The 3000-vector corpus is
 # intentionally excluded: it is host-only and far beyond Miri's budget.
 run -p pqcore-mlkem --test metadata --test validation
+
+# ML-DSA arithmetic, sampling, and packing kernels. Full keygen and signing
+# are excluded: the FIPS 204 samplers and rejection loops are far beyond
+# Miri's budget. Metadata covers constants and every pre-hash digest.
+run -p pqcore-mldsa --test rounding --test sampling --test packing
+run -p pqcore-mldsa --test metadata -- \
+    --skip keygen_sign_verify_roundtrip --skip hashml_dsa_roundtrip_and_context_bound \
+    --skip external_mu_roundtrip_binds_mu
 
 # Module lifecycle without the DRBG/ML-KEM service load.
 run -p pqcore-module --test lifecycle

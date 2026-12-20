@@ -5,8 +5,7 @@
 //! shared CI machines are noisy, and a low t value is not a proof of constant
 //! time. It complements ctgrind (branch checking) and Miri (UB checking).
 //!
-//! Run with `cargo run --release --bin pqcore-ct-timing` from
-//! `verification/ct/`. Exit status is zero unless a scenario exceeds the
+//! Run with `cargo run --release --bin timing` from `verification/ct/`. Exit status is zero unless a scenario exceeds the
 //! configured threshold, which is meant to invite investigation, not to
 //! certify the code.
 
@@ -17,6 +16,12 @@ use std::time::Instant;
 use pqcore_ct::{eq_bytes, select_u8};
 use pqcore_hash::Sha3_256;
 use pqcore_mlkem::MlKem512;
+use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
+use pqcore_mldsa::packing::{pack_bits, unpack_bits};
+use pqcore_mldsa::reduce::Q_I32;
+use pqcore_mldsa::rounding::{
+    GAMMA2_32, GAMMA2_88, decompose, high_bits, low_bits, make_hint, power2round,
+};
 use pqcore_types::Result;
 
 const THRESHOLD: f64 = 10.0;
@@ -149,6 +154,106 @@ fn decaps_scenario() -> Result<f64> {
     }))
 }
 
+fn word_bits(value: i32) -> u64 {
+    u64::from(u32::from_ne_bytes(value.to_ne_bytes()))
+}
+
+fn mldsa_ntt_scenario() -> f64 {
+    let mut left: Poly = [0_i32; 256];
+    let mut right: Poly = [0_i32; 256];
+    for (index, (small, large)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+        let value = i32::try_from(index)
+            .unwrap_or(0)
+            .wrapping_mul(37)
+            .wrapping_add(11);
+        *small = value;
+        *large = Q_I32.wrapping_sub(1).wrapping_sub(value);
+    }
+    let other: Poly = [0x1234_i32; 256];
+    measure(|class| {
+        let mut accumulator = 0_u64;
+        for _ in 0..24 {
+            let mut poly = black_box(if class { left } else { right });
+            ntt(&mut poly);
+            inv_ntt(&mut poly);
+            let product = pointwise_mul(&poly, black_box(&other));
+            accumulator = accumulator.wrapping_add(word_bits(
+                product.first().copied().unwrap_or(0),
+            ));
+        }
+        accumulator
+    })
+}
+
+fn mldsa_rounding_scenario() -> f64 {
+    let mut left = [0_i32; 256];
+    let mut right = [0_i32; 256];
+    for (index, (small, large)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+        let value = i32::try_from(index)
+            .unwrap_or(0)
+            .wrapping_mul(101)
+            .wrapping_add(3);
+        *small = value;
+        *large = Q_I32.wrapping_sub(1).wrapping_sub(value);
+    }
+    measure(|class| {
+        let values = black_box(if class { &left } else { &right });
+        let mut accumulator = 0_u64;
+        for _ in 0..64 {
+            for value in values {
+                let (high, low) = power2round(*value);
+                let (decomposed32, low32) = decompose(*value, GAMMA2_32);
+                let (decomposed88, low88) = decompose(*value, GAMMA2_88);
+                let high32 = high_bits(*value, GAMMA2_32);
+                let low_88 = low_bits(*value, GAMMA2_88);
+                let hint32 = i32::from(make_hint(0x55, *value, GAMMA2_32));
+                let hint88 = i32::from(make_hint(-0x55, *value, GAMMA2_88));
+                let combined = high
+                    ^ low
+                    ^ decomposed32
+                    ^ low32
+                    ^ decomposed88
+                    ^ low88
+                    ^ high32
+                    ^ low_88
+                    ^ hint32
+                    ^ hint88;
+                accumulator = accumulator.wrapping_add(word_bits(combined));
+            }
+        }
+        accumulator
+    })
+}
+
+fn mldsa_packing_scenario() -> f64 {
+    let mut left = [0_i32; 64];
+    let mut right = [0_i32; 64];
+    for (index, (small, large)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+        let value = i32::try_from(index)
+            .unwrap_or(0)
+            .wrapping_mul(37)
+            .wrapping_rem(1024);
+        *small = value;
+        *large = 1023_i32.wrapping_sub(value);
+    }
+    measure(|class| {
+        let values = black_box(if class { &left } else { &right });
+        let mut packed = [0_u8; 80];
+        let mut decoded = [0_i32; 64];
+        let mut accumulator = 0_u64;
+        for _ in 0..64 {
+            if pack_bits(values, 10, &mut packed).is_err() {
+                return 0;
+            }
+            if unpack_bits(black_box(&packed), 10, &mut decoded).is_err() {
+                return 0;
+            }
+            accumulator = accumulator.wrapping_add(word_bits(decoded.last().copied().unwrap_or(0)));
+        }
+        accumulator
+    })
+}
+
 fn report(name: &str, statistic: f64) -> bool {
     let verdict = if statistic.abs() > THRESHOLD {
         "INVESTIGATE"
@@ -169,6 +274,9 @@ fn main() -> ExitCode {
             ok = false;
         }
     }
+    ok &= report("mldsa-ntt", mldsa_ntt_scenario());
+    ok &= report("mldsa-rounding", mldsa_rounding_scenario());
+    ok &= report("mldsa-packing", mldsa_packing_scenario());
     println!(
         "timing: informational only; a pass is not a constant-time proof (see docs/CT_REVIEW.md)"
     );

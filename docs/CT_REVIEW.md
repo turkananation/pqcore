@@ -10,7 +10,7 @@ fully replaces.
 | --- | --- | --- |
 | Source rules | `pqcore-ct`, review | Branch-free masks/selects; no secret-dependent indices |
 | Mask identities | Kani (`pqcore-ct/kani`) | Equality, less-than, select, and `eq_bytes` are correct for all inputs |
-| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios |
+| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (18 scenarios x debug/release) |
 | UB / provenance | Miri (`scripts/check-miri.sh`) | No undefined behavior in the documented subset |
 | Timing | `verification/ct` timing binary | Informational Welch t statistic; noisy, never a proof |
 | Codegen | This checklist | Human review of the emitted instructions for secret paths |

@@ -363,6 +363,29 @@ macro_rules! mldsa_level {
                 )
             }
 
+            /// Signs with a caller-supplied `mu` (Algorithm 7, `externalMu`).
+            ///
+            /// The caller computes `mu = H(tr || M')` or an equivalent
+            /// domain-separated value; this entry point does no message
+            /// framing of its own.
+            ///
+            /// # Errors
+            ///
+            /// Rejects malformed keys or signatures and internal failures.
+            pub fn sign_external_mu(
+                secret_key: &SecretBytes<$sk>,
+                mu: &[u8; 64],
+                rnd: &[u8; 32],
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
+                engine::sign_with_mu::<Self>(
+                    secret_key.as_secret_slice(),
+                    mu,
+                    rnd,
+                    signature.0.as_mut_slice(),
+                )
+            }
+
             /// Signs a message with a context string (Algorithm 2).
             ///
             /// # Errors
@@ -431,6 +454,22 @@ macro_rules! mldsa_level {
                 signature: &SignatureBytes<$sig>,
             ) -> Result<()> {
                 engine::verify::<Self>(public_key.as_bytes(), &[message], signature.as_bytes())
+            }
+
+            /// Verifies with a caller-supplied `mu` (Algorithm 8, `externalMu`).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ErrorCode::AuthenticationFailed`] for an invalid
+            /// signature and propagates malformed encodings.
+            ///
+            /// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+            pub fn verify_external_mu(
+                public_key: &PublicKey<$pk>,
+                mu: &[u8; 64],
+                signature: &SignatureBytes<$sig>,
+            ) -> Result<()> {
+                engine::verify_with_mu::<Self>(public_key.as_bytes(), mu, signature.as_bytes())
             }
 
             /// Verifies a message with a context string (Algorithm 3).

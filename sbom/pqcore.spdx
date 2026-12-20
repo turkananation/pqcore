@@ -686,6 +686,7 @@ Relationship: SPDXRef-Package-pqcore-slhdsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqc
 Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-hex-0.4.3
 Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
 Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-math-0.1.0
+Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mldsa-0.1.0
 Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mlkem-0.1.0
 Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ref-0.1.0
 Relationship: SPDXRef-Package-pqcore-vectors-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0

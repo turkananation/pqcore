@@ -130,6 +130,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "pqcore-hash",
             "pqcore-math",
             "pqcore-mlkem",
+            "pqcore-mldsa",
             "pqcore-secret",
             "pqcore-ref",
         ],

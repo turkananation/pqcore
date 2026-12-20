@@ -28,6 +28,9 @@ scenarios=(
     mlkem-decaps-invalid-768
     mlkem-decaps-1024
     mlkem-decaps-invalid-1024
+    mldsa-ntt
+    mldsa-rounding
+    mldsa-packing
 )
 
 for profile in debug release; do

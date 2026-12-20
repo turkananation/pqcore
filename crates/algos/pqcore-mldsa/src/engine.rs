@@ -200,6 +200,22 @@ fn compute_mu(tr: &[u8; 64], message: &[&[u8]], mu: &mut [u8; 64]) -> Result<()>
     hasher.squeeze(mu)
 }
 
+/// Fills `mu` from an external value or by hashing `tr || message`.
+fn resolve_mu(
+    tr: &[u8; 64],
+    external_mu: Option<&[u8; 64]>,
+    message: &[&[u8]],
+    mu: &mut [u8; 64],
+) -> Result<()> {
+    match external_mu {
+        Some(value) => {
+            mu.copy_from_slice(value);
+            Ok(())
+        }
+        None => compute_mu(tr, message, mu),
+    }
+}
+
 /// Signs a prepared message `M'`.
 ///
 /// `rnd` is 32 random bytes for hedged signing or all zeros for
@@ -215,6 +231,30 @@ pub fn sign<P: MlDsaParams>(
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
+    sign_prepared::<P>(secret_key, None, message, rnd, signature)
+}
+
+/// Signs with a caller-supplied `mu` (the FIPS 204 `externalMu` interface).
+///
+/// # Errors
+///
+/// Rejects malformed keys or signatures and propagates internal failures.
+pub fn sign_with_mu<P: MlDsaParams>(
+    secret_key: &[u8],
+    mu: &[u8; 64],
+    rnd: &[u8; 32],
+    signature: &mut [u8],
+) -> Result<()> {
+    sign_prepared::<P>(secret_key, Some(mu), &[], rnd, signature)
+}
+
+fn sign_prepared<P: MlDsaParams>(
+    secret_key: &[u8],
+    external_mu: Option<&[u8; 64]>,
+    message: &[&[u8]],
+    rnd: &[u8; 32],
+    signature: &mut [u8],
+) -> Result<()> {
     if signature.len() != signature_bytes::<P>()? {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
@@ -226,7 +266,7 @@ pub fn sign<P: MlDsaParams>(
         secret_key, &mut rho, &mut key, &mut tr, &mut s1, &mut s2, &mut t0,
     )?;
     let mut mu = [0_u8; 64];
-    compute_mu(&tr, message, &mut mu)?;
+    resolve_mu(&tr, external_mu, message, &mut mu)?;
     let mut rho_pp = [0_u8; 64];
     {
         let mut hasher = Shake256::new()?;
@@ -288,6 +328,31 @@ pub fn verify<P: MlDsaParams>(
     message: &[&[u8]],
     signature: &[u8],
 ) -> Result<()> {
+    verify_prepared::<P>(public_key, None, message, signature)
+}
+
+/// Verifies with a caller-supplied `mu` (the FIPS 204 `externalMu` interface).
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::AuthenticationFailed`] for an invalid signature and
+/// propagates malformed encodings.
+///
+/// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+pub fn verify_with_mu<P: MlDsaParams>(
+    public_key: &[u8],
+    mu: &[u8; 64],
+    signature: &[u8],
+) -> Result<()> {
+    verify_prepared::<P>(public_key, Some(mu), &[], signature)
+}
+
+fn verify_prepared<P: MlDsaParams>(
+    public_key: &[u8],
+    external_mu: Option<&[u8; 64]>,
+    message: &[&[u8]],
+    signature: &[u8],
+) -> Result<()> {
     if public_key.len() != P::PUBLIC_KEY_BYTES || signature.len() != signature_bytes::<P>()? {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
@@ -303,14 +368,19 @@ pub fn verify<P: MlDsaParams>(
         &mut z,
         &mut hint,
     )?;
+    // FIPS 204 Algorithm 3 rejects `||z||_inf >= gamma1 - beta` before any
+    // matrix expansion. `sigDecode` only enforces the representable range.
+    if max_norm(&z, P::L) >= P::GAMMA1.wrapping_sub(P::BETA) {
+        return Err(Error::authentication_failed(DETAIL_VERIFY));
+    }
     let mut tr = [0_u8; 64];
-    {
+    if external_mu.is_none() {
         let mut hasher = Shake256::new()?;
         hasher.update(public_key)?;
         hasher.squeeze(&mut tr)?;
     }
     let mut mu = [0_u8; 64];
-    compute_mu(&tr, message, &mut mu)?;
+    resolve_mu(&tr, external_mu, message, &mut mu)?;
     let mut matrix = [zero_poly(); MAX_MATRIX];
     expand_a::<P>(&rho, &mut matrix)?;
     let mut c = sample_in_ball(c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(), P::TAU)?;

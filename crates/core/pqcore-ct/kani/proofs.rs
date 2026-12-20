@@ -94,13 +94,25 @@ fn bit_and_boolean_masks_are_binary() {
 // REQ: PQC-CT-001
 #[kani::proof]
 fn eq_bytes_matches_slice_equality() {
+    // Keep slice lengths concrete. A symbolic slice length makes CBMC unroll
+    // `eq_bytes`'s iterator loop without a useful bound; checking every length
+    // in `0..=8` against the same symbolic 8-byte allocations is exhaustive
+    // for the helper's supported comparison size and finishes quickly.
     let left: [u8; 8] = kani::any();
     let right: [u8; 8] = kani::any();
-    let length: usize = kani::any();
-    kani::assume(length <= 8);
-    let left_slice = &left[..length];
-    let right_slice = &right[..length];
-    assert_eq!(eq_bytes(left_slice, right_slice), left_slice == right_slice);
+    macro_rules! check_length {
+        ($($length:literal),+ $(,)?) => {{
+            $(
+                assert_eq!(
+                    eq_bytes(&left[..$length], &right[..$length]),
+                    left[..$length] == right[..$length]
+                );
+            )+
+        }};
+    }
+    check_length!(0, 1, 2, 3, 4, 5, 6, 7, 8);
+    // Length mismatch is a public, length-only rejection.
+    assert!(!eq_bytes(&left[..3], &right[..4]));
 }
 
 // REQ: PQC-CT-001
