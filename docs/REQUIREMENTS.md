@@ -39,7 +39,7 @@ named gap; **scaffolded** = structure and typed stubs exist, no algorithm;
 | PQC-RES-003 resources | partial | RISC-V `.text` budgets for hash/math/module; ML-KEM worst-case stack measured; no full per-algorithm flash/RAM report |
 | PQC-BLD-001..004 | partial | Pin, lock, xtask verify, reproducible FFI build, commit-checked SBOM (`sbom/pqcore.spdx`) and SBOM freshness gate; signed releases are not done |
 | PQC-HW-001..008 | partial | Kernel spec and ML-KEM kernel trait; portable and lane-structured SIMD software backends are bit-identical by differential test; no RTL, co-simulation, or masked implementation |
-| PQC-VER-001..005 | partial | 54 Kani harnesses (math, hash, ct, secret, ML-DSA); fuzz targets; 3000 ML-KEM KAT and 240 ACVP-style records; 615 ML-DSA ACVP-style cases; Wycheproof ML-KEM 1698 and ML-DSA 1138 cases; Miri subset; ctgrind; informational timing; FIPS 202 corpus; hash differential oracles; no NIST validation |
+| PQC-VER-001..005 | partial | 54 Kani harnesses (math incl. 7 ML-KEM kernels, hash, ct, secret, ML-DSA); fuzz targets; 3000 ML-KEM KAT and 240 ACVP-style records; 615 ML-DSA ACVP-style cases; Wycheproof ML-KEM 1698 and ML-DSA 1138 cases; Miri subset; ctgrind; informational timing; FIPS 202 corpus; hash differential oracles; no NIST validation |
 | PQC-DOC-001..002 | partial | Requirement tags in tests; claim boundary enforced by review |
 
 Nothing in this table is a certification claim. See `docs/RESULTS.md` for the

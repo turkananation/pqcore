@@ -116,7 +116,7 @@ certification result.
 
 ## Claim summary
 
-174 tests, 54 Kani harnesses, a Miri kernel/metadata subset, 62
+174 tests, 54 Kani harnesses (including 7 ML-KEM kernel proofs in `pqcore-math`), a Miri kernel/metadata subset, 62
 ctgrind runs, 10 gated Callgrind count comparisons, informational timing
 statistics, 3000 ML-KEM KAT records, 240
 ACVP-style ML-KEM cases, 1698 ML-KEM Wycheproof cases, 615 ML-DSA
