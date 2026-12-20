@@ -53,23 +53,28 @@ preflight() {
             || fail "missing Rust target '$target' (run: rustup target add $target)"
     done
 
+    local version
     need_cmd cbindgen
-    cbindgen --version | grep -q '0\.29\.4' \
-        || fail "cbindgen 0.29.4 is required (found: $(cbindgen --version 2>&1))"
+    version="$(cbindgen --version 2>&1)" || fail "cbindgen is not runnable"
+    [[ "$version" == *"0.29.4"* ]] \
+        || fail "cbindgen 0.29.4 is required (found: $version)"
 
     need_cmd cargo-deny
-    cargo-deny --version | grep -q '0\.22\.3' \
-        || fail "cargo-deny 0.22.3 is required (found: $(cargo-deny --version 2>&1))"
+    version="$(cargo-deny --version 2>&1)" || fail "cargo-deny is not runnable"
+    [[ "$version" == *"0.22.3"* ]] \
+        || fail "cargo-deny 0.22.3 is required (found: $version)"
 
     need_cmd valgrind
     valgrind --version >/dev/null 2>&1 \
         || fail "valgrind is required for ctgrind and the timing shim headers"
 
-    need_cmd cargo
-    cargo kani --version | grep -q 'Kani Rust Verifier 0\.68\.0' \
-        || fail "Kani 0.68.0 is required (run scripts/install-kani.sh and add \$HOME/.kani/kani-0.68.0/bin to PATH)"
+    version="$(cargo kani --version 2>&1)" || fail "Kani is not runnable"
+    [[ "$version" == *"Kani Rust Verifier 0.68.0"* ]] \
+        || fail "Kani 0.68.0 is required (found: $version; run scripts/install-kani.sh and add \$HOME/.kani/kani-0.68.0/bin to PATH)"
 
-    rustup toolchain list | grep -q "^${expected_nightly}-" \
+    local toolchains
+    toolchains="$(rustup toolchain list)" || fail "rustup toolchain list failed"
+    [[ "$toolchains" == *"$expected_nightly-"* ]] \
         || fail "nightly toolchain $expected_nightly is required for Miri and fuzz campaigns"
     cargo "+${expected_nightly}" miri --version >/dev/null 2>&1 \
         || fail "Miri is not installed for $expected_nightly (run: rustup +$expected_nightly component add miri rust-src)"
@@ -105,6 +110,10 @@ check_kani() {
 }
 
 preflight
+if [[ "${1:-}" == "--preflight" ]]; then
+    echo "ci-local: preflight only passed"
+    exit 0
+fi
 
 run_step "git diff hygiene" bash -c 'git diff --check && git diff --cached --check'
 run_step "Format workspace" cargo fmt --all -- --check
