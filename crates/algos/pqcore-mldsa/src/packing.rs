@@ -1,5 +1,6 @@
 //! ML-DSA key and signature packing (FIPS 204 Algorithms 22 to 26).
 
+use pqcore_secret::zeroize_volatile_i32;
 use pqcore_types::error::{Error, Result};
 
 use crate::ntt::{N, Poly};
@@ -208,7 +209,9 @@ fn encode_eta(poly: &Poly, eta: u32, bits: usize, out: &mut [u8]) -> Result<()> 
     for (slot, coefficient) in mapped.iter_mut().zip(poly.iter()) {
         *slot = bound.wrapping_sub(*coefficient);
     }
-    pack_bits(&mapped, bits, out)
+    let result = pack_bits(&mapped, bits, out);
+    zeroize_volatile_i32(&mut mapped);
+    result
 }
 
 fn decode_eta(input: &[u8], eta: u32, bits: usize, poly: &mut Poly) -> Result<()> {
@@ -228,7 +231,9 @@ fn encode_t0(poly: &Poly, out: &mut [u8]) -> Result<()> {
     for (slot, coefficient) in mapped.iter_mut().zip(poly.iter()) {
         *slot = HALF_12.wrapping_sub(*coefficient);
     }
-    pack_bits(&mapped, 13, out)
+    let result = pack_bits(&mapped, 13, out);
+    zeroize_volatile_i32(&mut mapped);
+    result
 }
 
 fn decode_t0(input: &[u8], poly: &mut Poly) -> Result<()> {
@@ -324,7 +329,10 @@ pub fn sig_encode<P: MlDsaParams>(
         for (slot, coefficient) in mapped.iter_mut().zip(poly.iter()) {
             *slot = P::GAMMA1.wrapping_sub(*coefficient);
         }
-        pack_bits(&mapped, P::Z_BITS, slice_mut(out, offset, z_poly_bytes)?)?;
+        let chunk = slice_mut(out, offset, z_poly_bytes)?;
+        let result = pack_bits(&mapped, P::Z_BITS, chunk);
+        zeroize_volatile_i32(&mut mapped);
+        result?;
         offset = offset.wrapping_add(z_poly_bytes);
     }
     encode_hint(

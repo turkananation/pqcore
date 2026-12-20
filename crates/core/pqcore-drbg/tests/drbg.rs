@@ -92,6 +92,25 @@ fn requests_are_bounded_and_split_across_blocks() -> Result<()> {
     Ok(())
 }
 
+// REQ: PQC-FIPS-010
+#[test]
+fn failed_generate_scrubs_the_output_slice() -> Result<()> {
+    let mut drbg = HmacDrbg::new();
+    drbg.instantiate(&entropy(), &nonce(), &[])?;
+    let mut empty = [];
+    assert!(drbg.generate(&mut empty, &[]).is_err());
+
+    let mut oversized = vec![0xA5_u8; MAX_REQUEST_BYTES.wrapping_add(1)];
+    assert!(drbg.generate(&mut oversized, &[]).is_err());
+    assert!(oversized.iter().all(|byte| *byte == 0));
+
+    let mut uninitialized = HmacDrbg::new();
+    let mut output = [0x5A_u8; 32];
+    assert!(uninitialized.generate(&mut output, &[]).is_err());
+    assert!(output.iter().all(|byte| *byte == 0));
+    Ok(())
+}
+
 // REQ: PQC-FIPS-009
 #[test]
 fn entropy_and_nonce_lengths_are_enforced() {

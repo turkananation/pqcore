@@ -4,6 +4,7 @@
 //! and stay behind [`QrngTransport`]. This crate has only been exercised with
 //! a mock transport; no silicon or vendor driver validation is claimed.
 
+use pqcore_secret::zeroize_volatile;
 use pqcore_types::error::{Error, Result};
 
 use crate::checked::RawEntropySource;
@@ -113,8 +114,18 @@ impl<T: QrngTransport> IdQuantiqueQrng<T> {
     /// # Errors
     ///
     /// Rejects reads before startup, latched adapters, status failures,
-    /// transport errors, zero-length reads, and oversize read counts.
+    /// transport errors, zero-length reads, and oversize read counts. On any
+    /// error `out` is volatile-zeroized so partial raw entropy is not left
+    /// behind for the caller.
     pub fn fill_raw(&mut self, out: &mut [u8]) -> Result<()> {
+        let result = self.fill_raw_inner(out);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
+    }
+
+    fn fill_raw_inner(&mut self, out: &mut [u8]) -> Result<()> {
         self.ensure_operational()?;
         if out.is_empty() {
             return Ok(());

@@ -340,8 +340,16 @@ macro_rules! mldsa_level {
             pub fn keygen_derand(xi: &[u8; 32]) -> Result<(PublicKey<$pk>, SecretBytes<$sk>)> {
                 let mut public_key = [0_u8; $pk];
                 let mut secret_key = [0_u8; $sk];
-                engine::keygen::<Self>(xi, &mut public_key, &mut secret_key)?;
-                Ok((PublicKey(public_key), SecretBytes::from_array(secret_key)))
+                let result = engine::keygen::<Self>(xi, &mut public_key, &mut secret_key);
+                let secret = SecretBytes::from_array(secret_key);
+                pqcore_secret::zeroize_volatile(&mut secret_key);
+                match result {
+                    Ok(()) => Ok((PublicKey(public_key), secret)),
+                    Err(error) => {
+                        pqcore_secret::zeroize_volatile(&mut public_key);
+                        Err(error)
+                    }
+                }
             }
 
             /// Signs `M'` directly (Algorithm 7).
@@ -355,12 +363,16 @@ macro_rules! mldsa_level {
                 rnd: &[u8; 32],
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
-                engine::sign::<Self>(
+                let result = engine::sign::<Self>(
                     secret_key.as_secret_slice(),
                     &[message],
                     rnd,
                     signature.0.as_mut_slice(),
-                )
+                );
+                if result.is_err() {
+                    pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
+                }
+                result
             }
 
             /// Signs with a caller-supplied `mu` (Algorithm 7, `externalMu`).
@@ -378,12 +390,16 @@ macro_rules! mldsa_level {
                 rnd: &[u8; 32],
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
-                engine::sign_with_mu::<Self>(
+                let result = engine::sign_with_mu::<Self>(
                     secret_key.as_secret_slice(),
                     mu,
                     rnd,
                     signature.0.as_mut_slice(),
-                )
+                );
+                if result.is_err() {
+                    pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
+                }
+                result
             }
 
             /// Signs a message with a context string (Algorithm 2).
@@ -399,12 +415,16 @@ macro_rules! mldsa_level {
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
                 let (prefix, _) = context_prefix(context, 0)?;
-                engine::sign::<Self>(
+                let result = engine::sign::<Self>(
                     secret_key.as_secret_slice(),
                     &[&prefix, context, message],
                     rnd,
                     signature.0.as_mut_slice(),
-                )
+                );
+                if result.is_err() {
+                    pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
+                }
+                result
             }
 
             /// Signs a pre-hashed message (HashML-DSA, Algorithm 4).
@@ -424,19 +444,26 @@ macro_rules! mldsa_level {
                 let oid = prehash.oid();
                 let mut digest = [0_u8; 64];
                 let length = prehash.digest_bytes();
-                prehash.digest(message, digest.get_mut(..length).unwrap_or_default())?;
-                let result = engine::sign::<Self>(
-                    secret_key.as_secret_slice(),
-                    &[
-                        &prefix,
-                        context,
-                        &oid,
-                        digest.get(..length).unwrap_or_default(),
-                    ],
-                    rnd,
-                    signature.0.as_mut_slice(),
-                );
+                let digest_result =
+                    prehash.digest(message, digest.get_mut(..length).unwrap_or_default());
+                let result = match digest_result {
+                    Ok(()) => engine::sign::<Self>(
+                        secret_key.as_secret_slice(),
+                        &[
+                            &prefix,
+                            context,
+                            &oid,
+                            digest.get(..length).unwrap_or_default(),
+                        ],
+                        rnd,
+                        signature.0.as_mut_slice(),
+                    ),
+                    Err(error) => Err(error),
+                };
                 pqcore_secret::zeroize_volatile(&mut digest);
+                if result.is_err() {
+                    pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
+                }
                 result
             }
 
@@ -513,17 +540,21 @@ macro_rules! mldsa_level {
                 let oid = prehash.oid();
                 let mut digest = [0_u8; 64];
                 let length = prehash.digest_bytes();
-                prehash.digest(message, digest.get_mut(..length).unwrap_or_default())?;
-                let result = engine::verify::<Self>(
-                    public_key.as_bytes(),
-                    &[
-                        &prefix,
-                        context,
-                        &oid,
-                        digest.get(..length).unwrap_or_default(),
-                    ],
-                    signature.as_bytes(),
-                );
+                let digest_result =
+                    prehash.digest(message, digest.get_mut(..length).unwrap_or_default());
+                let result = match digest_result {
+                    Ok(()) => engine::verify::<Self>(
+                        public_key.as_bytes(),
+                        &[
+                            &prefix,
+                            context,
+                            &oid,
+                            digest.get(..length).unwrap_or_default(),
+                        ],
+                        signature.as_bytes(),
+                    ),
+                    Err(error) => Err(error),
+                };
                 pqcore_secret::zeroize_volatile(&mut digest);
                 result
             }
@@ -539,8 +570,10 @@ macro_rules! mldsa_level {
 
             fn keygen(rbg: &mut impl Rbg) -> Result<(Self::PublicKey, Self::SecretKey)> {
                 let mut seed = [0_u8; 32];
-                rbg.fill(&mut seed)?;
-                let result = Self::keygen_derand(&seed);
+                let result = match rbg.fill(&mut seed) {
+                    Ok(()) => Self::keygen_derand(&seed),
+                    Err(error) => Err(error),
+                };
                 pqcore_secret::zeroize_volatile(&mut seed);
                 result
             }
@@ -552,10 +585,15 @@ macro_rules! mldsa_level {
                 rbg: &mut impl Rbg,
             ) -> Result<Self::Signature> {
                 let mut rnd = [0_u8; 32];
-                rbg.fill(&mut rnd)?;
                 let mut signature = SignatureBytes([0_u8; $sig]);
-                let result = Self::sign(secret_key, message, context, &rnd, &mut signature);
+                let result = match rbg.fill(&mut rnd) {
+                    Ok(()) => Self::sign(secret_key, message, context, &rnd, &mut signature),
+                    Err(error) => Err(error),
+                };
                 pqcore_secret::zeroize_volatile(&mut rnd);
+                if result.is_err() {
+                    pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
+                }
                 result.map(|()| signature)
             }
 

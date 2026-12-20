@@ -18,7 +18,7 @@ named gap; **scaffolded** = structure and typed stubs exist, no algorithm;
 | PQC-FIPS-007 non-approved separation | implemented | Experimental crates outside boundary; registry gating |
 | PQC-FIPS-008 failure behavior | implemented | `fail()` zeroizes then latches; tested |
 | PQC-FIPS-009 DRBG/entropy | partial | HMAC_DRBG inside boundary; checked entropy adapter, health tests, conditioning, QRNG/mobile/Windows callbacks, and module-boundary seeding tests added. Source quality is platform-assessed; no SP 800-90B validation |
-| PQC-FIPS-010 zeroization | partial | `SecretBytes`, `Zeroizing`, volatile sponge/HMAC-pad/SHA-2/ML-KEM/ML-DSA intermediate scrubbing; module-wide error-path audit remains incomplete |
+| PQC-FIPS-010 zeroization | implemented | `SecretBytes`, volatile sponge/HMAC-pad/SHA-2/ML-KEM/ML-DSA scrubbing; RAII ML-DSA wrappers and ML-KEM work-struct `Drop`; output-slice scrubbing on DRBG, entropy, module, and failed-signing error paths; full crate audit documented in `docs/ZEROIZATION.md` (local code/test evidence; register/OS/hardware copies remain out of scope) |
 | PQC-FIPS-011 on-demand test | implemented | `Operational::self_test` |
 | PQC-FIPS-012 docs checked | partial | `docs/fips/` drafts + generated algorithm table; not a validated package |
 | PQC-FIPS-013 frozen branches | planned | No validated branch exists |

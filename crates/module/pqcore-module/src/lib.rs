@@ -429,7 +429,10 @@ impl Operational<'_> {
     pub fn shake128(&mut self, input: &[u8], out: &mut [u8]) -> Result<ServiceOutput> {
         let mut instance = Shake128::new()?;
         instance.update(input)?;
-        instance.squeeze(out)?;
+        if let Err(error) = instance.squeeze(out) {
+            zeroize_volatile(out);
+            return Err(error);
+        }
         Ok(ServiceOutput::new(
             indicator("SHAKE128"),
             written_length(out.len())?,
@@ -444,7 +447,10 @@ impl Operational<'_> {
     pub fn shake256(&mut self, input: &[u8], out: &mut [u8]) -> Result<ServiceOutput> {
         let mut instance = Shake256::new()?;
         instance.update(input)?;
-        instance.squeeze(out)?;
+        if let Err(error) = instance.squeeze(out) {
+            zeroize_volatile(out);
+            return Err(error);
+        }
         Ok(ServiceOutput::new(
             indicator("SHAKE256"),
             written_length(out.len())?,
@@ -468,10 +474,20 @@ impl Operational<'_> {
 
     /// Generates random bytes from the boundary DRBG.
     ///
+    /// On any error `out` is volatile-zeroized.
+    ///
     /// # Errors
     ///
     /// Rejects a zeroized DRBG and generation failures.
     pub fn random_bytes(&mut self, out: &mut [u8]) -> Result<ServiceOutput> {
+        let result = self.random_bytes_inner(out);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
+    }
+
+    fn random_bytes_inner(&mut self, out: &mut [u8]) -> Result<ServiceOutput> {
         if !self.module.seeded {
             return Err(Error::entropy_failure(DETAIL_SEEDED));
         }

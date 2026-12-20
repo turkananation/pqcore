@@ -37,7 +37,11 @@ where
     F: FnMut(&mut [u8]) -> Result<()>,
 {
     fn fill(&mut self, out: &mut [u8]) -> Result<()> {
-        (self.fill)(out)
+        let result = (self.fill)(out);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
     }
 }
 
@@ -65,7 +69,11 @@ where
     F: FnMut(&mut [u8]) -> Result<()>,
 {
     fn fill(&mut self, out: &mut [u8]) -> Result<()> {
-        (self.fill)(out)
+        let result = (self.fill)(out);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
     }
 }
 
@@ -90,6 +98,16 @@ impl<O: Entropy, H: Entropy> MixedEntropy<O, H> {
 
 impl<O: Entropy, H: Entropy> Entropy for MixedEntropy<O, H> {
     fn fill(&mut self, out: &mut [u8]) -> Result<()> {
+        let result = self.fill_inner(out);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
+    }
+}
+
+impl<O: Entropy, H: Entropy> MixedEntropy<O, H> {
+    fn fill_inner(&mut self, out: &mut [u8]) -> Result<()> {
         if out.is_empty() {
             return Ok(());
         }

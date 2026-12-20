@@ -96,6 +96,12 @@ impl KeygenWork {
     }
 }
 
+impl Drop for KeygenWork {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 struct PolyPair {
     scratch: Poly,
     accumulator: Poly,
@@ -137,6 +143,12 @@ impl EncryptWork {
         zeroize_polys(&mut self.r_hat);
         self.pair.zeroize();
         zeroize_volatile(&mut self.rho);
+    }
+}
+
+impl Drop for EncryptWork {
+    fn drop(&mut self) {
+        self.zeroize();
     }
 }
 
@@ -190,6 +202,12 @@ impl DecapsWork {
         zeroize_volatile(&mut self.kr);
         zeroize_volatile(&mut self.k_bar);
         zeroize_volatile(&mut self.c_prime);
+    }
+}
+
+impl Drop for DecapsWork {
+    fn drop(&mut self) {
+        self.zeroize();
     }
 }
 

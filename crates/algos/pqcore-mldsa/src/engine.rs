@@ -1,8 +1,10 @@
 //! ML-DSA key generation, signing, and verification (FIPS 204 Algorithms 6-8).
 
+use core::ops::{Deref, DerefMut};
+
 use pqcore_ct::eq_bytes;
 use pqcore_hash::Shake256;
-use pqcore_secret::zeroize_volatile;
+use pqcore_secret::{zeroize_volatile, zeroize_volatile_i32};
 use pqcore_types::error::{Error, Result};
 
 use crate::ntt::{N, Poly, inv_ntt, ntt, pointwise_mul};
@@ -23,8 +25,117 @@ const DETAIL_HINT: u32 = 0x0133;
 const DETAIL_ATTEMPTS: u32 = 0x0135;
 const DETAIL_VERIFY: u32 = 0x0134;
 
-fn zero_poly() -> Poly {
+const fn zero_poly() -> Poly {
     [0_i32; N]
+}
+
+fn zeroize_polys(polys: &mut [Poly]) {
+    for poly in polys.iter_mut() {
+        zeroize_volatile_i32(poly);
+    }
+}
+
+/// A polynomial that volatile-zeroizes on every exit path.
+struct ScrubPoly(Poly);
+
+impl ScrubPoly {
+    const fn new() -> Self {
+        Self(zero_poly())
+    }
+
+    fn from_poly(poly: Poly) -> Self {
+        Self(poly)
+    }
+
+    fn as_array(&self) -> &Poly {
+        &self.0
+    }
+
+    fn as_mut_array(&mut self) -> &mut Poly {
+        &mut self.0
+    }
+}
+
+impl Deref for ScrubPoly {
+    type Target = Poly;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for ScrubPoly {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for ScrubPoly {
+    fn drop(&mut self) {
+        zeroize_volatile_i32(&mut self.0);
+    }
+}
+
+/// A polynomial vector that volatile-zeroizes on every exit path.
+struct ScrubPolys<const COUNT: usize>([Poly; COUNT]);
+
+impl<const COUNT: usize> ScrubPolys<COUNT> {
+    const fn new() -> Self {
+        Self([[0_i32; N]; COUNT])
+    }
+
+    fn as_slice(&self) -> &[Poly] {
+        &self.0
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [Poly] {
+        &mut self.0
+    }
+
+    fn get(&self, index: usize) -> Option<&Poly> {
+        self.0.get(index)
+    }
+
+    fn get_mut(&mut self, index: usize) -> Option<&mut Poly> {
+        self.0.get_mut(index)
+    }
+}
+
+impl<const COUNT: usize> Drop for ScrubPolys<COUNT> {
+    fn drop(&mut self) {
+        zeroize_polys(&mut self.0);
+    }
+}
+
+/// Fixed-size byte storage that volatile-zeroizes on every exit path.
+struct ScrubBytes<const LENGTH: usize>([u8; LENGTH]);
+
+impl<const LENGTH: usize> ScrubBytes<LENGTH> {
+    const fn new() -> Self {
+        Self([0_u8; LENGTH])
+    }
+
+    fn as_array(&self) -> &[u8; LENGTH] {
+        &self.0
+    }
+
+    fn as_mut_array(&mut self) -> &mut [u8; LENGTH] {
+        &mut self.0
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+
+impl<const LENGTH: usize> Drop for ScrubBytes<LENGTH> {
+    fn drop(&mut self) {
+        zeroize_volatile(&mut self.0);
+    }
 }
 
 fn get(poly: &Poly, index: usize) -> i32 {
@@ -52,12 +163,12 @@ fn poly_canonical(poly: &mut Poly) {
 
 /// Adds `left * right` in the NTT domain into `accumulator`.
 fn pointwise_accumulate(accumulator: &mut Poly, left: &Poly, right: &Poly) {
-    let product = pointwise_mul(left, right);
+    let product = ScrubPoly::from_poly(pointwise_mul(left, right));
     for index in 0..N {
         set(
             accumulator,
             index,
-            add_mod_q(get(accumulator, index), get(&product, index)),
+            add_mod_q(get(accumulator, index), get(product.as_array(), index)),
         );
     }
 }
@@ -128,7 +239,7 @@ fn matrix_times_vector<P: MlDsaParams>(
     vector: &[Poly],
     out: &mut [Poly],
 ) -> Result<()> {
-    let mut transformed = [zero_poly(); MAX_L];
+    let mut transformed = ScrubPolys::<MAX_L>::new();
     for (index, poly) in vector.iter().take(P::L).enumerate() {
         if let Some(slot) = transformed.get_mut(index) {
             *slot = *poly;
@@ -136,18 +247,18 @@ fn matrix_times_vector<P: MlDsaParams>(
         }
     }
     for row in 0..P::K {
-        let mut accumulator = zero_poly();
+        let mut accumulator = ScrubPoly::new();
         for column in 0..P::L {
             let index = matrix_index(row, column, P::L)?;
             let a = matrix.get(index).ok_or(Error::internal(DETAIL_LENGTH))?;
             let v = transformed
                 .get(column)
                 .ok_or(Error::internal(DETAIL_LENGTH))?;
-            pointwise_accumulate(&mut accumulator, a, v);
+            pointwise_accumulate(accumulator.as_mut_array(), a, v);
         }
-        inv_ntt(&mut accumulator);
+        inv_ntt(accumulator.as_mut_array());
         if let Some(slot) = out.get_mut(row) {
-            *slot = accumulator;
+            *slot = *accumulator.as_array();
         }
     }
     Ok(())
@@ -172,22 +283,22 @@ pub fn keygen<P: MlDsaParams>(
         u8::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
     )?;
     let mut matrix = [zero_poly(); MAX_MATRIX];
-    let mut s1 = [zero_poly(); MAX_L];
-    let mut s2 = [zero_poly(); MAX_K];
-    let mut result =
-        expand_a::<P>(&rho, &mut matrix).and_then(|()| expand_s::<P>(&rho_prime, &mut s1, &mut s2));
-    let mut t = [zero_poly(); MAX_K];
-    if result.is_ok() {
-        result = matrix_times_vector::<P>(&matrix, &s1, &mut t);
-    }
-    if result.is_ok() {
-        add_noise::<P>(&mut t, &s2)?;
-        result = encode_keypair::<P>(&rho, &key, &mut t, &s1, &s2, public_key, secret_key);
-    }
-    for poly in s1.iter_mut().chain(s2.iter_mut()).chain(t.iter_mut()) {
-        pqcore_secret::zeroize_volatile_i32(poly);
-    }
-    result
+    let mut s1 = ScrubPolys::<MAX_L>::new();
+    let mut s2 = ScrubPolys::<MAX_K>::new();
+    let mut t = ScrubPolys::<MAX_K>::new();
+    expand_a::<P>(&rho, &mut matrix)?;
+    expand_s::<P>(rho_prime.as_array(), s1.as_mut_slice(), s2.as_mut_slice())?;
+    matrix_times_vector::<P>(&matrix, s1.as_slice(), t.as_mut_slice())?;
+    add_noise::<P>(t.as_mut_slice(), s2.as_slice())?;
+    encode_keypair::<P>(
+        &rho,
+        key.as_array(),
+        t.as_mut_slice(),
+        s1.as_slice(),
+        s2.as_slice(),
+        public_key,
+        secret_key,
+    )
 }
 
 /// Prepares `mu = H(tr || message)`.
@@ -248,6 +359,36 @@ pub fn sign_with_mu<P: MlDsaParams>(
     sign_prepared::<P>(secret_key, Some(mu), &[], rnd, signature)
 }
 
+struct SignWork {
+    s1: ScrubPolys<MAX_L>,
+    s2: ScrubPolys<MAX_K>,
+    t0: ScrubPolys<MAX_K>,
+    s1_hat: ScrubPolys<MAX_L>,
+    s2_hat: ScrubPolys<MAX_K>,
+    t0_hat: ScrubPolys<MAX_K>,
+    key: ScrubBytes<32>,
+    tr: ScrubBytes<64>,
+    mu: ScrubBytes<64>,
+    rho_pp: ScrubBytes<64>,
+}
+
+impl SignWork {
+    const fn new() -> Self {
+        Self {
+            s1: ScrubPolys::new(),
+            s2: ScrubPolys::new(),
+            t0: ScrubPolys::new(),
+            s1_hat: ScrubPolys::new(),
+            s2_hat: ScrubPolys::new(),
+            t0_hat: ScrubPolys::new(),
+            key: ScrubBytes::new(),
+            tr: ScrubBytes::new(),
+            mu: ScrubBytes::new(),
+            rho_pp: ScrubBytes::new(),
+        }
+    }
+}
+
 fn sign_prepared<P: MlDsaParams>(
     secret_key: &[u8],
     external_mu: Option<&[u8; 64]>,
@@ -258,61 +399,52 @@ fn sign_prepared<P: MlDsaParams>(
     if signature.len() != signature_bytes::<P>()? {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
-    let (mut rho, mut key, mut tr) = ([0_u8; 32], [0_u8; 32], [0_u8; 64]);
-    let mut s1 = [zero_poly(); MAX_L];
-    let mut s2 = [zero_poly(); MAX_K];
-    let mut t0 = [zero_poly(); MAX_K];
+    let mut rho = [0_u8; 32];
+    let mut work = SignWork::new();
     sk_decode::<P>(
-        secret_key, &mut rho, &mut key, &mut tr, &mut s1, &mut s2, &mut t0,
+        secret_key,
+        &mut rho,
+        work.key.as_mut_array(),
+        work.tr.as_mut_array(),
+        work.s1.as_mut_slice(),
+        work.s2.as_mut_slice(),
+        work.t0.as_mut_slice(),
     )?;
-    let mut mu = [0_u8; 64];
-    resolve_mu(&tr, external_mu, message, &mut mu)?;
-    let mut rho_pp = [0_u8; 64];
+    resolve_mu(
+        work.tr.as_array(),
+        external_mu,
+        message,
+        work.mu.as_mut_array(),
+    )?;
     {
         let mut hasher = Shake256::new()?;
-        hasher.update(&key)?;
+        hasher.update(work.key.as_slice())?;
         hasher.update(rnd)?;
-        hasher.update(&mu)?;
-        hasher.squeeze(&mut rho_pp)?;
+        hasher.update(work.mu.as_slice())?;
+        hasher.squeeze(work.rho_pp.as_mut_slice())?;
     }
     let mut matrix = [zero_poly(); MAX_MATRIX];
     expand_a::<P>(&rho, &mut matrix)?;
-    let mut s1_hat = [zero_poly(); MAX_L];
-    let mut s2_hat = [zero_poly(); MAX_K];
-    let mut t0_hat = [zero_poly(); MAX_K];
-    ntt_vector(&s1, &mut s1_hat)?;
-    ntt_vector(&s2, &mut s2_hat)?;
-    ntt_vector(&t0, &mut t0_hat)?;
+    ntt_vector(work.s1.as_slice(), work.s1_hat.as_mut_slice())?;
+    ntt_vector(work.s2.as_slice(), work.s2_hat.as_mut_slice())?;
+    ntt_vector(work.t0.as_slice(), work.t0_hat.as_mut_slice())?;
     let step = u16::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?;
     let mut kappa = 0_u16;
-    let mut accepted = false;
-    let context = sign_context(&matrix, &s1_hat, &s2_hat, &t0_hat, &mu, &rho_pp);
+    let context = sign_context(
+        &matrix,
+        work.s1_hat.as_slice(),
+        work.s2_hat.as_slice(),
+        work.t0_hat.as_slice(),
+        work.mu.as_array(),
+        work.rho_pp.as_array(),
+    );
     for _ in 0..1000 {
         if sign_attempt::<P>(&context, kappa, signature)? {
-            accepted = true;
-            break;
+            return Ok(());
         }
         kappa = kappa.wrapping_add(step);
     }
-    for poly in s1
-        .iter_mut()
-        .chain(s2.iter_mut())
-        .chain(t0.iter_mut())
-        .chain(s1_hat.iter_mut())
-        .chain(s2_hat.iter_mut())
-        .chain(t0_hat.iter_mut())
-    {
-        pqcore_secret::zeroize_volatile_i32(poly);
-    }
-    pqcore_secret::zeroize_volatile(&mut mu);
-    pqcore_secret::zeroize_volatile(&mut rho_pp);
-    pqcore_secret::zeroize_volatile(&mut key);
-    pqcore_secret::zeroize_volatile(&mut tr);
-    if accepted {
-        Ok(())
-    } else {
-        Err(Error::internal(DETAIL_ATTEMPTS))
-    }
+    Err(Error::internal(DETAIL_ATTEMPTS))
 }
 
 /// Verifies a signature over a prepared message `M'`.
@@ -409,23 +541,33 @@ fn verify_prepared<P: MlDsaParams>(
     )
 }
 
-fn expand_seed(xi: &[u8; 32], k: u8, l: u8) -> Result<([u8; 32], [u8; 64], [u8; 32])> {
-    let mut expanded = [0_u8; 128];
+fn expand_seed(xi: &[u8; 32], k: u8, l: u8) -> Result<([u8; 32], ScrubBytes<64>, ScrubBytes<32>)> {
+    let mut expanded = ScrubBytes::<128>::new();
     let mut hasher = Shake256::new()?;
     hasher.update(xi)?;
     hasher.update(&[k, l])?;
-    hasher.squeeze(&mut expanded)?;
+    hasher.squeeze(expanded.as_mut_slice())?;
     let mut rho = [0_u8; 32];
-    let mut rho_prime = [0_u8; 64];
-    let mut key = [0_u8; 32];
-    rho.copy_from_slice(expanded.get(..32).ok_or(Error::internal(DETAIL_LENGTH))?);
-    rho_prime.copy_from_slice(expanded.get(32..96).ok_or(Error::internal(DETAIL_LENGTH))?);
-    key.copy_from_slice(
+    let mut rho_prime = ScrubBytes::<64>::new();
+    let mut key = ScrubBytes::<32>::new();
+    rho.copy_from_slice(
         expanded
+            .as_slice()
+            .get(..32)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    );
+    rho_prime.as_mut_slice().copy_from_slice(
+        expanded
+            .as_slice()
+            .get(32..96)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    );
+    key.as_mut_slice().copy_from_slice(
+        expanded
+            .as_slice()
             .get(96..128)
             .ok_or(Error::internal(DETAIL_LENGTH))?,
     );
-    zeroize_volatile(&mut expanded);
     Ok((rho, rho_prime, key))
 }
 
@@ -449,8 +591,8 @@ fn encode_keypair<P: MlDsaParams>(
     public_key: &mut [u8],
     secret_key: &mut [u8],
 ) -> Result<()> {
-    let mut t1 = [zero_poly(); MAX_K];
-    let mut t0 = [zero_poly(); MAX_K];
+    let mut t1 = ScrubPolys::<MAX_K>::new();
+    let mut t0 = ScrubPolys::<MAX_K>::new();
     for row in 0..P::K {
         let source = t.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?;
         poly_canonical(source);
@@ -468,19 +610,12 @@ fn encode_keypair<P: MlDsaParams>(
             );
         }
     }
-    let mut result = pk_encode::<P>(rho, &t1, public_key);
-    if result.is_ok() {
-        let mut tr = [0_u8; 64];
-        let mut hasher = Shake256::new()?;
-        hasher.update(public_key)?;
-        hasher.squeeze(&mut tr)?;
-        result = sk_encode::<P>(rho, key, &tr, s1, s2, &t0, secret_key);
-        zeroize_volatile(&mut tr);
-    }
-    for poly in t1.iter_mut().chain(t0.iter_mut()) {
-        pqcore_secret::zeroize_volatile_i32(poly);
-    }
-    result
+    pk_encode::<P>(rho, t1.as_slice(), public_key)?;
+    let mut tr = ScrubBytes::<64>::new();
+    let mut hasher = Shake256::new()?;
+    hasher.update(public_key)?;
+    hasher.squeeze(tr.as_mut_slice())?;
+    sk_encode::<P>(rho, key, tr.as_array(), s1, s2, t0.as_slice(), secret_key)
 }
 
 fn ntt_vector(input: &[Poly], out: &mut [Poly]) -> Result<()> {
@@ -510,7 +645,7 @@ fn sample_challenge<P: MlDsaParams>(
     c_tilde: &mut [u8; 64],
     c_hat: &mut Poly,
 ) -> Result<()> {
-    let mut encoded = [0_u8; 1024];
+    let mut encoded = ScrubBytes::<1024>::new();
     let w1_length = P::K
         .checked_mul(P::W1_BITS)
         .and_then(|value| value.checked_mul(32))
@@ -518,18 +653,23 @@ fn sample_challenge<P: MlDsaParams>(
     w1_encode::<P>(
         w1,
         encoded
+            .as_mut_slice()
             .get_mut(..w1_length)
             .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let mut hasher = Shake256::new()?;
     hasher.update(mu)?;
-    hasher.update(encoded.get(..w1_length).unwrap_or_default())?;
+    hasher.update(encoded.as_slice().get(..w1_length).unwrap_or_default())?;
     hasher.squeeze(
         c_tilde
             .get_mut(..P::C_TILDE_BYTES)
             .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
-    *c_hat = sample_in_ball(c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(), P::TAU)?;
+    let sampled = ScrubPoly::from_poly(sample_in_ball(
+        c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(),
+        P::TAU,
+    )?);
+    *c_hat = *sampled.as_array();
     ntt(c_hat);
     Ok(())
 }
@@ -538,85 +678,75 @@ fn compute_z<P: MlDsaParams>(
     y: &[Poly],
     c_hat: &Poly,
     s1_hat: &[Poly],
-) -> Result<Option<[Poly; MAX_L]>> {
-    let mut z = [zero_poly(); MAX_L];
+    z: &mut [Poly],
+) -> Result<bool> {
     for column in 0..P::L {
-        let mut cs1 = pointwise_mul(
+        let mut cs1 = ScrubPoly::from_poly(pointwise_mul(
             c_hat,
             s1_hat.get(column).ok_or(Error::internal(DETAIL_LENGTH))?,
-        );
-        inv_ntt(&mut cs1);
+        ));
+        inv_ntt(cs1.as_mut_array());
         if let (Some(mask), Some(out)) = (y.get(column), z.get_mut(column)) {
             for index in 0..N {
                 set(
                     out,
                     index,
-                    get(mask, index).wrapping_add(reduce32(get(&cs1, index))),
+                    get(mask, index).wrapping_add(reduce32(get(cs1.as_array(), index))),
                 );
             }
         }
     }
-    if max_norm(&z, P::L) >= P::GAMMA1.wrapping_sub(P::BETA) {
-        return Ok(None);
-    }
-    Ok(Some(z))
+    Ok(max_norm(z, P::L) < P::GAMMA1.wrapping_sub(P::BETA))
 }
 
 fn compute_w0<P: MlDsaParams>(
     w: &[Poly],
     c_hat: &Poly,
     s2_hat: &[Poly],
-) -> Result<Option<([Poly; MAX_K], [Poly; MAX_K])>> {
-    let mut w0 = [zero_poly(); MAX_K];
-    let mut cs2_all = [zero_poly(); MAX_K];
+    w0: &mut [Poly],
+    cs2_all: &mut [Poly],
+) -> Result<bool> {
     for row in 0..P::K {
-        let mut cs2 = pointwise_mul(
+        let mut cs2 = ScrubPoly::from_poly(pointwise_mul(
             c_hat,
             s2_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
-        );
-        inv_ntt(&mut cs2);
+        ));
+        inv_ntt(cs2.as_mut_array());
         if let Some(slot) = cs2_all.get_mut(row) {
-            *slot = cs2;
+            *slot = *cs2.as_array();
         }
         if let (Some(poly), Some(target)) = (w.get(row), w0.get_mut(row)) {
             for index in 0..N {
-                let value = sub_mod_q(get(poly, index), reduce32(get(&cs2, index)));
+                let value = sub_mod_q(get(poly, index), reduce32(get(cs2.as_array(), index)));
                 set(target, index, low_bits(value, P::GAMMA2));
             }
         }
     }
-    if max_norm(&w0, P::K) >= P::GAMMA2.wrapping_sub(P::BETA) {
-        return Ok(None);
-    }
-    Ok(Some((w0, cs2_all)))
+    Ok(max_norm(w0, P::K) < P::GAMMA2.wrapping_sub(P::BETA))
 }
 
-fn compute_ct0<P: MlDsaParams>(c_hat: &Poly, t0_hat: &[Poly]) -> Result<Option<[Poly; MAX_K]>> {
-    let mut ct0 = [zero_poly(); MAX_K];
+fn compute_ct0<P: MlDsaParams>(c_hat: &Poly, t0_hat: &[Poly], ct0: &mut [Poly]) -> Result<bool> {
     for row in 0..P::K {
-        let mut product = pointwise_mul(
+        let mut product = ScrubPoly::from_poly(pointwise_mul(
             c_hat,
             t0_hat.get(row).ok_or(Error::internal(DETAIL_LENGTH))?,
-        );
-        inv_ntt(&mut product);
+        ));
+        inv_ntt(product.as_mut_array());
         if let Some(slot) = ct0.get_mut(row) {
             for index in 0..N {
-                set(slot, index, reduce32(get(&product, index)));
+                set(slot, index, reduce32(get(product.as_array(), index)));
             }
         }
     }
-    if max_norm(&ct0, P::K) >= P::GAMMA2 {
-        return Ok(None);
-    }
-    Ok(Some(ct0))
+    Ok(max_norm(ct0, P::K) < P::GAMMA2)
 }
 
 fn build_hint<P: MlDsaParams>(
     w: &[Poly],
     cs2_all: &[Poly],
     ct0: &[Poly],
-) -> Result<Option<[Poly; MAX_K]>> {
-    let mut hint = [zero_poly(); MAX_K];
+    hint: &mut [Poly],
+) -> Result<bool> {
     for row in 0..P::K {
         let ct0_poly = ct0.get(row).ok_or(Error::internal(DETAIL_LENGTH))?;
         let w_poly = w.get(row).ok_or(Error::internal(DETAIL_LENGTH))?;
@@ -638,10 +768,7 @@ fn build_hint<P: MlDsaParams>(
             );
         }
     }
-    if count_hints(&hint, P::K) > P::OMEGA {
-        return Ok(None);
-    }
-    Ok(Some(hint))
+    Ok(count_hints(hint, P::K) <= P::OMEGA)
 }
 
 fn sign_context<'a>(
@@ -671,41 +798,95 @@ struct SignContext<'a> {
     rho_pp: &'a [u8; 64],
 }
 
+struct SignAttemptWork {
+    y: ScrubPolys<MAX_L>,
+    w: ScrubPolys<MAX_K>,
+    w1: ScrubPolys<MAX_K>,
+    c_tilde: ScrubBytes<64>,
+    c_hat: ScrubPoly,
+    z: ScrubPolys<MAX_L>,
+    w0: ScrubPolys<MAX_K>,
+    cs2_all: ScrubPolys<MAX_K>,
+    ct0: ScrubPolys<MAX_K>,
+    hint: ScrubPolys<MAX_K>,
+}
+
+impl SignAttemptWork {
+    const fn new() -> Self {
+        Self {
+            y: ScrubPolys::new(),
+            w: ScrubPolys::new(),
+            w1: ScrubPolys::new(),
+            c_tilde: ScrubBytes::new(),
+            c_hat: ScrubPoly::new(),
+            z: ScrubPolys::new(),
+            w0: ScrubPolys::new(),
+            cs2_all: ScrubPolys::new(),
+            ct0: ScrubPolys::new(),
+            hint: ScrubPolys::new(),
+        }
+    }
+}
+
 fn sign_attempt<P: MlDsaParams>(
     context: &SignContext<'_>,
     kappa: u16,
     signature: &mut [u8],
 ) -> Result<bool> {
-    let mut y = [zero_poly(); MAX_L];
-    expand_mask(
-        context.rho_pp,
-        kappa,
-        P::GAMMA1,
-        y.get_mut(..P::L).unwrap_or_default(),
+    let mut work = SignAttemptWork::new();
+    let y_out = work
+        .y
+        .as_mut_slice()
+        .get_mut(..P::L)
+        .ok_or(Error::internal(DETAIL_LENGTH))?;
+    expand_mask(context.rho_pp, kappa, P::GAMMA1, y_out)?;
+    matrix_times_vector::<P>(context.matrix, work.y.as_slice(), work.w.as_mut_slice())?;
+    high_bits_vector::<P>(work.w.as_slice(), work.w1.as_mut_slice())?;
+    sample_challenge::<P>(
+        context.mu,
+        work.w1.as_slice(),
+        work.c_tilde.as_mut_array(),
+        work.c_hat.as_mut_array(),
     )?;
-    let mut w = [zero_poly(); MAX_K];
-    matrix_times_vector::<P>(context.matrix, &y, &mut w)?;
-    let mut w1 = [zero_poly(); MAX_K];
-    high_bits_vector::<P>(&w, &mut w1)?;
-    let mut c_tilde = [0_u8; 64];
-    let mut c_hat = zero_poly();
-    sample_challenge::<P>(context.mu, &w1, &mut c_tilde, &mut c_hat)?;
-    let Some(z) = compute_z::<P>(&y, &c_hat, context.s1_hat)? else {
+    if !compute_z::<P>(
+        work.y.as_slice(),
+        work.c_hat.as_array(),
+        context.s1_hat,
+        work.z.as_mut_slice(),
+    )? {
         return Ok(false);
-    };
-    let Some((_w0, cs2_all)) = compute_w0::<P>(&w, &c_hat, context.s2_hat)? else {
+    }
+    if !compute_w0::<P>(
+        work.w.as_slice(),
+        work.c_hat.as_array(),
+        context.s2_hat,
+        work.w0.as_mut_slice(),
+        work.cs2_all.as_mut_slice(),
+    )? {
         return Ok(false);
-    };
-    let Some(ct0) = compute_ct0::<P>(&c_hat, context.t0_hat)? else {
+    }
+    if !compute_ct0::<P>(
+        work.c_hat.as_array(),
+        context.t0_hat,
+        work.ct0.as_mut_slice(),
+    )? {
         return Ok(false);
-    };
-    let Some(hint) = build_hint::<P>(&w, &cs2_all, &ct0)? else {
+    }
+    if !build_hint::<P>(
+        work.w.as_slice(),
+        work.cs2_all.as_slice(),
+        work.ct0.as_slice(),
+        work.hint.as_mut_slice(),
+    )? {
         return Ok(false);
-    };
+    }
     sig_encode::<P>(
-        c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(),
-        &z,
-        &hint,
+        work.c_tilde
+            .as_slice()
+            .get(..P::C_TILDE_BYTES)
+            .unwrap_or_default(),
+        work.z.as_slice(),
+        work.hint.as_slice(),
         signature,
     )?;
     Ok(true)

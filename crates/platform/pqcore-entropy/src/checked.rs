@@ -37,10 +37,20 @@ impl<T: Entropy> RawEntropySource for T {
 
 /// Applies SHAKE256 conditioning with domain separation and length framing.
 ///
+/// On any error `out` is volatile-zeroized.
+///
 /// # Errors
 ///
 /// Rejects empty raw input or output and propagates hash failures.
 pub fn condition_entropy(raw: &[u8], personalization: &[u8], out: &mut [u8]) -> Result<()> {
+    let result = condition_entropy_inner(raw, personalization, out);
+    if result.is_err() {
+        zeroize_volatile(out);
+    }
+    result
+}
+
+fn condition_entropy_inner(raw: &[u8], personalization: &[u8], out: &mut [u8]) -> Result<()> {
     if raw.is_empty() || out.is_empty() {
         return Err(Error::invalid_length(DETAIL_CONDITION));
     }
@@ -131,11 +141,21 @@ impl<R: RawEntropySource> CheckedEntropy<R> {
 
     /// Fills `out` with conditioned bytes.
     ///
+    /// On any error `out` is volatile-zeroized.
+    ///
     /// # Errors
     ///
     /// Rejects a latched adapter and latches source, health, diversity, or
     /// conditioning failures.
     pub fn fill(&mut self, out: &mut [u8]) -> Result<()> {
+        let result = self.fill_inner(out);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
+    }
+
+    fn fill_inner(&mut self, out: &mut [u8]) -> Result<()> {
         self.check_latched()?;
         if out.is_empty() {
             return Ok(());

@@ -184,11 +184,22 @@ impl HmacDrbg {
 
     /// Generates output, optionally mixing additional input.
     ///
+    /// On any error the output slice is volatile-zeroized so a failed request
+    /// cannot leave a partial secret-derived stream in caller memory.
+    ///
     /// # Errors
     ///
     /// Rejects an empty or oversized request, use before instantiation, and a
     /// request after the reseed limit.
     pub fn generate(&mut self, out: &mut [u8], additional: &[u8]) -> Result<()> {
+        let result = self.generate_inner(out, additional);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
+    }
+
+    fn generate_inner(&mut self, out: &mut [u8], additional: &[u8]) -> Result<()> {
         if !self.initialized {
             return Err(Error::not_initialized(DETAIL_STATE));
         }

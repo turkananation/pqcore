@@ -41,4 +41,16 @@ fn zeroize_clears_every_byte() {
     let mut words64 = [0xFFFF_FFFF_FFFF_FFFF_u64; 8];
     pqcore_secret::zeroize_volatile_u64(&mut words64);
     assert!(words64.iter().all(|word| *word == 0));
+    let mut words_i32 = [-1_i32; 8];
+    pqcore_secret::zeroize_volatile_i32(&mut words_i32);
+    assert!(words_i32.iter().all(|word| *word == 0));
+}
+
+// REQ: PQC-FIPS-010
+#[test]
+fn mutable_secret_slice_is_cleared_by_zeroize() {
+    let mut secret = SecretBytes::from_array([0x33_u8; 8]);
+    secret.as_mut_secret_slice().fill(0x77);
+    secret.zeroize();
+    assert!(secret.as_secret_slice().iter().all(|byte| *byte == 0));
 }

@@ -10,6 +10,7 @@
 //! Unix-like `/dev/urandom` adapter returns `Unsupported` on non-Unix hosts,
 //! so Windows deployments supply this callback instead.
 
+use pqcore_secret::zeroize_volatile;
 use pqcore_types::error::Result;
 use pqcore_types::traits::Entropy;
 
@@ -33,6 +34,10 @@ where
     F: FnMut(&mut [u8]) -> Result<()>,
 {
     fn fill(&mut self, out: &mut [u8]) -> Result<()> {
-        (self.fill)(out)
+        let result = (self.fill)(out);
+        if result.is_err() {
+            zeroize_volatile(out);
+        }
+        result
     }
 }

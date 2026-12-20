@@ -6,6 +6,7 @@
 //! in the variable-time inventory rather than hidden.
 
 use pqcore_hash::{Shake128, Shake256};
+use pqcore_secret::{SecretBytes, zeroize_volatile_i32};
 use pqcore_types::error::{Error, Result};
 
 use crate::ntt::{N, Poly};
@@ -102,34 +103,41 @@ pub fn rej_bounded_poly(seed: &[u8; 64], nonce: u16, eta: u32) -> Result<Poly> {
     if eta != 2 && eta != 4 {
         return Err(Error::invalid_argument(DETAIL_ETA));
     }
-    let mut input = [0_u8; 66];
+    let mut input = SecretBytes::<66>::zeroed();
     input
+        .as_mut_secret_slice()
         .get_mut(..64)
         .ok_or(Error::internal(DETAIL_LENGTH))?
         .copy_from_slice(seed);
-    write_nonce(&mut input, 64, nonce)?;
+    write_nonce(input.as_mut_secret_slice(), 64, nonce)?;
     let mut hasher = Shake256::new()?;
-    hasher.update(&input)?;
+    hasher.update(input.as_secret_slice())?;
     let mut reader = hasher.finalize()?;
     let mut poly = [0_i32; N];
-    let mut count = 0_usize;
-    while count < N {
-        let mut byte = [0_u8; 1];
-        reader.squeeze(&mut byte)?;
-        let value = byte.first().copied().unwrap_or(0);
-        for half in [value & 0x0F, value.wrapping_shr(4)] {
-            if count >= N {
-                break;
-            }
-            if let Some(coefficient) = eta_coefficient(half, eta)?
-                && let Some(slot) = poly.get_mut(count)
-            {
-                *slot = coefficient;
-                count = count.wrapping_add(1);
+    let result = (|| -> Result<()> {
+        let mut count = 0_usize;
+        while count < N {
+            let mut byte = [0_u8; 1];
+            reader.squeeze(&mut byte)?;
+            let value = byte.first().copied().unwrap_or(0);
+            for half in [value & 0x0F, value.wrapping_shr(4)] {
+                if count >= N {
+                    break;
+                }
+                if let Some(coefficient) = eta_coefficient(half, eta)?
+                    && let Some(slot) = poly.get_mut(count)
+                {
+                    *slot = coefficient;
+                    count = count.wrapping_add(1);
+                }
             }
         }
+        Ok(())
+    })();
+    if result.is_err() {
+        zeroize_volatile_i32(&mut poly);
     }
-    Ok(poly)
+    result.map(|()| poly)
 }
 
 /// Unpacks `bits`-bit little-endian coefficients and maps them by
@@ -177,21 +185,23 @@ pub fn expand_mask(rho: &[u8; 64], kappa: u16, gamma1: i32, out: &mut [Poly]) ->
         .checked_mul(usize::try_from(bits).map_err(|_| Error::overflow(DETAIL_LENGTH))?)
         .ok_or(Error::overflow(DETAIL_LENGTH))?
         .wrapping_div(8);
-    let mut stream = [0_u8; 640];
+    let mut stream = SecretBytes::<640>::zeroed();
     let prefix = stream
+        .as_mut_secret_slice()
         .get_mut(..stream_length)
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
     for (index, poly) in out.iter_mut().enumerate() {
         let nonce =
             kappa.wrapping_add(u16::try_from(index).map_err(|_| Error::overflow(DETAIL_LENGTH))?);
-        let mut input = [0_u8; 66];
+        let mut input = SecretBytes::<66>::zeroed();
         input
+            .as_mut_secret_slice()
             .get_mut(..64)
             .ok_or(Error::internal(DETAIL_LENGTH))?
             .copy_from_slice(rho);
-        write_nonce(&mut input, 64, nonce)?;
+        write_nonce(input.as_mut_secret_slice(), 64, nonce)?;
         let mut hasher = Shake256::new()?;
-        hasher.update(&input)?;
+        hasher.update(input.as_secret_slice())?;
         hasher.squeeze(prefix)?;
         unpack_mask_poly(prefix, bits, gamma1, poly)?;
     }
