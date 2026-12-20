@@ -48,5 +48,6 @@ informational Welch t harness in `verification/ct/src/bin/timing.rs` is noisy
 and is not a proof; ctgrind covers the exercised secret-marked scenarios only,
 and the Callgrind count comparison is equally dynamic evidence for the
 exercised inputs. Disassembly review of hot paths is a review activity, not an
-automated gate, and no review has been recorded yet. Side-channel resistance
-in hardware is out of scope.
+automated gate; the 2026-12-20 multi-target review is recorded in
+`docs/CT_REVIEW.md` for commit `9c24c30`. Side-channel resistance in hardware
+is out of scope.

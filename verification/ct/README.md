@@ -75,5 +75,6 @@ instrumentation; it is not a proof for every input, every compiler, or every
 target. Miri checks UB but does not model timing. The timing binary reports
 informational Welch t statistics and is noisy; it is not a constant-time
 proof. The Callgrind count comparison is likewise dynamic evidence for the
-exercised inputs only. No disassembly review gate has been completed or
-recorded, and side-channel resistance in hardware is out of scope.
+exercised inputs only. The multi-target disassembly review is recorded in
+`docs/CT_REVIEW.md` for commit `9c24c30`; it is static evidence, not a gate or
+a proof. Side-channel resistance in hardware is out of scope.

@@ -33,7 +33,7 @@ named gap; **scaffolded** = structure and typed stubs exist, no algorithm;
 | PQC-ALG-009 experimental | implemented | FN-DSA and HQC crates outside boundary |
 | PQC-REG-001..004 | implemented | `registry/algorithms.toml`, `xtask registry-{generate,check}`, FIPS table |
 | PQC-STH-001..003 | scaffolded | `StateStore` trait; no software signer; index safety lives in the sibling `pqfoundry` repository |
-| PQC-CT-001..005 | partial | CT helpers, secret types, branchless Kani proofs, ctgrind (31 scenarios x debug/release), Callgrind instruction/branch-count comparison (10 gated scenarios), Miri kernel subset, variable-time inventory, informational Welch timing harness; no manual disassembly review or timing proof |
+| PQC-CT-001..005 | partial | CT helpers, secret types, branchless Kani proofs, ctgrind (31 scenarios x debug/release), Callgrind instruction/branch-count comparison (10 gated scenarios), Miri kernel subset, variable-time inventory, multi-target static disassembly review (recorded in `docs/CT_REVIEW.md` for commit `9c24c30`; not a proof), informational Welch timing harness; no timing proof |
 | PQC-PORT-001..007 | partial | `no_std` core; workspace buffers; Unix/wasm/bare-metal plus Android/iOS/Windows callback adapters; C ABI; aarch64 cross-check passes. Gaps: no aarch64 execution, no Windows host build, no mobile/QRNG hardware, no low-memory variants |
 | PQC-RES-001..002 | implemented | Unsafe inventory script, 60-line clippy, no `as` casts, no unchecked arithmetic |
 | PQC-RES-003 resources | partial | RISC-V `.text` budgets for hash/math/module; ML-KEM worst-case stack measured; no full per-algorithm flash/RAM report |

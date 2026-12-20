@@ -106,7 +106,8 @@ certification result.
 | NIST ACVP sessions | No ACVP certificate for any algorithm; local corpora are Dart/Wycheproof sourced |
 | SLH-DSA/LMS/XMSS behavior | Not implemented; typed `Unsupported` stubs |
 | Full-workspace Miri | Documented subset only; full vector corpora and rejection loops are outside budget |
-| Manual disassembly review / timing proof | ctgrind and informational Welch timing are dynamic evidence for exercised inputs only |
+| Manual disassembly review | Completed 2026-12-20 for commit `9c24c30`: x86_64 full harness plus aarch64/thumbv7em/riscv32imac cross corpus; static review, not a proof |
+| Timing proof | None; the Welch harness is informational and ctgrind is dynamic evidence for exercised inputs only |
 | SP 800-90B entropy validation | No laboratory measurement |
 | SIMD speedup or side-channel claims | No benchmark or leakage analysis |
 | Signed releases | Not produced |

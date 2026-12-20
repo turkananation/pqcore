@@ -48,7 +48,7 @@ challenge, which are published in the signature.
 
 Evidence codes: **C** ctgrind scenario, **N** Callgrind Ir/Bc/Bi count
 comparison, **K** Kani harness, **T** informational timing harness, **D**
-manual disassembly review (recorded below when completed).
+manual disassembly review (recorded below for commit `9c24c30`).
 
 | Operation | Secret class | Claim | Evidence | Known exception or limit |
 | --- | --- | --- | --- | --- |
@@ -101,11 +101,103 @@ For each reviewed symbol record: commit, symbol, reviewer, date, findings, and
 whether a ctgrind scenario covers it. A review that finds nothing is still
 recorded; an unrecorded review is treated as not done.
 
+## Review record: 2026-12-20 (multi-target codegen review)
+
+Status: **completed static review, not a proof.** This records one manual
+review pass of the emitted instructions for the secret paths. It does not
+establish constant time for all inputs, compilers, or targets.
+
+| Field | Value |
+| --- | --- |
+| Reviewed commit | `9c24c30` (tree with the multi-target `ct-disasm.sh`; parent `3d6bc12`) |
+| Reviewer | SubQ Savant 1.4 Free (AI agent), requested and supervised by the repository owner |
+| Date | 2026-12-20 |
+| Rust toolchain | rustc 1.100.0 (0ef1bc386 2026-11-09) |
+| Disassemblers | GNU objdump 2.42 (x86_64); Ubuntu LLVM 18.1.3 `llvm-objdump` (cross targets) |
+| Command | `scripts/ct-disasm.sh` |
+
+Targets reviewed (artifacts under `target/ct-disasm/`):
+
+| Target | Material | Functions | Lines |
+| --- | --- | --- | --- |
+| x86_64-unknown-linux-gnu | full ct harness binary | 128 | 49,257 |
+| aarch64-unknown-linux-gnu | no_std cross corpus | 268 | 56,183 |
+| thumbv7em-none-eabihf | no_std cross corpus | 256 | 68,949 |
+| riscv32imac-unknown-none-elf | no_std cross corpus | 256 | 53,668 |
+
+The cross corpus (`verification/ct-cross`) instantiates ML-KEM-512,
+ML-DSA-44, the scalar and SIMD kernels, SHA-3/SHAKE/HMAC, and the secret
+container. The x86_64 binary covers every parameter set.
+
+### Method
+
+1. Generated per-target demangled disassembly for the secret-path crates
+   (`pqcore-ct`, `pqcore-math`, `pqcore-mlkem`, `pqcore-mldsa`, `pqcore-hash`,
+   `pqcore-secret`, `pqcore-mlkem-simd`).
+2. Screened every target for integer division and remainder instructions,
+   conditional moves/predication, indirect branches, and sign-bit test-and-
+   branch lowering (`tbnz`/`tbz`).
+3. Attributed each hit to its enclosing function and inspected the operands
+   and surrounding instructions by hand.
+4. Extracted the NTT kernels per target and classified every conditional
+   branch by the values it compares (loop counters and lengths versus
+   coefficient values).
+5. Cross-checked the conclusions against the ctgrind scenarios and Callgrind
+   count comparisons.
+
+### Findings
+
+| # | Target | Finding | Disposition |
+| --- | --- | --- | --- |
+| 1 | aarch64 | LLVM lowered the branchless masked add in `caddq`/`csubq` to `tbnz`/`tbz` branches on the sign bit of secret ML-DSA coefficients inside `pqcore_mldsa::ntt::{ntt,inv_ntt,pointwise_mul}`. Source was branchless; codegen was not. | **Fixed.** The mask now passes through `pqcore_ct::optimization_barrier`. Re-disassembly shows `asr`/`and`/`add` sequences and no sign-bit branches in those functions. |
+| 2 | x86_64 | `u16::try_from` range-check branches on secret values in ML-KEM `compress_bounded`/`decompress_bounded` (caught by ctgrind `mlkem-kernel`) and in `add_message`. | **Fixed.** Replaced with infallible branchless narrowing; `mlkem-kernel` now passes ctgrind. |
+| 3 | all | Integer divisions in ML-KEM `encrypt_body`/`decaps` come from `slice::chunks_exact_mut` length computation (slice length divided by public chunk size). Divisions in generic `pqcore-math` come from public moduli/exponents. | Accepted: no secret operand. Recorded in VARIABLE-TIME.md. |
+| 4 | all | Conditional subtraction appears as `cmov` (x86_64), `csel` (aarch64), predicated `addmi` (thumbv7em), or `srai`/`and`/`add` (riscv32imac). | Accepted: all are branchless selects. |
+| 5 | x86_64 | Indirect calls in the filtered set are PLT/GOT calls to `memcpy`/`memset`; there are no indirect jumps or jump tables. | Accepted: no secret-dependent transfer. |
+| 6 | all | NTT branch conditions compare loop counters and slice lengths, not coefficients, after finding 1 was fixed. | Accepted. |
+| 7 | all | No table load indexed by a secret coefficient was found. NTT zeta tables advance by loop counter; Keccak indices are fixed; FORS/`sample_in_ball` indices come from public values or sequential XOF output. | Accepted, bounded by the reviewed targets. |
+| 8 | all | Intentional variable-time paths remain: ML-DSA keygen/signing rejection loops and samplers, ML-KEM `sample_ntt` on public `rho`. Callgrind counts vary across inputs for the recorded ML-DSA scenarios. | Documented in VARIABLE-TIME.md and the claims matrix. |
+| 9 | all | One aggregate validity branch remains in ML-DSA `decode_eta` after the per-index early return was removed. | Documented; not ctgrind-covered. |
+
+### ctgrind coverage of the reviewed code
+
+| Reviewed area | ctgrind scenario |
+| --- | --- |
+| `pqcore-ct` helpers | `primitives` |
+| Keccak/SHAKE | `sha3`, `shake`, `shake-incremental` |
+| SHA-512/HMAC | `sha512`, `hmac`, `hmac-sha512` |
+| ML-KEM keygen/encaps/decaps | `mlkem-keygen-*`, `mlkem-encaps-512`, `mlkem-decaps-*`, `mlkem-decaps-invalid-*` |
+| ML-KEM kernels/validation | `mlkem-kernel`, `mlkem-public-validation` |
+| SIMD kernel | `simd` |
+| ML-DSA NTT/rounding/packing | `mldsa-ntt`, `mldsa-rounding`, `mldsa-packing` |
+| ML-DSA key/signature packing | `mldsa-keygen-pack`, `mldsa-sign-pack`, `mldsa-w1-encode` |
+| ML-DSA masking sampler | `mldsa-expand-mask` (intentional rejection loop) |
+| ML-DSA keygen/verify | `mldsa-keygen-public` (no secret taint), `mldsa-verify-{44,65,87}` |
+
+Not covered: full secret-tainted ML-DSA keygen and signing (intentional
+rejection sampling makes them fail ctgrind by design), `sk_decode`, and the
+aggregate `decode_eta` validity branch.
+
+### Limits of this record
+
+- This is an AI-assisted static review of one commit and one toolchain, not a
+  human sign-off and not a formal proof.
+- Compiler codegen changes with any toolchain upgrade; the record is valid
+  only for the commit and toolchain above.
+- Callgrind, ctgrind, and disassembly are dynamic or static evidence for the
+  exercised inputs and reviewed symbols; they cannot rule out
+  microarchitectural leakage (caches, branch predictors, speculation, power,
+  EM).
+- The cross-target material is a representative no_std corpus, not the full
+  parameter-set matrix; the x86_64 binary is the full harness.
+
 ## Known limits
 
 - Compiler codegen can change with any toolchain upgrade; reviews are only
   valid for the commit and toolchain recorded.
 - Microarchitectural effects (caches, branch predictors, speculative
   execution) are not visible in static disassembly.
-- No review has been completed or recorded yet for the current tree; a
-  disassembly review is in progress.
+- The multi-target review recorded below covers commit `9c24c30` with rustc
+  1.100.0 only; compiler codegen changes with any toolchain upgrade, so the
+  review must be repeated for a new toolchain. It is a static review, not a
+  proof.

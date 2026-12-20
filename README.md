@@ -107,9 +107,9 @@ are never reachable from the module.
   authentication, and any validation. The checked-in ACVP-style and Wycheproof
   corpora are not a NIST validation.
 - RTL, co-simulation, masked kernels, or a full accelerator.
-- A manual disassembly review or a proof of constant-time behavior; the
-  timing harness is informational and noisy, and ctgrind covers exercised
-  scenarios only.
+- A proof of constant-time behavior; the timing harness is informational and
+  noisy, ctgrind covers exercised scenarios only, and the recorded multi-target
+  disassembly review is static evidence, not a proof.
 
 ## Verification
 
