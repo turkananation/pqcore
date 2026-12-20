@@ -86,8 +86,9 @@ are never reachable from the module.
   Wycheproof cases pass; module keygen PCTs, sign/verify services, and three
   CASTs are implemented.
 - 30 bounded Kani harnesses across math, hash, `pqcore-ct`, secret handling,
-  and ML-DSA; a Miri kernel/metadata subset; 18 ctgrind scenarios in debug and
-  release (36 Valgrind runs); and an informational Welch t timing harness.
+  and ML-DSA; a Miri kernel/metadata subset; 31 ctgrind scenarios in debug and
+  release (62 Valgrind runs); a Callgrind instruction/branch-count comparison
+  with 10 gated scenarios; and an informational Welch t timing harness.
 - Working HMAC_DRBG with an independently generated KAT.
 - A working module lifecycle and typestate boundary, streaming integrity check,
   twenty CASTs, DRBG, ML-KEM and ML-DSA services, pairwise consistency tests,
@@ -119,7 +120,8 @@ are never reachable from the module.
 | Hash differential | 57 FIPS 202 corpus vectors executed, plus differential oracles against `pqcore-ref` and `sha2`/`sha3` |
 | Kani | pass: 30 harnesses (math 6, hash 6, ct 8, secret 3, ML-DSA 7) |
 | Miri | pass: documented kernel/metadata subset with strict provenance |
-| ctgrind | pass: 18 scenarios x debug/release (36 Valgrind runs) |
+| ctgrind | pass: 31 scenarios x debug/release (62 Valgrind runs) |
+| CT counts | pass: 10 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded; dynamic evidence, not a proof |
 | Timing | informational Welch t harness; noisy, not a proof |
 | Wycheproof | pass: ML-KEM 1698/1698, ML-DSA 1138/1138 |
 | `no_std` targets | 20 crates build for `riscv32imac`; workspace checks for `aarch64`; hash/math/module build for `wasm32` and `thumbv7em`; hash/math compile for big-endian `s390x` |
@@ -162,6 +164,7 @@ cargo kani -p pqcore-mldsa
 
 scripts/check-miri.sh
 scripts/check-ctgrind.sh
+scripts/check-ct-counts.sh
 cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked
 
 # One-time per clone: enable blocking pre-commit and pre-push hooks.

@@ -1,22 +1,58 @@
 #!/usr/bin/env bash
+# Extracts demangled disassembly of secret-path symbols for manual review.
+#
+# x86_64 uses the full ct harness binary (every parameter set). The other
+# targets use the no_std cross corpus in verification/ct/src/lib.rs, because
+# the std harness cannot be linked for them (no cross linker, bare-metal).
+#
+# This script only produces the material to review; it does not decide anything.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-export RUSTFLAGS="-C relocation-model=static -C link-arg=-no-pie"
-cargo build --release --manifest-path verification/ct/Cargo.toml --locked --offline
-
-binary="verification/ct/target/release/pqcore-ct-harness"
 out="target/ct-disasm"
+rm -rf "$out"
 mkdir -p "$out"
 
-patterns='pqcore_ct::|pqcore_math::mlkem|pqcore_mlkem::|pqcore_hash::keccak|pqcore_hash::hmac|pqcore_hash::sha2'
-objdump -d --demangle "$binary" \
-    | awk -v patterns="$patterns" '
+patterns='pqcore_ct::|pqcore_math::|pqcore_mlkem::|pqcore_mldsa::|pqcore_hash::|pqcore_secret::|pqcore_mlkem_simd::|pqcore_cross_'
+
+filter() {
+    awk -v patterns="$patterns" '
         /^[0-9a-f]+ <.*>:$/ { keep = ($0 ~ patterns) }
         keep { print }
-    ' > "$out/secret-paths.txt"
+    '
+}
 
-echo "ct disassembly written to $out/secret-paths.txt"
+export RUSTFLAGS="-C relocation-model=static -C link-arg=-no-pie"
+cargo build --release --manifest-path verification/ct/Cargo.toml \
+    --locked --offline --bin pqcore-ct-harness
+objdump -d --demangle verification/ct/target/release/pqcore-ct-harness \
+    | filter > "$out/x86_64-unknown-linux-gnu.txt"
+
+llvm_objdump="$(command -v llvm-objdump-18 || command -v llvm-objdump || true)"
+if [[ -z "$llvm_objdump" ]]; then
+    echo "ct disassembly: llvm-objdump is required for cross-target review" >&2
+    exit 1
+fi
+
+for target in aarch64-unknown-linux-gnu thumbv7em-none-eabihf riscv32imac-unknown-none-elf; do
+    # Remove stale artifacts so the review covers only the current build.
+    rm -rf "verification/ct-cross/target/$target"
+    cargo build --manifest-path verification/ct-cross/Cargo.toml --lib --release \
+        --target "$target" --locked --offline
+    rlibs=()
+    while IFS= read -r rlib; do
+        rlibs+=("$rlib")
+    done < <(find verification/ct-cross/target/"$target"/release -name 'libpqcore_*.rlib' | sort)
+    "$llvm_objdump" -d --demangle "${rlibs[@]}" | filter > "$out/$target.txt"
+done
+
+for file in "$out"/*.txt; do
+    functions="$(grep -c -E '^[0-9a-f]+ <.*>:$' "$file" || true)"
+    lines="$(wc -l < "$file")"
+    printf '%s: %s functions, %s lines\n' "$(basename "$file")" "$functions" "$lines"
+done
+
+echo "ct disassembly written to $out"
 echo "review it against docs/CT_REVIEW.md; this script does not decide anything"

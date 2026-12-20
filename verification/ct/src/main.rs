@@ -6,20 +6,35 @@
 //! performs the Valgrind client request; this crate is verification-only and
 //! never linked into the module.
 
+use std::collections::BTreeMap;
+use std::fs;
 use std::process::ExitCode;
 
 use pqcore_ct::{eq_bytes, eq_mask_u8, lt_mask_u32, select_u8, select_u32};
 use pqcore_hash::{Sha3_256, Sha512, Shake256, hmac_sha256, hmac_sha512};
-use pqcore_math::{MlKemKernel, PortableMlKemKernel};
+use pqcore_math::mlkem::{
+    POLY_BYTES as KEM_POLY_BYTES, Poly as KemPoly, base_mul_add, decode_compressed,
+    decode_poly_12_lenient, encode_compressed_unchecked, encode_poly_12, field_add, field_mul,
+    inv_ntt as kem_inv_ntt, ntt as kem_ntt, reduce_poly, sample_cbd,
+};
+use pqcore_math::{MlKemKernel as _, PortableMlKemKernel};
 use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
-use pqcore_mldsa::packing::{pack_bits, unpack_bits};
+use pqcore_mldsa::packing::{
+    pack_bits, sig_encode, signature_bytes, sk_encode, unpack_bits, w1_encode,
+};
+use pqcore_mldsa::params::{MlDsa44, MlDsa65, MlDsa87, MlDsaParams};
 use pqcore_mldsa::rounding::{
     GAMMA2_32, GAMMA2_88, decompose, high_bits, low_bits, make_hint, power2round,
+};
+use pqcore_mldsa::sampling::expand_mask;
+use pqcore_mldsa::{
+    MlDsa44 as Dsa44, MlDsa65 as Dsa65, MlDsa87 as Dsa87, PublicKey, SignatureBytes,
 };
 use pqcore_mlkem::{MlKem512, MlKem768, MlKem1024};
 use pqcore_mlkem_simd::SimdMlKemKernel;
 use pqcore_secret::SecretBytes;
 use pqcore_types::Result;
+use pqcore_types::error::Error;
 
 unsafe extern "C" {
     fn pqcore_ct_make_undefined(address: *mut u8, length: usize);
@@ -233,9 +248,10 @@ fn run_mldsa_rounding() {
     let _ = decompose(value, GAMMA2_88);
     let _ = high_bits(value, GAMMA2_32);
     let _ = low_bits(value, GAMMA2_88);
-    // `z` and the hint are public in these helpers; only `value` is secret.
-    let _ = make_hint(0x55, value, GAMMA2_32);
-    let _ = make_hint(-0x55, value, GAMMA2_88);
+    // `make_hint` is branchless in both the coefficient and the challenge
+    // multiplication result; taint both operands.
+    let _ = make_hint(secret_i32(0x55), value, GAMMA2_32);
+    let _ = make_hint(secret_i32(-0x55), value, GAMMA2_88);
 }
 
 /// Bit packing and unpacking of secret coefficients.
@@ -249,6 +265,378 @@ fn run_mldsa_packing() -> Result<()> {
     pack_bits(&values, 10, &mut packed)?;
     let mut decoded = [0_i32; 8];
     unpack_bits(&packed, 10, &mut decoded)?;
+    Ok(())
+}
+
+fn mark_undefined_polys(polys: &mut [Poly]) {
+    for poly in polys.iter_mut() {
+        mark_undefined_i32(poly);
+    }
+}
+
+/// ML-KEM key generation with `z` secret-marked.
+///
+/// `d` stays defined: its SHAKE-derived `rho` is published in the
+/// encapsulation key, and `sample_ntt` intentionally branches on rejection
+/// counts in `rho`. Tainting `d` would flag that public-output-dependent
+/// sampler; secret-noise sampling is covered by `mlkem-encaps-*` instead.
+fn run_mlkem_keygen_512() -> Result<()> {
+    let d = [0x11_u8; 32];
+    let mut z = [0x5A_u8; 32];
+    mark_undefined(&mut z);
+    let _ = MlKem512::keygen_derand(&d, &z)?;
+    Ok(())
+}
+
+fn run_mlkem_keygen_768() -> Result<()> {
+    let d = [0x22_u8; 32];
+    let mut z = [0xA5_u8; 32];
+    mark_undefined(&mut z);
+    let _ = MlKem768::keygen_derand(&d, &z)?;
+    Ok(())
+}
+
+fn run_mlkem_keygen_1024() -> Result<()> {
+    let d = [0x33_u8; 32];
+    let mut z = [0xC3_u8; 32];
+    mark_undefined(&mut z);
+    let _ = MlKem1024::keygen_derand(&d, &z)?;
+    Ok(())
+}
+
+/// Every scalar ML-KEM kernel entry point on secret-marked coefficients.
+fn run_mlkem_kernel_tainted() -> Result<()> {
+    let mut poly: KemPoly = [0_u16; 256];
+    for (index, slot) in poly.iter_mut().enumerate() {
+        *slot = u16::try_from(index % 3329).unwrap_or(0);
+    }
+    mark_undefined_u16(&mut poly);
+    reduce_poly(&mut poly);
+    kem_ntt(&mut poly);
+    kem_inv_ntt(&mut poly);
+
+    let mut other: KemPoly = [0_u16; 256];
+    for (index, slot) in other.iter_mut().enumerate() {
+        *slot = u16::try_from((index * 7) % 3329).unwrap_or(0);
+    }
+    mark_undefined_u16(&mut other);
+    let mut accumulator = [0_u16; 256];
+    base_mul_add(&mut accumulator, &poly, &other);
+    base_mul_add(&mut accumulator, &poly, &other);
+    reduce_poly(&mut accumulator);
+
+    let combined = field_add(field_mul(poly[0], other[0]), field_mul(poly[1], other[1]));
+
+    let mut encoded = [0_u8; KEM_POLY_BYTES];
+    encode_poly_12(&poly, &mut encoded)?;
+    let mut decoded = [0_u16; 256];
+    decode_poly_12_lenient(&encoded, &mut decoded)?;
+
+    let mut compressed = [0_u8; 128];
+    encode_compressed_unchecked(&poly, 4, &mut compressed)?;
+    decode_compressed(&compressed, 4, &mut decoded)?;
+
+    let mut ternary = [0_u8; 192];
+    for (index, slot) in ternary.iter_mut().enumerate() {
+        *slot = u8::try_from(index & 0xFF).unwrap_or(0);
+    }
+    mark_undefined(&mut ternary);
+    let mut cbd = [0_u16; 256];
+    sample_cbd(&ternary, 3, &mut cbd)?;
+    let mut binary = [0_u8; 128];
+    binary.copy_from_slice(ternary.get(..128).unwrap_or_default());
+    sample_cbd(&binary, 2, &mut cbd)?;
+    std::hint::black_box((combined, decoded[0], cbd[0], accumulator[0]));
+    Ok(())
+}
+
+fn run_mldsa_keygen_pack() -> Result<()> {
+    fn check<P: MlDsaParams>() -> Result<()> {
+        let rho = [0x12_u8; 32];
+        let mut key = [0x34_u8; 32];
+        let mut tr = [0x56_u8; 64];
+        mark_undefined(&mut key);
+        mark_undefined(&mut tr);
+        let mut s1 = [[0_i32; 256]; 7];
+        let mut s2 = [[0_i32; 256]; 8];
+        let mut t0 = [[0_i32; 256]; 8];
+        for poly in s1.iter_mut().take(P::L) {
+            for (index, slot) in poly.iter_mut().enumerate() {
+                *slot = i32::try_from(index % 5).unwrap_or(0).wrapping_sub(2);
+            }
+        }
+        for poly in s2.iter_mut().take(P::K) {
+            for (index, slot) in poly.iter_mut().enumerate() {
+                *slot = i32::try_from(index % 9).unwrap_or(0).wrapping_sub(4);
+            }
+        }
+        for poly in t0.iter_mut().take(P::K) {
+            for (index, slot) in poly.iter_mut().enumerate() {
+                *slot = i32::try_from(index % 8191).unwrap_or(0).wrapping_sub(4095);
+            }
+        }
+        mark_undefined_polys(&mut s1[..P::L]);
+        mark_undefined_polys(&mut s2[..P::K]);
+        mark_undefined_polys(&mut t0[..P::K]);
+        let mut out = vec![0_u8; P::SECRET_KEY_BYTES];
+        sk_encode::<P>(
+            &rho,
+            &key,
+            &tr,
+            &s1[..P::L],
+            &s2[..P::K],
+            &t0[..P::K],
+            &mut out,
+        )?;
+        out.fill(0);
+        Ok(())
+    }
+    check::<Dsa44>()?;
+    check::<Dsa65>()?;
+    check::<Dsa87>()
+}
+
+fn run_mldsa_sign_pack() -> Result<()> {
+    fn check<P: MlDsaParams>() -> Result<()> {
+        let mut c_tilde = [0_u8; 64];
+        for (index, slot) in c_tilde.iter_mut().enumerate() {
+            *slot = u8::try_from(index & 0xFF).unwrap_or(0);
+        }
+        mark_undefined(&mut c_tilde[..P::C_TILDE_BYTES]);
+        let mut z = [[0_i32; 256]; 7];
+        for poly in z.iter_mut().take(P::L) {
+            for (index, slot) in poly.iter_mut().enumerate() {
+                *slot = i32::try_from(index % 17).unwrap_or(0).wrapping_sub(8);
+            }
+        }
+        mark_undefined_polys(&mut z[..P::L]);
+        // The hint is a public signature component; its encoding legitimately
+        // branches on its sparse public values.
+        let hint = [[0_i32; 256]; 8];
+        let mut signature = vec![0_u8; signature_bytes::<P>()?];
+        sig_encode::<P>(
+            &c_tilde[..P::C_TILDE_BYTES],
+            &z[..P::L],
+            &hint[..P::K],
+            &mut signature,
+        )?;
+        signature.fill(0);
+        Ok(())
+    }
+    check::<Dsa44>()?;
+    check::<Dsa65>()?;
+    check::<Dsa87>()
+}
+
+fn run_mldsa_w1_encode() -> Result<()> {
+    fn check<P: MlDsaParams>() -> Result<()> {
+        let mut w1 = [[0_i32; 256]; 8];
+        let mask = 1_i32
+            .wrapping_shl(u32::try_from(P::W1_BITS).unwrap_or(0))
+            .wrapping_sub(1);
+        for poly in w1.iter_mut().take(P::K) {
+            for (index, slot) in poly.iter_mut().enumerate() {
+                *slot = i32::try_from(index).unwrap_or(0) & mask;
+            }
+        }
+        mark_undefined_polys(&mut w1[..P::K]);
+        let length = 32_usize.wrapping_mul(P::W1_BITS).wrapping_mul(P::K);
+        let mut out = vec![0_u8; length];
+        w1_encode::<P>(&w1[..P::K], &mut out)?;
+        out.fill(0);
+        Ok(())
+    }
+    check::<Dsa44>()?;
+    check::<Dsa65>()?;
+    check::<Dsa87>()
+}
+
+fn run_mldsa_expand_mask() -> Result<()> {
+    let mut rho = [0x7B_u8; 64];
+    mark_undefined(&mut rho);
+    let mut masks = [[0_i32; 256]; 7];
+    expand_mask(&rho, 0, 1_i32.wrapping_shl(17), &mut masks[..4])?;
+    expand_mask(&rho, 16, 1_i32.wrapping_shl(19), &mut masks[..7])?;
+    std::hint::black_box(masks[0][0]);
+    Ok(())
+}
+
+const KAT_DETAIL_MISSING: u32 = 0x0C01;
+const KAT_DETAIL_HEX: u32 = 0x0C02;
+const KAT_DETAIL_VERIFY: u32 = 0x0C03;
+const KAT_DETAIL_RANGE: u32 = 0x0C04;
+
+fn kat_record(file: &str) -> Result<BTreeMap<String, String>> {
+    let path = format!("{}/../../testdata/mldsa/{file}", env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(path).map_err(|_| Error::internal(KAT_DETAIL_MISSING))?;
+    let mut fields = BTreeMap::new();
+    for line in text.lines() {
+        if line.starts_with("count = 1") {
+            break;
+        }
+        if let Some((key, value)) = line.split_once(" = ") {
+            fields.insert(key.to_owned(), value.to_owned());
+        }
+    }
+    Ok(fields)
+}
+
+fn kat_field<'a>(fields: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str> {
+    fields
+        .get(key)
+        .map(String::as_str)
+        .ok_or_else(|| Error::invalid_argument(KAT_DETAIL_MISSING))
+}
+
+fn hex_bytes(text: &str) -> Result<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return Err(Error::invalid_argument(KAT_DETAIL_HEX));
+    }
+    let mut out = Vec::new();
+    for pair in text.as_bytes().as_chunks::<2>().0 {
+        let pair =
+            core::str::from_utf8(pair).map_err(|_| Error::invalid_argument(KAT_DETAIL_HEX))?;
+        out.push(
+            u8::from_str_radix(pair, 16).map_err(|_| Error::invalid_argument(KAT_DETAIL_HEX))?,
+        );
+    }
+    Ok(out)
+}
+
+fn kat_hex(fields: &BTreeMap<String, String>, key: &str) -> Result<Vec<u8>> {
+    hex_bytes(kat_field(fields, key)?)
+}
+
+fn kat_usize(fields: &BTreeMap<String, String>, key: &str) -> Result<usize> {
+    kat_field(fields, key)?
+        .parse::<usize>()
+        .map_err(|_| Error::invalid_argument(KAT_DETAIL_MISSING))
+}
+
+macro_rules! verify_kat_scenario {
+    ($name:ident, $alg:ty, $pk_len:expr, $sig_len:expr, $ct_len:expr, $z_bits:expr, $z_chunk:expr, $file:expr) => {
+        fn $name() -> Result<()> {
+            let pk_len: usize = $pk_len;
+            let sig_len: usize = $sig_len;
+            let ct_len: usize = $ct_len;
+            let z_bits: usize = $z_bits;
+            let z_chunk: usize = $z_chunk;
+            let fields = kat_record($file)?;
+            let pk_bytes = kat_hex(&fields, "pk")?;
+            if pk_bytes.len() != pk_len {
+                return Err(Error::invalid_length(KAT_DETAIL_RANGE));
+            }
+            let public_key = PublicKey::<$pk_len>::from_bytes(&pk_bytes)?;
+            let signed_message = kat_hex(&fields, "sm")?;
+            let mlen = kat_usize(&fields, "mlen")?;
+            if signed_message.len() != sig_len.wrapping_add(mlen) {
+                return Err(Error::invalid_length(KAT_DETAIL_RANGE));
+            }
+            let signature_bytes = signed_message
+                .get(..sig_len)
+                .ok_or_else(|| Error::invalid_length(KAT_DETAIL_RANGE))?;
+            let message = kat_hex(&fields, "msg")?;
+            let context = match fields.get("ctx") {
+                Some(value) => hex_bytes(value)?,
+                None => Vec::new(),
+            };
+            let signature = SignatureBytes::<$sig_len>::from_bytes(signature_bytes)?;
+            <$alg>::verify(&public_key, &message, &context, &signature)?;
+
+            let mut tampered = signature_bytes.to_vec();
+            if let Some(first) = tampered.first_mut() {
+                *first ^= 0x01;
+            }
+            let tampered = SignatureBytes::<$sig_len>::from_bytes(&tampered)?;
+            if <$alg>::verify(&public_key, &message, &context, &tampered).is_ok() {
+                return Err(Error::internal(KAT_DETAIL_VERIFY));
+            }
+
+            // Each 18/20-bit z coefficient = 1 decodes to gamma1 - 1, which
+            // passes sigDecode but exceeds the FIPS 204 norm bound.
+            let mut rejected = signature_bytes.to_vec();
+            let z_end = ct_len
+                .checked_add(z_chunk.wrapping_mul(7))
+                .ok_or_else(|| Error::overflow(KAT_DETAIL_RANGE))?;
+            let z_region = rejected
+                .get_mut(ct_len..z_end.min(sig_len))
+                .ok_or_else(|| Error::invalid_length(KAT_DETAIL_RANGE))?;
+            let ones = [1_i32; 256];
+            let mut packed_chunk = vec![0_u8; z_chunk];
+            pack_bits(&ones, z_bits, &mut packed_chunk)?;
+            for chunk in z_region.chunks_exact_mut(z_chunk) {
+                chunk.copy_from_slice(&packed_chunk);
+            }
+            let rejected = SignatureBytes::<$sig_len>::from_bytes(&rejected)?;
+            if <$alg>::verify(&public_key, &message, &context, &rejected).is_ok() {
+                return Err(Error::internal(KAT_DETAIL_VERIFY));
+            }
+            Ok(())
+        }
+    };
+}
+
+// z_region for 44 is 4*576=2304 (ct 32), 65 is 5*640=3200 (ct 48),
+// 87 is 7*640=4480 (ct 64). The upper bound covers the exact region for each.
+verify_kat_scenario!(
+    run_mldsa_verify_44,
+    Dsa44,
+    1312,
+    2420,
+    32,
+    18,
+    576,
+    "kat_MLDSA_44_det_pure.rsp"
+);
+verify_kat_scenario!(
+    run_mldsa_verify_65,
+    Dsa65,
+    1952,
+    3309,
+    48,
+    20,
+    640,
+    "kat_MLDSA_65_det_pure.rsp"
+);
+verify_kat_scenario!(
+    run_mldsa_verify_87,
+    Dsa87,
+    2592,
+    4627,
+    64,
+    20,
+    640,
+    "kat_MLDSA_87_det_pure.rsp"
+);
+
+/// Public-defined full keygen memory/edge run (samplers branch on defined
+/// values; this checks memcheck/UB, not secret-taint flow).
+fn run_mldsa_keygen_public() -> Result<()> {
+    let _ = MlDsa44::keygen_derand(&[0x11_u8; 32])?;
+    let _ = MlDsa65::keygen_derand(&[0x22_u8; 32])?;
+    let _ = MlDsa87::keygen_derand(&[0x33_u8; 32])?;
+    Ok(())
+}
+
+/// Public-defined ML-KEM validation error paths.
+fn run_mlkem_public_validation() -> Result<()> {
+    let (ek, dk) = MlKem512::keygen_derand(&[1_u8; 32], &[2_u8; 32])?;
+    MlKem512::validate_encapsulation_key(ek.as_bytes())?;
+    MlKem512::validate_decapsulation_key(dk.as_secret_slice())?;
+    let bad_ek = [0xFF_u8; 800];
+    if MlKem512::validate_encapsulation_key(&bad_ek).is_ok() {
+        return Err(Error::internal(KAT_DETAIL_VERIFY));
+    }
+    let mut bad_dk = SecretBytes::<1632>::zeroed();
+    bad_dk
+        .as_mut_secret_slice()
+        .copy_from_slice(dk.as_secret_slice());
+    if let Some(slot) = bad_dk.as_mut_secret_slice().get_mut(1568) {
+        *slot ^= 0x01;
+    }
+    if MlKem512::validate_decapsulation_key(bad_dk.as_secret_slice()).is_ok() {
+        return Err(Error::internal(KAT_DETAIL_VERIFY));
+    }
     Ok(())
 }
 
@@ -331,6 +719,45 @@ fn run() -> Result<()> {
     }
     if run_all || scenario == "mldsa-packing" {
         run_mldsa_packing()?;
+    }
+    if run_all || scenario == "mlkem-keygen-512" {
+        run_mlkem_keygen_512()?;
+    }
+    if run_all || scenario == "mlkem-keygen-768" {
+        run_mlkem_keygen_768()?;
+    }
+    if run_all || scenario == "mlkem-keygen-1024" {
+        run_mlkem_keygen_1024()?;
+    }
+    if run_all || scenario == "mlkem-kernel" {
+        run_mlkem_kernel_tainted()?;
+    }
+    if run_all || scenario == "mlkem-public-validation" {
+        run_mlkem_public_validation()?;
+    }
+    if run_all || scenario == "mldsa-keygen-pack" {
+        run_mldsa_keygen_pack()?;
+    }
+    if run_all || scenario == "mldsa-sign-pack" {
+        run_mldsa_sign_pack()?;
+    }
+    if run_all || scenario == "mldsa-expand-mask" {
+        run_mldsa_expand_mask()?;
+    }
+    if run_all || scenario == "mldsa-w1-encode" {
+        run_mldsa_w1_encode()?;
+    }
+    if run_all || scenario == "mldsa-keygen-public" {
+        run_mldsa_keygen_public()?;
+    }
+    if run_all || scenario == "mldsa-verify-44" {
+        run_mldsa_verify_44()?;
+    }
+    if run_all || scenario == "mldsa-verify-65" {
+        run_mldsa_verify_65()?;
+    }
+    if run_all || scenario == "mldsa-verify-87" {
+        run_mldsa_verify_87()?;
     }
     Ok(())
 }

@@ -21,6 +21,9 @@ scenarios=(
     shake
     shake-incremental
     simd
+    mlkem-keygen-512
+    mlkem-keygen-768
+    mlkem-keygen-1024
     mlkem-encaps-512
     mlkem-decaps-512
     mlkem-decaps-invalid-512
@@ -28,9 +31,19 @@ scenarios=(
     mlkem-decaps-invalid-768
     mlkem-decaps-1024
     mlkem-decaps-invalid-1024
+    mlkem-kernel
+    mlkem-public-validation
     mldsa-ntt
     mldsa-rounding
     mldsa-packing
+    mldsa-keygen-pack
+    mldsa-sign-pack
+    mldsa-w1-encode
+    mldsa-expand-mask
+    mldsa-keygen-public
+    mldsa-verify-44
+    mldsa-verify-65
+    mldsa-verify-87
 )
 
 for profile in debug release; do

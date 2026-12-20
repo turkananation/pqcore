@@ -1,0 +1,240 @@
+//! Deterministic instruction and branch-count harness.
+//!
+//! Each scenario runs the same operation on several secret classes. The
+//! companion `scripts/check-ct-counts.sh` runs every `(scenario, variant)`
+//! pair under Valgrind Callgrind with branch simulation enabled and requires
+//! identical `Ir`, `Bc`, and `Bi` counts for the scenarios marked
+//! constant-time. Scenarios whose variability is intentional (rejection
+//! sampling, signing) or whose inputs are public are recorded but not gated.
+//!
+//! Counts are dynamic evidence for the exercised inputs only. Equal counts do
+//! not prove constant time: a branch can be data-dependent while always taking
+//! the same path for the sampled values, and microarchitectural effects are
+//! invisible to Callgrind.
+
+use std::hint::black_box;
+use std::process::ExitCode;
+
+use pqcore_hash::{Sha3_256, Shake256, hmac_sha256};
+use pqcore_math::mlkem::{Poly as KemPoly, inv_ntt as kem_inv_ntt, ntt as kem_ntt, sample_cbd};
+use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
+use pqcore_mldsa::packing::{pack_bits, unpack_bits};
+use pqcore_mldsa::reduce::Q_I32;
+use pqcore_mldsa::rounding::{
+    GAMMA2_32, GAMMA2_88, decompose, high_bits, low_bits, make_hint, power2round,
+};
+use pqcore_mldsa::sampling::expand_mask;
+use pqcore_mldsa::{MlDsa44, SignatureBytes};
+use pqcore_mlkem::{MlKem512, MlKem512Ciphertext};
+use pqcore_types::Result;
+use pqcore_types::error::Error;
+
+const DETAIL_SCENARIO: u32 = 0x0CC1;
+
+unsafe extern "C" {
+    fn pqcore_ct_counts_start();
+    fn pqcore_ct_counts_stop();
+}
+
+/// Runs `operation` with Callgrind collection enabled. Run Callgrind with
+/// `--collect-atstart=no` so setup and teardown are excluded from the counts.
+fn measure<R>(operation: impl FnOnce() -> R) -> R {
+    // SAFETY: the shim only issues Valgrind client requests; outside
+    // Valgrind they are no-ops.
+    unsafe { pqcore_ct_counts_start() };
+    let result = operation();
+    unsafe { pqcore_ct_counts_stop() };
+    result
+}
+
+/// Deterministic byte pattern for a variant. The fill loop is independent of
+/// the variant value, so setup never contributes a varying branch count.
+fn fill(seed: u32, length: usize) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
+    let mut out = vec![0_u8; length];
+    for slot in out.iter_mut() {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *slot = u8::try_from(state >> 24).unwrap_or(0);
+    }
+    out
+}
+
+fn kem_poly(seed: u32) -> KemPoly {
+    let mut poly = [0_u16; 256];
+    for (index, slot) in poly.iter_mut().enumerate() {
+        let index = u32::try_from(index).unwrap_or(0);
+        let value = index.wrapping_mul(7).wrapping_add(seed.wrapping_mul(13));
+        *slot = u16::try_from(value % u32::from(pqcore_math::mlkem::Q)).unwrap_or(0);
+    }
+    poly
+}
+
+fn dsa_poly(seed: u32) -> Poly {
+    let mut poly = [0_i32; 256];
+    for (index, slot) in poly.iter_mut().enumerate() {
+        let index = u32::try_from(index).unwrap_or(0);
+        let value = index.wrapping_mul(13).wrapping_add(seed.wrapping_mul(101));
+        *slot = i32::try_from(value % u32::try_from(Q_I32).unwrap_or(1)).unwrap_or(0);
+    }
+    poly
+}
+
+fn run(scenario: &str, variant: u32) -> Result<()> {
+    match scenario {
+        "sha3" => {
+            let message = fill(variant.wrapping_add(1), 64);
+            let digest = measure(|| -> Result<_> {
+                let mut hasher = Sha3_256::new()?;
+                hasher.update(&message)?;
+                hasher.digest()
+            })?;
+            black_box(digest);
+        }
+        "hmac" => {
+            let key = fill(variant.wrapping_add(2), 32);
+            let tag = measure(|| hmac_sha256(&key, b"ct counts"))?;
+            black_box(tag);
+        }
+        "shake" => {
+            let message = fill(variant.wrapping_add(3), 64);
+            let mut output = [0_u8; 32];
+            measure(|| -> Result<()> {
+                let mut shake = Shake256::new()?;
+                shake.update(&message)?;
+                shake.squeeze(&mut output)
+            })?;
+            black_box(output);
+        }
+        "mlkem-ntt" => {
+            let mut poly = kem_poly(variant);
+            measure(|| {
+                kem_ntt(&mut poly);
+                kem_inv_ntt(&mut poly);
+            });
+            black_box(poly[0]);
+        }
+        "mlkem-cbd" => {
+            let input = fill(variant.wrapping_add(4), 128);
+            let mut out = [0_u16; 256];
+            measure(|| sample_cbd(&input, 2, &mut out))?;
+            black_box(out[0]);
+        }
+        "mlkem-keygen" => {
+            let d = [0x11_u8; 32];
+            let mut z = [0x22_u8; 32];
+            z[0] = u8::try_from(variant).unwrap_or(0);
+            let pair = measure(|| MlKem512::keygen_derand(&d, &z))?;
+            black_box(pair.0.as_bytes()[0]);
+        }
+        "mlkem-decaps" => {
+            let (pk, dk) = MlKem512::keygen_derand(&[1_u8; 32], &[2_u8; 32])?;
+            let (ct, _) = MlKem512::encaps_derand(&pk, &[3_u8; 32])?;
+            let mut bytes = ct.as_bytes().to_vec();
+            let first = u8::from(variant == 1);
+            let last = u8::from(variant == 2);
+            if let Some(slot) = bytes.first_mut() {
+                *slot ^= first;
+            }
+            if let Some(slot) = bytes.last_mut() {
+                *slot ^= last;
+            }
+            let ciphertext = MlKem512Ciphertext::from_bytes(&bytes)?;
+            let shared = measure(|| MlKem512::decaps(&dk, &ciphertext))?;
+            black_box(shared.as_secret_slice()[0]);
+        }
+        "mldsa-ntt" => {
+            let mut poly = dsa_poly(variant);
+            measure(|| {
+                ntt(&mut poly);
+                inv_ntt(&mut poly);
+            });
+            let other = dsa_poly(variant.wrapping_add(5));
+            let product = measure(|| pointwise_mul(&poly, &other));
+            black_box(product[0]);
+        }
+        "mldsa-rounding" => {
+            let value = i32::try_from(variant)
+                .unwrap_or(0)
+                .wrapping_mul(12_345)
+                .wrapping_sub(1_000);
+            let result = measure(|| {
+                (
+                    power2round(value),
+                    decompose(value, GAMMA2_32),
+                    decompose(value, GAMMA2_88),
+                    high_bits(value, GAMMA2_32),
+                    low_bits(value, GAMMA2_88),
+                    make_hint(
+                        i32::try_from(variant).unwrap_or(0).wrapping_sub(1),
+                        value,
+                        GAMMA2_32,
+                    ),
+                )
+            });
+            black_box(result);
+        }
+        "mldsa-packing" => {
+            let mut values = [0_i32; 8];
+            for (index, slot) in values.iter_mut().enumerate() {
+                *slot = i32::try_from(index)
+                    .unwrap_or(0)
+                    .wrapping_mul(37)
+                    .wrapping_add(i32::try_from(variant).unwrap_or(0));
+            }
+            let mut packed = [0_u8; 10];
+            let mut decoded = [0_i32; 8];
+            measure(|| -> Result<()> {
+                pack_bits(&values, 10, &mut packed)?;
+                unpack_bits(&packed, 10, &mut decoded)
+            })?;
+            black_box(decoded[0]);
+        }
+        "mldsa-expand-mask" => {
+            let mut rho = [0x7B_u8; 64];
+            rho[0] = u8::try_from(variant).unwrap_or(0);
+            let mut masks = [[0_i32; 256]; 4];
+            measure(|| expand_mask(&rho, 0, 1_i32.wrapping_shl(17), &mut masks))?;
+            black_box(masks[0][0]);
+        }
+        "mldsa-keygen" => {
+            let mut seed = [0x33_u8; 32];
+            seed[0] = u8::try_from(variant).unwrap_or(0);
+            let pair = measure(|| MlDsa44::keygen_derand(&seed))?;
+            black_box(pair.0.as_bytes()[0]);
+        }
+        "mldsa-sign" => {
+            let (_, secret) = MlDsa44::keygen_derand(&[0x44_u8; 32])?;
+            let message = fill(variant.wrapping_add(6), 32);
+            let mut signature = SignatureBytes::<2420>::from_bytes(&[0_u8; 2420])?;
+            measure(|| MlDsa44::sign(&secret, &message, b"", &[0x55_u8; 32], &mut signature))?;
+            black_box(signature.as_bytes()[0]);
+        }
+        "mldsa-verify" => {
+            let (public, secret) = MlDsa44::keygen_derand(&[0x66_u8; 32])?;
+            let mut signature = SignatureBytes::<2420>::from_bytes(&[0_u8; 2420])?;
+            MlDsa44::sign(&secret, b"counts", b"", &[0x77_u8; 32], &mut signature)?;
+            let mut bytes = signature.as_bytes().to_vec();
+            let flip = u8::from(variant != 0);
+            if let Some(slot) = bytes.first_mut() {
+                *slot ^= flip;
+            }
+            let signature = SignatureBytes::<2420>::from_bytes(&bytes)?;
+            let _ = measure(|| MlDsa44::verify(&public, b"counts", b"", &signature));
+        }
+        _ => return Err(Error::invalid_argument(DETAIL_SCENARIO)),
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let mut args = std::env::args().skip(1);
+    let scenario = args.next().unwrap_or_default();
+    let variant = args
+        .next()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(0);
+    match run(&scenario, variant) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}

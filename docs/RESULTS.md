@@ -38,7 +38,8 @@ certification result.
 | Kani (secret) | `cargo kani -p pqcore-secret` | pass: 3/3 harnesses (byte and word volatile zeroization, secret equality) |
 | Kani (ML-DSA) | `cargo kani -p pqcore-mldsa` | pass: 7/7 harnesses (rounding reconstruction/centering, packing roundtrips, eta bounds, mask unpacking bounds) |
 | Miri | `scripts/check-miri.sh` | pass: documented subset (ct/secret/types/DRBG/registry/hash, selected math kernels, entropy, ML-KEM validation, ML-DSA rounding/sampling/packing and metadata, module lifecycle) with strict provenance |
-| ctgrind | `scripts/check-ctgrind.sh` | pass: 18 scenarios x debug/release (36 Valgrind runs, no secret-dependent branches) |
+| ctgrind | `scripts/check-ctgrind.sh` | pass: 31 scenarios x debug/release (62 Valgrind runs, no secret-dependent branches) |
+| CT counts | `scripts/check-ct-counts.sh` | pass: 10 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`); dynamic evidence, not a proof |
 | Timing (informational) | `cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked` | run completed; `|t| < 10` for primitives, SHA3-256, ML-KEM-512 decapsulation, and ML-DSA NTT/rounding/packing; noisy, not a proof |
 | C header | `scripts/check-headers.sh` | pass: cbindgen diff, C11 smoke, C++17 include |
 | C ABI smoke | `scripts/check-ffi-smoke.sh` | pass: link/run |
@@ -114,8 +115,9 @@ certification result.
 
 ## Claim summary
 
-174 tests, 30 Kani harnesses, a Miri kernel/metadata subset, 36
-ctgrind runs, informational timing statistics, 3000 ML-KEM KAT records, 240
+174 tests, 30 Kani harnesses, a Miri kernel/metadata subset, 62
+ctgrind runs, 10 gated Callgrind count comparisons, informational timing
+statistics, 3000 ML-KEM KAT records, 240
 ACVP-style ML-KEM cases, 1698 ML-KEM Wycheproof cases, 615 ML-DSA
 ACVP-style cases, and 1138 ML-DSA Wycheproof cases pass in this environment,
 together with the portability, size, stack, header, ABI, registry,

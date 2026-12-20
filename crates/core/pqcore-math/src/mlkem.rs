@@ -236,14 +236,19 @@ fn compress_bounded(value: u16, bits: u32) -> u16 {
     let remainder = numerator.wrapping_sub(estimate.wrapping_mul(u32::from(Q)));
     let adjusted = estimate.wrapping_sub(remainder.wrapping_shr(31) & 1);
     let mask = 1_u32.wrapping_shl(bits).wrapping_sub(1);
-    u16::try_from(adjusted & mask).unwrap_or(0)
+    // `adjusted & mask` is below `2^bits <= 2048`, so the narrowing is exact;
+    // taking the low bits avoids a compiler range-check branch on the value.
+    low_u16(adjusted & mask)
 }
 
 fn decompress_bounded(value: u16, bits: u32) -> u16 {
     let dividend = u32::from(value).wrapping_mul(u32::from(Q));
     let rounding = 1_u32.wrapping_shl(bits.wrapping_sub(1));
     let rounded = dividend.wrapping_add(rounding).wrapping_shr(bits);
-    u16::try_from(rounded).unwrap_or(0)
+    // `value < 2^bits` and `bits <= 11` bound `rounded` below `q < 2^16`, so
+    // the narrowing is exact; taking the low bits avoids a range-check branch
+    // on the value.
+    low_u16(rounded)
 }
 
 /// Compresses a canonical coefficient to `bits` bits.

@@ -33,14 +33,21 @@ pub fn montgomery_reduce(value: i64) -> i32 {
 }
 
 /// Maps a signed representative to `[0, q)`.
+///
+/// The mask is passed through an optimization barrier so the compiler cannot
+/// rewrite the branchless select as a conditional branch on the sign bit.
 pub fn caddq(value: i32) -> i32 {
-    value.wrapping_add(value.wrapping_shr(31) & Q_I32)
+    let mask = pqcore_ct::optimization_barrier(value.wrapping_shr(31));
+    value.wrapping_add(mask & Q_I32)
 }
 
 /// Subtracts `q` when the value is at least `q`.
+///
+/// Like [`caddq`], the mask is opaque to the optimizer.
 pub fn csubq(value: i32) -> i32 {
     let shifted = value.wrapping_sub(Q_I32);
-    value.wrapping_sub(Q_I32 & !shifted.wrapping_shr(31))
+    let mask = pqcore_ct::optimization_barrier(!shifted.wrapping_shr(31));
+    value.wrapping_sub(Q_I32 & mask)
 }
 
 /// Reduces to a centered representative in `(-q/2, q/2]` with Barrett

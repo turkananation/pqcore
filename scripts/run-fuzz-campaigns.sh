@@ -6,6 +6,16 @@ cd "$root"
 
 seconds="${PQCORE_FUZZ_SECONDS:-60}"
 export ASAN_OPTIONS="detect_odr_violation=0"
+
+# The ASAN link uses clang, which does not search GCC's private library
+# directory. Derive that directory from the host C compiler when the caller
+# has not provided a library path.
+if [[ -z "${LIBRARY_PATH:-}" ]]; then
+    stdcpp="$(cc -print-file-name=libstdc++.so 2>/dev/null || true)"
+    if [[ -n "$stdcpp" && -e "$stdcpp" ]]; then
+        export LIBRARY_PATH="$(dirname "$stdcpp")"
+    fi
+fi
 export RUSTFLAGS="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 \
 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters \
 -Cllvm-args=-sanitizer-coverage-pc-table \
@@ -14,11 +24,27 @@ export RUSTFLAGS="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4
 -Cllvm-args=-sanitizer-coverage-stack-depth -Cdebug-assertions \
 -Ccodegen-units=1"
 
+targets=(
+    mlkem_decaps
+    mlkem_keygen
+    mlkem_encaps
+    shake_incremental
+    mldsa_keygen
+    mldsa_sign
+    mldsa_verify
+    mldsa_decoding
+)
+
+build_args=()
+for target in "${targets[@]}"; do
+    build_args+=(--bin "$target")
+done
+
 cargo +nightly-2026-08-21 build --manifest-path verification/fuzz/Cargo.toml \
     --target x86_64-unknown-linux-gnu --release \
-    --bin mlkem_decaps --bin shake_incremental
+    "${build_args[@]}"
 
-for target in mlkem_decaps shake_incremental; do
+for target in "${targets[@]}"; do
     "verification/fuzz/target/x86_64-unknown-linux-gnu/release/$target" \
         "-max_total_time=$seconds"
 done

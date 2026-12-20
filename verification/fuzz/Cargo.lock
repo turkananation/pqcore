@@ -99,6 +99,7 @@ dependencies = [
  "pqcore-ffi",
  "pqcore-hash",
  "pqcore-math",
+ "pqcore-mldsa",
  "pqcore-mlkem",
  "pqcore-secret",
 ]

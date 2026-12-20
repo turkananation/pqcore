@@ -1,6 +1,9 @@
 //! Kani harnesses for modular reduction, NTT, and ML-KEM scalar bounds.
 
-use crate::mlkem::{Q, barrett_reduce, compress, decompress, field_add, field_mul, field_sub};
+use crate::mlkem::{
+    N as MLKEM_N, POLY_BYTES as MLKEM_POLY_BYTES, Poly as MlKemPoly, Q, barrett_reduce, compress,
+    decode_poly_12_strict, decompress, field_add, field_mul, field_sub, sample_cbd,
+};
 use crate::modular::Barrett;
 use crate::ntt::{NttParams, intt, ntt};
 
@@ -109,3 +112,61 @@ fn mlkem_compress_and_decompress_stay_bounded() {
         assert!(decompressed < Q);
     }
 }
+
+// REQ: PQC-VER-001
+#[kani::proof]
+fn mlkem_compress_of_decompress_is_identity() {
+    let value: u16 = kani::any();
+    let bits: u32 = kani::any();
+    kani::assume(bits >= 1);
+    kani::assume(bits <= 11);
+    kani::assume(u32::from(value) < 1_u32.wrapping_shl(bits));
+    if let Ok(decompressed) = decompress(value, bits) {
+        assert!(decompressed < Q);
+        if let Ok(compressed) = compress(decompressed, bits) {
+            assert_eq!(compressed, value);
+        }
+    }
+}
+
+// REQ: PQC-VER-001
+#[kani::proof]
+fn mlkem_decode_poly_12_strict_matches_range_check() {
+    let first: u8 = kani::any();
+    let second: u8 = kani::any();
+    let third: u8 = kani::any();
+    let mut input = [0_u8; MLKEM_POLY_BYTES];
+    if let Some(slot) = input.get_mut(0) {
+        *slot = first;
+    }
+    if let Some(slot) = input.get_mut(1) {
+        *slot = second;
+    }
+    if let Some(slot) = input.get_mut(2) {
+        *slot = third;
+    }
+    let mut poly: MlKemPoly = [0_u16; MLKEM_N];
+    let result = decode_poly_12_strict(&input, &mut poly);
+    let coefficient0 = u16::from(first) | u16::from(second & 0x0F).wrapping_shl(8);
+    let coefficient1 = u16::from(second.wrapping_shr(4)) | u16::from(third).wrapping_shl(4);
+    assert_eq!(result.is_err(), coefficient0 >= Q || coefficient1 >= Q);
+}
+
+// REQ: PQC-VER-001
+#[kani::proof]
+fn mlkem_sample_cbd_eta2_output_is_centered() {
+    let bytes: [u8; 128] = kani::any();
+    let mut poly: MlKemPoly = [0_u16; MLKEM_N];
+    assert!(sample_cbd(&bytes, 2, &mut poly).is_ok());
+    assert!(
+        poly.iter()
+            .all(|value| *value <= 2 || *value >= Q.wrapping_sub(2))
+    );
+}
+
+// Full-polynomial ML-KEM harnesses are omitted because they did not complete
+// within the memory and time budget of the 3 GiB verification host:
+// NTT/inverse NTT and base multiplication (896 butterflies), 12-bit
+// encode/decode roundtrips, `reduce_poly` over 256 Barrett reductions, and
+// `sample_cbd` with symbolic `eta`. The scalar field, Barrett, compression,
+// and strict-decoding harnesses above cover the per-operation arithmetic.

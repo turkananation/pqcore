@@ -5,6 +5,7 @@ First-class evidence for PQC-CT-001 and PQC-CT-005:
 | Mechanism | Location | What it shows |
 | --- | --- | --- |
 | Valgrind ctgrind harness | `verification/ct/` | Secret inputs are marked undefined; Memcheck reports any branch or address that depends on them |
+| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for the gated scenarios; dynamic evidence for exercised inputs, not a proof |
 | Kani mask/select proofs | `crates/core/pqcore-ct/kani/proofs.rs` | Equality, less-than, select, and boolean-mask identities for all inputs |
 | Miri | `scripts/check-miri.sh` | Undefined behavior and provenance checks over the documented test subset |
 | Variable-time inventory | `VARIABLE-TIME.md` | Every intentional variable-time operation with justification |
@@ -18,14 +19,14 @@ HMAC key, hash input) as undefined through a tiny C shim that issues
 `VALGRIND_MAKE_MEM_UNDEFINED`. Under `valgrind --tool=memcheck`, any
 conditional jump or memory address derived from those bytes is an error.
 
-Scenarios (18): `primitives`, `hmac`, `hmac-sha512`, `sha3`, `sha512`,
-`shake`, `shake-incremental`, `simd`, `mlkem-encaps-512`,
-`mlkem-decaps-512`, `mlkem-decaps-invalid-512`, `mlkem-decaps-768`,
-`mlkem-decaps-invalid-768`, `mlkem-decaps-1024`,
-`mlkem-decaps-invalid-1024`, `mldsa-ntt`, `mldsa-rounding`, and
-`mldsa-packing`, each in debug and release builds (36 Valgrind runs total).
-ML-DSA signing and sampling loops are documented variable-time operations
-and are not marked as secret inputs.
+Scenarios (31): `primitives`, `hmac`, `hmac-sha512`, `sha3`, `sha512`,
+`shake`, `shake-incremental`, and `simd`; ML-KEM key generation for 512/768/1024,
+encapsulation, decapsulation for 512/768/1024 with valid and invalid
+ciphertexts, the kernel, and public-key validation; and ML-DSA NTT, rounding,
+packing, keygen/sign packing, `w1` encoding, mask expansion, public keygen, and
+verification for 44/65/87, each in debug and release builds (62 Valgrind runs
+total). ML-DSA signing and sampling loops are documented variable-time
+operations and are not marked as secret inputs.
 
 Run:
 
@@ -35,6 +36,22 @@ scripts/check-ctgrind.sh
 
 The binary is built non-PIE so Valgrind can resolve Rust symbols. The harness
 lives outside the workspace and is never linked into the module.
+
+## Instruction/branch counts
+
+`scripts/check-ct-counts.sh` runs `verification/ct/src/bin/counts.rs` under
+Valgrind Callgrind with `--branch-sim=yes` and a collection toggle around the
+measured operation, so setup and teardown are excluded. It compares instruction
+(`Ir`), conditional-branch (`Bc`), and indirect-branch (`Bi`) counts across
+secret classes for 10 gated scenarios: `sha3`, `hmac`, `shake`, `mlkem-ntt`,
+`mlkem-cbd`, `mlkem-keygen`, `mlkem-decaps`, `mldsa-ntt`, `mldsa-rounding`,
+and `mldsa-packing`. Four scenarios are recorded but not gated because their
+variability is intentional or their inputs are public: `mldsa-expand-mask`,
+`mldsa-keygen`, `mldsa-sign`, and `mldsa-verify`.
+
+This is dynamic evidence for the exercised inputs, not a proof: equal counts
+do not rule out a data-dependent branch that happens to take the same path for
+the sampled values, and Callgrind does not model microarchitectural effects.
 
 ## Miri
 
@@ -57,5 +74,6 @@ checks one execution path per scenario on x86_64 under Valgrind's
 instrumentation; it is not a proof for every input, every compiler, or every
 target. Miri checks UB but does not model timing. The timing binary reports
 informational Welch t statistics and is noisy; it is not a constant-time
-proof. No disassembly review gate has been completed, and side-channel
-resistance in hardware is out of scope.
+proof. The Callgrind count comparison is likewise dynamic evidence for the
+exercised inputs only. No disassembly review gate has been completed or
+recorded, and side-channel resistance in hardware is out of scope.

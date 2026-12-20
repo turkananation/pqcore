@@ -353,7 +353,9 @@ fn add_message(poly: &mut Poly, message: &[u8; 32]) -> Result<()> {
             .ok_or(Error::internal(DETAIL_INTERNAL))?;
         let bit_shift = shift(index & 7)?;
         let bit = u32::from(byte).wrapping_shr(bit_shift) & 1;
-        let mask = 0_u16.wrapping_sub(u16::try_from(bit).unwrap_or(0));
+        // `bit` is 0 or 1; its low byte is the value, and `u16::from` is
+        // infallible, so no range-check branch is emitted.
+        let mask = 0_u16.wrapping_sub(u16::from(bit.to_le_bytes()[0]));
         *coefficient = field_add(*coefficient, MESSAGE_COEFFICIENT & mask);
     }
     Ok(())

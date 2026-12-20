@@ -217,11 +217,18 @@ fn encode_eta(poly: &Poly, eta: u32, bits: usize, out: &mut [u8]) -> Result<()> 
 fn decode_eta(input: &[u8], eta: u32, bits: usize, poly: &mut Poly) -> Result<()> {
     unpack_bits(input, bits, poly)?;
     let bound = i32::try_from(eta).map_err(|_| Error::internal(DETAIL_RANGE))?;
+    // Scan every coefficient and accumulate the range violation in a sign
+    // bit. Returning early would make the runtime depend on which secret
+    // coefficient is malformed; only the aggregate validity is revealed.
+    let mut invalid = 0_i32;
     for coefficient in poly.iter_mut() {
         *coefficient = bound.wrapping_sub(*coefficient);
-        if coefficient.wrapping_abs() > bound {
-            return Err(Error::out_of_range(DETAIL_RANGE));
-        }
+        let sign = coefficient.wrapping_shr(31);
+        let magnitude = coefficient.wrapping_add(sign) ^ sign;
+        invalid |= bound.wrapping_sub(magnitude).wrapping_shr(31);
+    }
+    if invalid != 0 {
+        return Err(Error::out_of_range(DETAIL_RANGE));
     }
     Ok(())
 }

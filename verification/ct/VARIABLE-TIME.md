@@ -16,9 +16,18 @@ in `pqcore-secret`.
 | CSR encoding | `pqcore-device` | Output length depends on CN/key/signature lengths | All encoded values are public |
 | Index reserve | `pqcore-device` | Reads and compares the durable OTP counter | The counter is provisioning state, not a key; anti-reuse is the goal |
 | Failover decisions | `pqcore-module` | Branches on fault kind and lifecycle | Operational state is public |
-| ML-DSA signing rejection loop | `pqcore-mldsa` | Retries until the norm bounds accept a candidate | Inherent to FIPS 204 rejection sampling; bounded at 1000 attempts. The timing reveals only the number of rejected candidates, a documented property of the standard; the accepted signature distribution is independent of rejected ones |
-| ML-DSA sampler rejection | `pqcore-mldsa` | Rejects XOF candidates outside a range | Inherent to FIPS 204 Algorithms 6, 7, and 32 to 34; the loop bound is part of the sampler design and no other operation branches on the sampled values |
+| ML-DSA signing rejection loop, including `max_norm` selects and norm comparisons | `pqcore-mldsa` (`engine.rs`) | Retries until the norm bounds accept a candidate; `max_norm` keeps a running maximum with a select and the bound comparisons branch on secret-derived norms | Inherent to FIPS 204 rejection sampling; bounded at 1000 attempts. The timing reveals only the number of rejected candidates, a documented property of the standard; the accepted signature distribution is independent of rejected ones |
+| ML-DSA sampler rejection | `pqcore-mldsa` | Rejects XOF candidates outside a range | Inherent to FIPS 204 Algorithms 6, 7, 27, 28, and 32 to 34; the loop bound is part of the sampler design and no other operation branches on the sampled values |
 | ML-DSA verification hint path | `pqcore-mldsa` | Branches on the decoded hint and high bits | Verification handles only public data (public key, message, signature) |
+| ML-KEM `sample_ntt` rejection loop | `pqcore-mlkem` (`engine.rs:301-320`) | Rejects XOF candidates at or above `q` until 256 coefficients are accepted | Inherent to FIPS 203 Algorithm 7 (SampleNTT); the XOF input is `rho`, the public matrix seed, so the loop count is public |
+| ML-DSA secret-key decode validation | `pqcore-mldsa` (`packing.rs`, `decode_eta`) | One final branch on the accumulated range-violation bit after scanning every coefficient | The scan is branchless and index-independent (no early return), so only aggregate key validity is revealed, which the API returns anyway. Not covered by ctgrind (no `sk_decode` scenario) |
+| ML-DSA hint encoding and counting | `pqcore-mldsa` (`packing.rs` `encode_hint`, `engine.rs` `count_hints`) | Branches and iterates on nonzero hint coefficients | Hint bits and their count are published in the signature, so the leak is bounded by public output |
+| ML-KEM message addition narrowing | `pqcore-mlkem` (`engine.rs`, `add_message`) | Previously used `u16::try_from(bit).unwrap_or(0)` | Fixed: the mask now uses infallible branchless narrowing, `u16::from(bit.to_le_bytes()[0])`; no open exception remains |
+| HMAC key-length preprocessing | `pqcore-hash` (`hmac.rs:60,85`) | Hashes the key first when it is longer than the block size | Key length is public metadata, not the key value |
+| HMAC verification tag branch | `pqcore-hash` (`hmac.rs:113,129`) | Branches on the constant-time tag comparison result | Reveals only pass/fail, which the API returns as success or `AuthenticationFailed` |
+| Bit-sponge output extraction | `pqcore-hash` (`bits.rs:202`) | Converts a masked bit to `u8` | `BitSponge` is used only by test-vector tooling and tests, not by production algorithms |
+| Generic modular helpers | `pqcore-math` (`modular.rs`, `poly.rs`, `ntt.rs`) | `add_mod`/`sub_mod` branch on the reduction, `mul_mod` uses 64-bit division, `Montgomery::reduce` conditionally subtracts, `poly::negate` branches on zero/range, and `ntt::validate` checks values | No production caller today (tests and Kani only; `pqcore-hw-backend` is test-only), and they are not approved for secret inputs: `mul_mod`'s division is variable-latency if ever fed secrets |
+| ML-KEM pairwise check | `pqcore-mlkem` (`lib.rs`) | Branches on the constant-time shared-secret comparison | Reveals only pass/fail for the key pair, which the API returns as success or `SelfTestFailed` |
 
 ## Constant-time mechanisms
 
@@ -36,7 +45,8 @@ in `pqcore-secret`.
 
 Software constant time is best effort across compilers and targets. The
 informational Welch t harness in `verification/ct/src/bin/timing.rs` is noisy
-and is not a proof; ctgrind covers the exercised secret-marked scenarios only.
-Disassembly review of hot paths is a review activity, not an automated gate,
-and no review has been recorded yet. Side-channel resistance in hardware is
-out of scope.
+and is not a proof; ctgrind covers the exercised secret-marked scenarios only,
+and the Callgrind count comparison is equally dynamic evidence for the
+exercised inputs. Disassembly review of hot paths is a review activity, not an
+automated gate, and no review has been recorded yet. Side-channel resistance
+in hardware is out of scope.

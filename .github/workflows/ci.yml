@@ -172,6 +172,9 @@ jobs:
       - name: ctgrind
         run: scripts/check-ctgrind.sh
 
+      - name: ct counts (Callgrind)
+        run: scripts/check-ct-counts.sh
+
   supply-chain:
     name: Supply-chain policy
     runs-on: ubuntu-latest

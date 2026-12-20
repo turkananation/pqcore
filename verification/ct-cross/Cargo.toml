@@ -1,0 +1,19 @@
+[package]
+name = "pqcore-ct-cross"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "pqcore_ct_cross"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-hash = { path = "../../crates/core/pqcore-hash" }
+pqcore-math = { path = "../../crates/core/pqcore-math" }
+pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
+pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
+pqcore-mlkem-simd = { path = "../../crates/simd/pqcore-mlkem-simd" }
+pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
+
+[workspace]

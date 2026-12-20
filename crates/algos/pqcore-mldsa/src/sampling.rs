@@ -1,4 +1,5 @@
-//! ML-DSA sampling (FIPS 204 Algorithms 16 and 29 to 31).
+//! ML-DSA sampling (FIPS 204 Algorithms 27, 28, and 32 to 34, used by the
+//! key generation and signing procedures in Algorithms 6 and 7).
 //!
 //! Rejection loops branch on XOF output. For `ExpandA` the seed is public; for
 //! secret-key and mask expansion the loop count is a rejection-sampling

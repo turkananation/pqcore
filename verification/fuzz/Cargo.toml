@@ -12,6 +12,7 @@ libfuzzer-sys = "=0.4.13"
 pqcore-ffi = { path = "../../crates/ffi/pqcore-ffi" }
 pqcore-hash = { path = "../../crates/core/pqcore-hash" }
 pqcore-math = { path = "../../crates/core/pqcore-math" }
+pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
 pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
 pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
 
@@ -32,6 +33,48 @@ bench = false
 [[bin]]
 name = "mlkem_decaps"
 path = "fuzz_targets/mlkem_decaps.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mlkem_keygen"
+path = "fuzz_targets/mlkem_keygen.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mlkem_encaps"
+path = "fuzz_targets/mlkem_encaps.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mldsa_keygen"
+path = "fuzz_targets/mldsa_keygen.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mldsa_sign"
+path = "fuzz_targets/mldsa_sign.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mldsa_verify"
+path = "fuzz_targets/mldsa_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mldsa_decoding"
+path = "fuzz_targets/mldsa_decoding.rs"
 test = false
 doc = false
 bench = false
