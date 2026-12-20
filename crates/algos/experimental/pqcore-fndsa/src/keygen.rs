@@ -885,6 +885,7 @@ fn solve_ntru_intermediate(
     let mut fg_len = llen;
     let mut maxbl_fg_current = i32::try_from(31_usize.wrapping_mul(llen)).unwrap_or(0);
     let mut scale_k = maxbl_fg_current.wrapping_sub(minbl_fg);
+    let mut iteration = 0_usize;
     let ptwo31m1 = SoftF64::from_bits(0x41DF_FFFF_FFC0_0000);
     let mtwo31m1 = SoftF64::from_bits(0xC1DF_FFFF_FFC0_0000);
     loop {
@@ -938,6 +939,14 @@ fn solve_ntru_intermediate(
             if let Some(slot) = k.get_mut(u) {
                 *slot = i32::try_from(xv.rint()).unwrap_or(0);
             }
+        }
+        if depth == 4 {
+            for u in 0..n {
+                if let Some(slot) = out_g.get_mut(256_usize.wrapping_add(iteration.wrapping_mul(n)).wrapping_add(u)) {
+                    *slot = u32::from_ne_bytes(at_i32(&k, u).to_ne_bytes());
+                }
+            }
+            iteration = iteration.wrapping_add(1);
         }
         let sch = u32::try_from(scale_k / 31).unwrap_or(0);
         let scl = u32::try_from(scale_k % 31).unwrap_or(0);

@@ -164,13 +164,20 @@ fn dump_full_chain_for_differential_debug() {
     let mut text = String::new();
     for stop in (0..=9_u32).rev() {
         match pqcore_fndsa::keygen::debug_depth(&f_ext, &g_ext, 9, stop) {
-            Some((big_f, _big_g, stride)) => {
+            Some((big_f, big_g, stride)) => {
                 let n = 512_usize >> stop;
                 text.push_str(&format!("D{stop}:"));
                 for value in big_f.iter().take(n.wrapping_mul(stride)) {
                     text.push_str(&format!("{value},"));
                 }
                 text.push('\n');
+                if stop == 4 {
+                    text.push_str("K4:");
+                    for value in big_g.iter().skip(256).take(32 * 32) {
+                        text.push_str(&format!("{value},"));
+                    }
+                    text.push('\n');
+                }
             }
             None => text.push_str(&format!("D{stop}:FAILED\n")),
         }

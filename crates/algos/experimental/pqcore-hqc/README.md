@@ -91,6 +91,12 @@ path (keygen, encaps, decaps) reported no memory errors.
 - Fuzz targets `hqc_keygen`, `hqc_encaps`, and `hqc_decaps` in
   `verification/fuzz`; ten-second campaigns ran without crashes (20, 28, and
   175 executions; HQC operations are expensive).
+- Kani 0.68.0 with `-Z stubbing`: five bounded harnesses verified
+  (`mul_by_monomial_rotates`, `truncate_bounds`, `rotate_is_involution`,
+  `write_support_exact_weight`, `length_validation_never_panics`). Three were
+  removed as intractable within 300 s each: the Hadamard self-inverse property
+  at the fixed 128 points, the duplicated-RM roundtrip, and the 128-way peak
+  search.
 
 ## Benchmarks
 
