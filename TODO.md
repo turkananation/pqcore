@@ -140,8 +140,9 @@ checked.
       excluded: rejection sampling branches on `rho`, which is a public output.)
 - [x] Add an informational dudect-style timing harness and record honest,
       noise-aware results; add a disassembly review checklist for secret-path
-      symbols. (t < 1 for all three scenarios; manual disassembly review still
-      open.)
+      symbols. (t < 1 in that run; the harness enforces no threshold. The
+      multi-target disassembly review was completed later: see
+      `docs/CT_REVIEW.md`.)
 - [x] Expand the Miri subset with an ML-DSA kernel/metadata run; keep the
       excluded heavy corpora and rejection loops documented.
 - [ ] Add an ML-KEM decapsulation fuzz target (arbitrary secret key and
@@ -223,8 +224,9 @@ checked.
 - Audited platform entropy coverage, documented the matrix in
   `docs/ENTROPY.md`, added a Windows `BCryptGenRandom` callback adapter, and
   added an aarch64 workspace cross-check to CI (local aarch64 check passes).
-- ctgrind harness extended to 15 scenarios and passes in debug and release;
-  informational timing harness reports |t| < 1; ML-KEM stack measured at
+- ctgrind harness extended to 15 scenarios in that pass (now 31) and passes in
+  debug and release; the informational timing harness reported |t| < 1 in that
+  run with no threshold enforced; ML-KEM stack measured at
   <= 40 KiB against a 64 KiB budget.
 - Portability gate builds all 20 `no_std` crates for wasm32 and thumbv7em and
   checks aarch64 and s390x; SBOM (`sbom/pqcore.spdx`) and a reproducible FFI

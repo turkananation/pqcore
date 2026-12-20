@@ -165,7 +165,7 @@ fn mlkem_sample_cbd_eta2_output_is_centered() {
 }
 
 // Full-polynomial ML-KEM harnesses are omitted because they did not complete
-// within the memory and time budget of the 3 GiB verification host:
+// within the memory and time budget of the 3.8 GiB verification host:
 // NTT/inverse NTT and base multiplication (896 butterflies), 12-bit
 // encode/decode roundtrips, `reduce_poly` over 256 Barrett reductions, and
 // `sample_cbd` with symbolic `eta`. The scalar field, Barrett, compression,

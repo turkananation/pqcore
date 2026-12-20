@@ -85,7 +85,7 @@ are never reachable from the module.
   ACVP-style cases (75 keyGen, 360 sigGen, 180 sigVer) and 1138/1138
   Wycheproof cases pass; module keygen PCTs, sign/verify services, and three
   CASTs are implemented.
-- 30 bounded Kani harnesses across math, hash, `pqcore-ct`, secret handling,
+- 54 bounded Kani harnesses across math, hash, `pqcore-ct`, secret handling,
   and ML-DSA; a Miri kernel/metadata subset; 31 ctgrind scenarios in debug and
   release (62 Valgrind runs); a Callgrind instruction/branch-count comparison
   with 10 gated scenarios; and an informational Welch t timing harness.
@@ -118,7 +118,7 @@ are never reachable from the module.
 | Format / lint | `cargo fmt --check`, clippy `-D warnings`, 60-line functions, no `as` casts, no unchecked arithmetic |
 | Tests | 174 tests across the workspace |
 | Hash differential | 57 FIPS 202 corpus vectors executed, plus differential oracles against `pqcore-ref` and `sha2`/`sha3` |
-| Kani | pass: 30 harnesses (math 6, hash 6, ct 8, secret 3, ML-DSA 7) |
+| Kani | pass: 54 harnesses (math 9, hash 6, ct 8, secret 3, ML-DSA 28) |
 | Miri | pass: documented kernel/metadata subset with strict provenance |
 | ctgrind | pass: 31 scenarios x debug/release (62 Valgrind runs) |
 | CT counts | pass: 10 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded; dynamic evidence, not a proof |

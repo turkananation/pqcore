@@ -397,6 +397,6 @@ fn signature_bytes_match_the_parameter_sets() {
 }
 
 // Full-polynomial NTT and pointwise-multiply harnesses are omitted: on the
-// 3 GiB verification host, bit-blasting 256 coefficients through 1024
+// 3.8 GiB verification host, bit-blasting 256 coefficients through 1024
 // butterflies did not complete within the memory and time budget. Scalar
 // `mul_mod`, `add_mod_q`, and `sub_mod_q` bounds are proved above instead.
