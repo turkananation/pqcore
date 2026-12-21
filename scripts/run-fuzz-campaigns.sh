@@ -24,7 +24,7 @@ export RUSTFLAGS="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4
 -Cllvm-args=-sanitizer-coverage-stack-depth -Cdebug-assertions \
 -Ccodegen-units=1"
 
-targets=(
+default_targets=(
     mlkem_decaps
     mlkem_keygen
     mlkem_encaps
@@ -40,6 +40,14 @@ targets=(
     hbs_state_decode
     ffi_services
 )
+
+# Optional arguments select a subset of the default targets, for example
+# `scripts/run-fuzz-campaigns.sh mlkem_decaps shake_incremental`.
+if [[ "$#" -gt 0 ]]; then
+    targets=("$@")
+else
+    targets=("${default_targets[@]}")
+fi
 
 build_args=()
 for target in "${targets[@]}"; do

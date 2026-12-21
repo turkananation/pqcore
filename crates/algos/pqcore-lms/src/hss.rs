@@ -236,6 +236,27 @@ pub fn sign<K: LmsKernel, R: Rbg>(
     message: &[u8],
     out: &mut [u8],
 ) -> Result<usize> {
+    sign_with_auth(kernel, spec, id, seed, index, rbg, message, None, out)
+}
+
+/// Signs with an optional precomputed authentication path for the bottom LMS
+/// tree.
+///
+/// # Errors
+///
+/// Rejects wrong lengths, an index outside a tree, or hash failures.
+#[allow(clippy::too_many_arguments)]
+pub fn sign_with_auth<K: LmsKernel, R: Rbg>(
+    kernel: &K,
+    spec: &HssSpec,
+    id: &[[u8; 16]; MAX_LEVELS],
+    seed: &[&[u8]; MAX_LEVELS],
+    index: &[u32; MAX_LEVELS],
+    rbg: &mut R,
+    message: &[u8],
+    bottom_auth: Option<&[u8]>,
+    out: &mut [u8],
+) -> Result<usize> {
     let levels = spec.levels();
     let header = u32::try_from(levels.wrapping_sub(1))
         .map_err(|_| Error::invalid_argument(DETAIL_LEVELS))?;
@@ -285,16 +306,30 @@ pub fn sign<K: LmsKernel, R: Rbg>(
         let target = out
             .get_mut(offset..offset.saturating_add(sig_len))
             .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
-        lms::sign(
-            kernel,
-            current,
-            id_value,
-            seed_value,
-            leaf,
-            &randomizer[..current.ots.n()],
-            message_for_level,
-            target,
-        )?;
+        if level.wrapping_add(1) == levels {
+            lms::sign_with_auth(
+                kernel,
+                current,
+                id_value,
+                seed_value,
+                leaf,
+                &randomizer[..current.ots.n()],
+                message_for_level,
+                bottom_auth,
+                target,
+            )?;
+        } else {
+            lms::sign(
+                kernel,
+                current,
+                id_value,
+                seed_value,
+                leaf,
+                &randomizer[..current.ots.n()],
+                message_for_level,
+                target,
+            )?;
+        }
         pqcore_secret::zeroize_volatile(&mut randomizer);
         offset = offset
             .checked_add(sig_len)

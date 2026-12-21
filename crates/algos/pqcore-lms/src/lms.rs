@@ -425,6 +425,30 @@ pub fn sign<K: LmsKernel>(
     message: &[u8],
     out: &mut [u8],
 ) -> Result<()> {
+    sign_with_auth(kernel, spec, id, seed, q, randomizer, message, None, out)
+}
+
+/// Signs with an optional precomputed authentication path.
+///
+/// `auth` must be exactly `h * n` bytes when present. It is the traversal
+/// cache's authentication path for leaf `q`, so the signer does not recompute
+/// the tree.
+///
+/// # Errors
+///
+/// Rejects `q >= 2^h`, wrong buffer lengths, or a malformed auth path.
+#[allow(clippy::too_many_arguments)]
+pub fn sign_with_auth<K: LmsKernel>(
+    kernel: &K,
+    spec: LmsSpec,
+    id: &[u8; 16],
+    seed: &[u8],
+    q: u32,
+    randomizer: &[u8],
+    message: &[u8],
+    auth: Option<&[u8]>,
+    out: &mut [u8],
+) -> Result<()> {
     let n = spec.ots.n();
     if u64::from(q) >= 1_u64.checked_shl(spec.height).unwrap_or(0)
         || out.len() != tree_params(spec).signature_bytes()
@@ -454,7 +478,14 @@ pub fn sign<K: LmsKernel>(
         usize::try_from(spec.height).unwrap_or(0).saturating_mul(n),
     )
     .ok_or(Error::internal(DETAIL_LENGTH))?;
-    build_auth_path(kernel, spec, id, seed, q, path)
+    match auth {
+        Some(auth) if auth.len() == path.len() => {
+            path.copy_from_slice(auth);
+            Ok(())
+        }
+        Some(_) => Err(Error::invalid_length(DETAIL_AUTH)),
+        None => build_auth_path(kernel, spec, id, seed, q, path),
+    }
 }
 
 fn build_auth_path<K: LmsKernel>(

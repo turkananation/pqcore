@@ -3,6 +3,7 @@
 // REQ: PQC-ALG-004
 
 use libfuzzer_sys::fuzz_target;
+use pqcore_xmss::kernel::PortableXmssKernel;
 use pqcore_xmss::params::XmssSpec;
 use pqcore_xmss::xmss;
 
@@ -10,11 +11,7 @@ const MAX_INPUT: usize = 1 << 20;
 
 fn fill(out: &mut [u8], data: &[u8], salt: u8) {
     for (index, byte) in out.iter_mut().enumerate() {
-        *byte = data
-            .get(index % data.len().max(1))
-            .copied()
-            .unwrap_or(0)
-            ^ salt;
+        *byte = data.get(index % data.len().max(1)).copied().unwrap_or(0) ^ salt;
     }
 }
 
@@ -33,5 +30,6 @@ fuzz_target!(|data: &[u8]| {
     let mut signature = vec![0_u8; spec.signature_bytes()];
     fill(&mut signature, data.get(1..).unwrap_or_default(), 0x22);
     let message = data.get(2..).unwrap_or_default();
-    let _ = xmss::verify(spec, &public_key, message, &signature);
+    let kernel = PortableXmssKernel::new();
+    let _ = xmss::verify(&kernel, spec, &public_key, message, &signature);
 });

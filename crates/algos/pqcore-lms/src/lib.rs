@@ -39,6 +39,7 @@ pub mod lmots;
 pub mod lms;
 pub mod params;
 pub mod state;
+pub mod traversal;
 mod util;
 
 #[cfg(kani)]

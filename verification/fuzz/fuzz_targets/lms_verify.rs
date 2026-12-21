@@ -11,11 +11,7 @@ const MAX_INPUT: usize = 1 << 20;
 
 fn fill(out: &mut [u8], data: &[u8], salt: u8) {
     for (index, byte) in out.iter_mut().enumerate() {
-        *byte = data
-            .get(index % data.len().max(1))
-            .copied()
-            .unwrap_or(0)
-            ^ salt;
+        *byte = data.get(index % data.len().max(1)).copied().unwrap_or(0) ^ salt;
     }
 }
 
@@ -49,7 +45,16 @@ fuzz_target!(|data: &[u8]| {
     let mut public_key = [0_u8; 56];
     fill(&mut public_key[..public_key_len], data, 0x55);
     let mut signature = [0_u8; 9324];
-    fill(&mut signature[..signature_len], data.get(1..).unwrap_or_default(), 0xAA);
+    fill(
+        &mut signature[..signature_len],
+        data.get(1..).unwrap_or_default(),
+        0xAA,
+    );
     let message = data.get(2..).unwrap_or_default();
-    let _ = lms::verify(&PortableLmsKernel::new(), &public_key[..public_key_len], message, &signature[..signature_len]);
+    let _ = lms::verify(
+        &PortableLmsKernel::new(),
+        &public_key[..public_key_len],
+        message,
+        &signature[..signature_len],
+    );
 });

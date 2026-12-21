@@ -22,7 +22,7 @@ use std::rc::Rc;
 use pqcore_lms::hss::HssSpec;
 use pqcore_lms::hss::MAX_LEVELS;
 use pqcore_lms::params::{LmOtsParams, LmsHash, LmsSpec};
-use pqcore_lms::state::{HssSigner, StatefulSigner};
+use pqcore_lms::state::{HssSigner, RECORD_BYTES, StatefulSigner};
 use pqcore_secret::SecretBytes;
 use pqcore_types::traits::{Rbg, StateStore};
 use pqcore_types::{Error, Result};
@@ -207,7 +207,10 @@ fn state_never_reuses_under_crash() {
         FaultMode::Torn(1),
         FaultMode::Torn(16),
         FaultMode::Torn(64),
-        FaultMode::Torn(118),
+        FaultMode::Torn(100),
+        FaultMode::Torn(400),
+        FaultMode::Torn(898),
+        FaultMode::Torn(RECORD_BYTES - 1),
     ];
     for mode in modes {
         for step in 0..24 {
@@ -243,7 +246,7 @@ fn state_never_reuses_under_crash() {
                 }
                 drop(signer);
                 let after = store.snapshot();
-                if after.len() == 119 && reopen(store.shared(), spec).is_ok() {
+                if after.len() == RECORD_BYTES && reopen(store.shared(), spec).is_ok() {
                     trusted = after;
                 }
                 continue;
@@ -252,7 +255,7 @@ fn state_never_reuses_under_crash() {
             drop(signer);
             // Only a fully durable record is adopted by the next open.
             let after = store.snapshot();
-            if after.len() == 119 && reopen(store.shared(), spec).is_ok() {
+            if after.len() == RECORD_BYTES && reopen(store.shared(), spec).is_ok() {
                 trusted = after;
             }
         }
@@ -271,7 +274,7 @@ fn state_rejects_stale_expected() {
     // A second signer opened from the same durable bytes is stale once the
     // first advances the shared store.
     let stale = MemoryStore::new(FaultMode::None);
-    stale.restore(&[0_u8; 119]);
+    stale.restore(&[0_u8; RECORD_BYTES]);
     assert!(reopen(stale, spec).is_err());
 }
 
@@ -281,6 +284,26 @@ fn second_writer_is_rejected() {
     let spec = small_spec(1, 3);
     let store = MemoryStore::new(FaultMode::None);
     let mut first = provision(store.shared(), spec);
+    {
+        let bytes = store.snapshot();
+        let record = pqcore_lms::state::StateRecord::decode(&bytes, &DEVICE_KEY).expect("decode");
+        let bottom = spec.level(0).expect("level");
+        let mut traversal = pqcore_lms::traversal::LmsTraversal::new(
+            bottom,
+            &ids()[0],
+            seeds()[0].as_secret_slice(),
+        );
+        traversal.configure(0, 0).expect("configure");
+        let mut expected = [0_u8; 800];
+        let height = usize::try_from(bottom.height).unwrap_or(0);
+        let n = bottom.ots.n();
+        traversal
+            .auth_path(0, expected.get_mut(..height * n).unwrap_or(&mut []))
+            .expect("auth");
+        assert_eq!(record.auth_leaf, 0);
+        assert_eq!(record.auth_tree, 0);
+        assert_eq!(&record.auth[..height * n], &expected[..height * n], "persisted auth");
+    }
     let mut second = reopen(store.shared(), spec).expect("second open");
     let _ = first.reserve().expect("first reserve");
     assert!(second.reserve().is_err(), "stale writer must fail");

@@ -34,3 +34,12 @@ pub(crate) fn u16_be(source: &[u8], offset: usize) -> u16 {
         .map(u16::from_be_bytes)
         .unwrap_or(0)
 }
+
+/// Reads a big-endian `u64` at `offset`, or zero when out of range.
+pub(crate) fn u64_be(source: &[u8], offset: usize) -> u64 {
+    source
+        .get(offset..offset.saturating_add(8))
+        .and_then(|chunk| <[u8; 8]>::try_from(chunk).ok())
+        .map(u64::from_be_bytes)
+        .unwrap_or(0)
+}

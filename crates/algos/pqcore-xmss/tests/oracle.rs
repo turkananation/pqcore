@@ -132,8 +132,10 @@ fn resign(record: &Record) -> Vec<u8> {
     root[..n].copy_from_slice(&record.pk[..n]);
     let key = SecretKey::new(record.index, &s_xmss, &sk_prf, &root, &public_seed);
     let mut regenerated = vec![0_u8; record.spec.signature_bytes()];
+    let kernel = PortableXmssKernel::new();
     let result: Result<()> = if record.spec.layers == 1 {
         xmss::sign(
+            &kernel,
             record.spec,
             &key,
             record.index,
@@ -142,6 +144,7 @@ fn resign(record: &Record) -> Vec<u8> {
         )
     } else {
         xmssmt::sign(
+            &kernel,
             record.spec,
             &key,
             record.index,

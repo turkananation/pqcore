@@ -95,7 +95,9 @@ pub fn treehash<K: XmssKernel>(
                 seed,
                 &mut parent_node[..n],
             )?;
-            node.copy_from_slice(&parent_node[..n]);
+            node.get_mut(..n)
+                .ok_or(Error::internal(DETAIL_LENGTH))?
+                .copy_from_slice(&parent_node[..n]);
             pqcore_secret::zeroize_volatile(&mut parent_node);
             node_index = parent;
             node_height = node_height

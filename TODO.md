@@ -108,9 +108,12 @@ repository. Nothing here is a FIPS 140-3 validation or certification claim.
 - [x] Verify `opencode mcp list` shows all configured servers connected; verify
       stdio handshakes/tool lists, a real rust-analyzer tool call, and offline
       Semgrep MCP configuration.
-- [ ] Before CI/developer rollout, review token least-privilege guidance,
+- [x] Before CI/developer rollout, review token least-privilege guidance,
       optional remote MCP additions (default disabled), and add an MCP smoke
-      check to developer onboarding if needed.
+      check to developer onboarding if needed. (Token scope table added to
+      `docs/MCP.md`; `opencode.json` still configures only the three local
+      stdio servers with no remote entries; `scripts/check-mcp.sh` validates the
+      config offline and passes.)
 
 ## 7. Verification and reporting
 
@@ -145,9 +148,14 @@ checked.
       `docs/CT_REVIEW.md`.)
 - [x] Expand the Miri subset with an ML-DSA kernel/metadata run; keep the
       excluded heavy corpora and rejection loops documented.
-- [ ] Add an ML-KEM decapsulation fuzz target (arbitrary secret key and
+- [x] Add an ML-KEM decapsulation fuzz target (arbitrary secret key and
       ciphertext) and an incremental-XOF fuzz target; run short campaigns and
-      record results.
+      record results. (`verification/fuzz/fuzz_targets/mlkem_decaps.rs` covers
+      a fully arbitrary key plus a valid-key/arbitrary-secret-vector path;
+      `shake_incremental.rs` compares incremental and one-shot SHAKE256.
+      `PQCORE_FUZZ_SECONDS=15 scripts/run-fuzz-campaigns.sh mlkem_decaps
+      shake_incremental`: mlkem_decaps 1,762 execs / cov 637 / 0 crashes and
+      shake_incremental 67,688 execs / cov 72 / 0 crashes, no artifacts.)
 - [x] Extend the portability matrix: wasm32 and thumbv7em builds for every
       `no_std` crate, s390x checks for ML-KEM/entropy/SIMD/module.
 - [x] Add size budgets for ML-KEM, entropy, SIMD, and DRBG, and measure
@@ -224,11 +232,11 @@ checked.
 - Audited platform entropy coverage, documented the matrix in
   `docs/ENTROPY.md`, added a Windows `BCryptGenRandom` callback adapter, and
   added an aarch64 workspace cross-check to CI (local aarch64 check passes).
-- ctgrind harness extended to 15 scenarios in that pass (now 31) and passes in
-  debug and release; the informational timing harness reported |t| < 1 in that
-  run with no threshold enforced; ML-KEM stack measured at
-  <= 40 KiB against a 64 KiB budget.
-- Portability gate builds all 20 `no_std` crates for wasm32 and thumbv7em and
+- ctgrind harness extended to 15 scenarios in that pass (now 40 scenarios x
+  debug/release = 80 Valgrind runs) and passes in debug and release; the
+  informational timing harness reported |t| < 1 in that run with no threshold
+  enforced; ML-KEM stack measured at <= 40 KiB against a 64 KiB budget.
+- Portability gate builds all 28 `no_std` crates for wasm32 and thumbv7em and
   checks aarch64 and s390x; SBOM (`sbom/pqcore.spdx`) and a reproducible FFI
   static library (two clean builds, identical SHA-256) are verified.
 - Added `docs/SECURITY_ARGUMENT.md` mapping the FO/IND-CCA2 assumptions to
@@ -265,7 +273,22 @@ checked.
   `scripts/check-fast.sh` and `.githooks/pre-push` to the full gate, and added
   `scripts/install-git-hooks.sh`; installed the hooks locally
   (`core.hooksPath=.githooks`) so failing checks block commits and pushes.
-- Reconciled README/RESULTS/TODO counts and evidence (174 tests, 30 Kani
-  harnesses, 57 FIPS 202 vectors, 18 ctgrind scenarios / 36 runs, ML-KEM and
-  ML-DSA Wycheproof corpora, Miri/timing evidence) and added ML-DSA
-  zeroization audit rows.
+- Reconciled README/RESULTS/TODO counts and evidence (Kani, ctgrind, 57 FIPS
+  202 vectors, ML-KEM and ML-DSA Wycheproof corpora, Miri/timing evidence) and
+  added ML-DSA zeroization audit rows; the 2026-12-21 entry below carries the
+  current measured counts.
+- 2026-12-21: closed the remaining fuzz and MCP items. `mlkem_decaps` now runs
+  decapsulation with a valid key and arbitrary secret-vector/ciphertext bytes
+  (short inputs zero-padded) in addition to the fully arbitrary key path;
+  `PQCORE_FUZZ_SECONDS=15 scripts/run-fuzz-campaigns.sh mlkem_decaps
+  shake_incremental` passed with 0 crashes and no artifacts (numbers in the
+  checked item above). Tightened the fine-grained GitHub token scope table in
+  `docs/MCP.md`, confirmed no remote MCP server is configured, and added
+  `scripts/check-mcp.sh` (offline config validation; passes).
+- 2026-12-21 measured state: 40 registry algorithm rows (all `draft`), 68 Kani
+  harnesses (9 math, 6 hash, 8 ct, 3 secret, 28 ML-DSA, 5 HQC, 2 FN-DSA, 4 LMS,
+  3 XMSS), 40 ctgrind scenarios x 2 profiles = 80 Valgrind runs plus 17 gated /
+  4 recorded Callgrind scenarios, 28 `no_std` crates in the portability matrix
+  (wasm32 and thumbv7em builds, aarch64 workspace check, s390x checks), and 20
+  fuzz targets defined in `verification/fuzz/Cargo.toml` (14 in the default
+  campaign script). Nothing here is FIPS 140-3 validation.

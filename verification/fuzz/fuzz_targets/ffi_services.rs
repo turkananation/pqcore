@@ -10,15 +10,9 @@
 
 use libfuzzer_sys::fuzz_target;
 use pqcore_ffi::ffi::{pqcore_module_create, pqcore_module_destroy};
-use pqcore_ffi::mldsa::{
-    pqcore_mldsa44_keygen, pqcore_mldsa44_sign, pqcore_mldsa44_verify,
-};
-use pqcore_ffi::mlkem::{
-    pqcore_mlkem512_decaps, pqcore_mlkem512_encaps, pqcore_mlkem512_keygen,
-};
-use pqcore_ffi::types::{
-    PqcoreBuffer, PqcoreConstBuffer, PqcoreModule, PqcoreServiceOutput,
-};
+use pqcore_ffi::mldsa::{pqcore_mldsa44_keygen, pqcore_mldsa44_sign, pqcore_mldsa44_verify};
+use pqcore_ffi::mlkem::{pqcore_mlkem512_decaps, pqcore_mlkem512_encaps, pqcore_mlkem512_keygen};
+use pqcore_ffi::types::{PqcoreBuffer, PqcoreConstBuffer, PqcoreModule, PqcoreServiceOutput};
 
 fn handle(data: &[u8]) -> u64 {
     let mut bytes = [0_u8; 8];

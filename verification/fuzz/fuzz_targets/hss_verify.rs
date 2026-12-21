@@ -11,11 +11,7 @@ const MAX_SIGNATURE: usize = 75_000;
 
 fn fill(out: &mut [u8], data: &[u8], salt: u8) {
     for (index, byte) in out.iter_mut().enumerate() {
-        *byte = data
-            .get(index % data.len().max(1))
-            .copied()
-            .unwrap_or(0)
-            ^ salt;
+        *byte = data.get(index % data.len().max(1)).copied().unwrap_or(0) ^ salt;
     }
 }
 
