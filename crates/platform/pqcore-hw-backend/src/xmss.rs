@@ -140,6 +140,7 @@ pub trait XmssAccelerator {
     /// # Errors
     ///
     /// Rejects non-plain representations and propagates datapath failures.
+    #[allow(clippy::too_many_arguments)]
     fn chain_batch(
         &self,
         representation: KernelRepresentation,
@@ -159,6 +160,7 @@ pub trait XmssAccelerator {
     /// # Errors
     ///
     /// Rejects non-plain representations and propagates datapath failures.
+    #[allow(clippy::too_many_arguments)]
     fn ltree_batch(
         &self,
         representation: KernelRepresentation,
@@ -178,6 +180,7 @@ pub trait XmssAccelerator {
     /// # Errors
     ///
     /// Rejects non-plain representations and propagates datapath failures.
+    #[allow(clippy::too_many_arguments)]
     fn tree_hash_batch(
         &self,
         representation: KernelRepresentation,
@@ -244,14 +247,8 @@ impl<A: XmssAccelerator> XmssKernel for HwXmssKernel<A> {
         address: &[u8; 32],
         out: &mut [u8],
     ) -> Result<()> {
-        self.accelerator.prf_keygen(
-            KernelRepresentation::Plain,
-            hash,
-            key,
-            seed,
-            address,
-            out,
-        )
+        self.accelerator
+            .prf_keygen(KernelRepresentation::Plain, hash, key, seed, address, out)
     }
 
     fn chain_batch(

@@ -4,6 +4,7 @@ pqcore-hash
 pqcore-math
 pqcore-drbg
 pqcore-registry
+pqcore-abi
 pqcore-secret
 pqcore-module
 pqcore-mlkem

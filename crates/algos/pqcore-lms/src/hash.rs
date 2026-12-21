@@ -34,9 +34,7 @@ impl Hasher {
     pub fn new(hash: LmsHash) -> Result<Self> {
         match hash {
             LmsHash::Sha256 | LmsHash::Sha256_192 => Ok(Self::Sha256(Sha256::new())),
-            LmsHash::Shake256 | LmsHash::Shake256_192 => {
-                Shake256::new().map(Self::Shake256)
-            }
+            LmsHash::Shake256 | LmsHash::Shake256_192 => Shake256::new().map(Self::Shake256),
         }
     }
 

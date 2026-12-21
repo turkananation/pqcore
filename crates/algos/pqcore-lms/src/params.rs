@@ -164,6 +164,7 @@ impl LmsTreeParams {
     }
 
     /// Encoded LMS signature length `12 + n*(p + 1 + h)`.
+    #[allow(clippy::too_many_lines)]
     pub const fn signature_bytes(self) -> usize {
         match (self.ots.n(), self.ots.w(), self.height) {
             (32, 1, 1) => 8556,
@@ -356,79 +357,239 @@ macro_rules! lms_tree_set {
     };
 }
 
-lmots_set!(/// LMOTS_SHA256_N32_W1.
-    LmOtsSha256N32W1, 0x01, LmsHash::Sha256, 1);
-lmots_set!(/// LMOTS_SHA256_N32_W2.
-    LmOtsSha256N32W2, 0x02, LmsHash::Sha256, 2);
-lmots_set!(/// LMOTS_SHA256_N32_W4.
-    LmOtsSha256N32W4, 0x03, LmsHash::Sha256, 4);
-lmots_set!(/// LMOTS_SHA256_N32_W8.
-    LmOtsSha256N32W8, 0x04, LmsHash::Sha256, 8);
-lmots_set!(/// LMOTS_SHA256_N24_W1.
-    LmOtsSha256N24W1, 0x05, LmsHash::Sha256_192, 1);
-lmots_set!(/// LMOTS_SHA256_N24_W2.
-    LmOtsSha256N24W2, 0x06, LmsHash::Sha256_192, 2);
-lmots_set!(/// LMOTS_SHA256_N24_W4.
-    LmOtsSha256N24W4, 0x07, LmsHash::Sha256_192, 4);
-lmots_set!(/// LMOTS_SHA256_N24_W8.
-    LmOtsSha256N24W8, 0x08, LmsHash::Sha256_192, 8);
-lmots_set!(/// LMOTS_SHAKE_N32_W1.
-    LmOtsShakeN32W1, 0x09, LmsHash::Shake256, 1);
-lmots_set!(/// LMOTS_SHAKE_N32_W2.
-    LmOtsShakeN32W2, 0x0A, LmsHash::Shake256, 2);
-lmots_set!(/// LMOTS_SHAKE_N32_W4.
-    LmOtsShakeN32W4, 0x0B, LmsHash::Shake256, 4);
-lmots_set!(/// LMOTS_SHAKE_N32_W8.
-    LmOtsShakeN32W8, 0x0C, LmsHash::Shake256, 8);
-lmots_set!(/// LMOTS_SHAKE_N24_W1.
-    LmOtsShakeN24W1, 0x0D, LmsHash::Shake256_192, 1);
-lmots_set!(/// LMOTS_SHAKE_N24_W2.
-    LmOtsShakeN24W2, 0x0E, LmsHash::Shake256_192, 2);
-lmots_set!(/// LMOTS_SHAKE_N24_W4.
-    LmOtsShakeN24W4, 0x0F, LmsHash::Shake256_192, 4);
-lmots_set!(/// LMOTS_SHAKE_N24_W8.
-    LmOtsShakeN24W8, 0x10, LmsHash::Shake256_192, 8);
+lmots_set!(
+    /// LMOTS_SHA256_N32_W1.
+    LmOtsSha256N32W1,
+    0x01,
+    LmsHash::Sha256,
+    1
+);
+lmots_set!(
+    /// LMOTS_SHA256_N32_W2.
+    LmOtsSha256N32W2,
+    0x02,
+    LmsHash::Sha256,
+    2
+);
+lmots_set!(
+    /// LMOTS_SHA256_N32_W4.
+    LmOtsSha256N32W4,
+    0x03,
+    LmsHash::Sha256,
+    4
+);
+lmots_set!(
+    /// LMOTS_SHA256_N32_W8.
+    LmOtsSha256N32W8,
+    0x04,
+    LmsHash::Sha256,
+    8
+);
+lmots_set!(
+    /// LMOTS_SHA256_N24_W1.
+    LmOtsSha256N24W1,
+    0x05,
+    LmsHash::Sha256_192,
+    1
+);
+lmots_set!(
+    /// LMOTS_SHA256_N24_W2.
+    LmOtsSha256N24W2,
+    0x06,
+    LmsHash::Sha256_192,
+    2
+);
+lmots_set!(
+    /// LMOTS_SHA256_N24_W4.
+    LmOtsSha256N24W4,
+    0x07,
+    LmsHash::Sha256_192,
+    4
+);
+lmots_set!(
+    /// LMOTS_SHA256_N24_W8.
+    LmOtsSha256N24W8,
+    0x08,
+    LmsHash::Sha256_192,
+    8
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N32_W1.
+    LmOtsShakeN32W1,
+    0x09,
+    LmsHash::Shake256,
+    1
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N32_W2.
+    LmOtsShakeN32W2,
+    0x0A,
+    LmsHash::Shake256,
+    2
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N32_W4.
+    LmOtsShakeN32W4,
+    0x0B,
+    LmsHash::Shake256,
+    4
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N32_W8.
+    LmOtsShakeN32W8,
+    0x0C,
+    LmsHash::Shake256,
+    8
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N24_W1.
+    LmOtsShakeN24W1,
+    0x0D,
+    LmsHash::Shake256_192,
+    1
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N24_W2.
+    LmOtsShakeN24W2,
+    0x0E,
+    LmsHash::Shake256_192,
+    2
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N24_W4.
+    LmOtsShakeN24W4,
+    0x0F,
+    LmsHash::Shake256_192,
+    4
+);
+lmots_set!(
+    /// LMOTS_SHAKE_N24_W8.
+    LmOtsShakeN24W8,
+    0x10,
+    LmsHash::Shake256_192,
+    8
+);
 
-lms_tree_set!(/// LMS_SHA256_M32_H5.
-    LmsTreeSha256M32H5, 0x05, 5);
-lms_tree_set!(/// LMS_SHA256_M32_H10.
-    LmsTreeSha256M32H10, 0x06, 10);
-lms_tree_set!(/// LMS_SHA256_M32_H15.
-    LmsTreeSha256M32H15, 0x07, 15);
-lms_tree_set!(/// LMS_SHA256_M32_H20.
-    LmsTreeSha256M32H20, 0x08, 20);
-lms_tree_set!(/// LMS_SHA256_M32_H25.
-    LmsTreeSha256M32H25, 0x09, 25);
-lms_tree_set!(/// LMS_SHA256_M24_H5.
-    LmsTreeSha256M24H5, 0x0A, 5);
-lms_tree_set!(/// LMS_SHA256_M24_H10.
-    LmsTreeSha256M24H10, 0x0B, 10);
-lms_tree_set!(/// LMS_SHA256_M24_H15.
-    LmsTreeSha256M24H15, 0x0C, 15);
-lms_tree_set!(/// LMS_SHA256_M24_H20.
-    LmsTreeSha256M24H20, 0x0D, 20);
-lms_tree_set!(/// LMS_SHA256_M24_H25.
-    LmsTreeSha256M24H25, 0x0E, 25);
-lms_tree_set!(/// LMS_SHAKE_M32_H5.
-    LmsTreeShakeM32H5, 0x0F, 5);
-lms_tree_set!(/// LMS_SHAKE_M32_H10.
-    LmsTreeShakeM32H10, 0x10, 10);
-lms_tree_set!(/// LMS_SHAKE_M32_H15.
-    LmsTreeShakeM32H15, 0x11, 15);
-lms_tree_set!(/// LMS_SHAKE_M32_H20.
-    LmsTreeShakeM32H20, 0x12, 20);
-lms_tree_set!(/// LMS_SHAKE_M32_H25.
-    LmsTreeShakeM32H25, 0x13, 25);
-lms_tree_set!(/// LMS_SHAKE_M24_H5.
-    LmsTreeShakeM24H5, 0x14, 5);
-lms_tree_set!(/// LMS_SHAKE_M24_H10.
-    LmsTreeShakeM24H10, 0x15, 10);
-lms_tree_set!(/// LMS_SHAKE_M24_H15.
-    LmsTreeShakeM24H15, 0x16, 15);
-lms_tree_set!(/// LMS_SHAKE_M24_H20.
-    LmsTreeShakeM24H20, 0x17, 20);
-lms_tree_set!(/// LMS_SHAKE_M24_H25.
-    LmsTreeShakeM24H25, 0x18, 25);
+lms_tree_set!(
+    /// LMS_SHA256_M32_H5.
+    LmsTreeSha256M32H5,
+    0x05,
+    5
+);
+lms_tree_set!(
+    /// LMS_SHA256_M32_H10.
+    LmsTreeSha256M32H10,
+    0x06,
+    10
+);
+lms_tree_set!(
+    /// LMS_SHA256_M32_H15.
+    LmsTreeSha256M32H15,
+    0x07,
+    15
+);
+lms_tree_set!(
+    /// LMS_SHA256_M32_H20.
+    LmsTreeSha256M32H20,
+    0x08,
+    20
+);
+lms_tree_set!(
+    /// LMS_SHA256_M32_H25.
+    LmsTreeSha256M32H25,
+    0x09,
+    25
+);
+lms_tree_set!(
+    /// LMS_SHA256_M24_H5.
+    LmsTreeSha256M24H5,
+    0x0A,
+    5
+);
+lms_tree_set!(
+    /// LMS_SHA256_M24_H10.
+    LmsTreeSha256M24H10,
+    0x0B,
+    10
+);
+lms_tree_set!(
+    /// LMS_SHA256_M24_H15.
+    LmsTreeSha256M24H15,
+    0x0C,
+    15
+);
+lms_tree_set!(
+    /// LMS_SHA256_M24_H20.
+    LmsTreeSha256M24H20,
+    0x0D,
+    20
+);
+lms_tree_set!(
+    /// LMS_SHA256_M24_H25.
+    LmsTreeSha256M24H25,
+    0x0E,
+    25
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M32_H5.
+    LmsTreeShakeM32H5,
+    0x0F,
+    5
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M32_H10.
+    LmsTreeShakeM32H10,
+    0x10,
+    10
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M32_H15.
+    LmsTreeShakeM32H15,
+    0x11,
+    15
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M32_H20.
+    LmsTreeShakeM32H20,
+    0x12,
+    20
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M32_H25.
+    LmsTreeShakeM32H25,
+    0x13,
+    25
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M24_H5.
+    LmsTreeShakeM24H5,
+    0x14,
+    5
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M24_H10.
+    LmsTreeShakeM24H10,
+    0x15,
+    10
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M24_H15.
+    LmsTreeShakeM24H15,
+    0x16,
+    15
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M24_H20.
+    LmsTreeShakeM24H20,
+    0x17,
+    20
+);
+lms_tree_set!(
+    /// LMS_SHAKE_M24_H25.
+    LmsTreeShakeM24H25,
+    0x18,
+    25
+);
 
 /// The registry marker `LMS-SHA256-M32-H10`.
 ///
@@ -449,7 +610,9 @@ impl ParameterSet for LmsSha256M32H10 {
 
 #[cfg(test)]
 mod tests {
-    use super::{LmOtsParams, LmsHash, LmsSpec, LmOtsSet, LmsTreeSet, LmOtsSha256N32W1, LmsTreeSha256M32H5};
+    use super::{
+        LmOtsParams, LmOtsSet, LmOtsSha256N32W1, LmsHash, LmsSpec, LmsTreeSet, LmsTreeSha256M32H5,
+    };
 
     #[test]
     fn rfc_tables_match_every_combination() {
@@ -500,14 +663,8 @@ mod tests {
 
     #[test]
     fn marker_sizes_cover_the_range_in_the_plan() {
-        let min = super::LmsTreeParams::new(
-            LmOtsParams::new(LmsHash::Sha256_192, 8),
-            5,
-        );
-        let max = super::LmsTreeParams::new(
-            LmOtsParams::new(LmsHash::Sha256, 1),
-            25,
-        );
+        let min = super::LmsTreeParams::new(LmOtsParams::new(LmsHash::Sha256_192, 8), 5);
+        let max = super::LmsTreeParams::new(LmOtsParams::new(LmsHash::Sha256, 1), 25);
         assert_eq!(min.signature_bytes(), 780);
         assert_eq!(max.signature_bytes(), 9324);
     }

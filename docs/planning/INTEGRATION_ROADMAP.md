@@ -45,7 +45,7 @@ case-insensitively, with no depth limit. The only matches were the two
 | Path | `/home/turkananation/Projects/Rust/pqcore` |
 | Language | Rust, edition 2024, pinned toolchain (`rust-toolchain.toml`), workspace `rust-version = "1.100"`, resolver 3 |
 | Purpose | Pure-Rust post-quantum cryptography workspace with a single cryptographic boundary (`pqcore-module`), platform adapters, algorithm crates, SIMD/backend crates, hardware kernel seam, C ABI, tools, and registry pipeline. |
-| Current interfaces | C ABI v1 (`include/pqcore.h`, 13 exported functions; `pqcore_abi_version`); module lifecycle and SHA-256 / DRBG services over FFI; internal `Operational` typestate services for all hashes, HMAC, ML-KEM, and ML-DSA (SLH-DSA is implemented as an algorithm crate); `KernelAccelerator` / `NttKernel` hardware seam in `pqcore-hw-backend`; `Entropy` trait; `StateStore` scaffold for stateful signatures. |
+| Current interfaces | C ABI v1 (`include/pqcore.h`, 32 exported functions after the M1 service export; 13 at the M0 survey; `pqcore_abi_version`); module lifecycle, SHA-256 / DRBG, and ML-KEM/ML-DSA services over FFI; internal `Operational` typestate services for all hashes, HMAC, ML-KEM, and ML-DSA (SLH-DSA is implemented as an algorithm crate); `KernelAccelerator` / `NttKernel` hardware seam in `pqcore-hw-backend`; `Entropy` trait; `StateStore` scaffold for stateful signatures. |
 | License | Apache-2.0 (README: provisional; decision D-P1 remains open) |
 | Maturity | Active development, many commits. 30 workspace members (29 crates plus `xtask`). Registry has 40 algorithms, all rows `draft`. 288 workspace tests reported, 61 Kani harnesses defined (59 locally gated), 38 ctgrind scenarios, 16 gated Callgrind scenarios, Miri subset, Wycheproof corpora, SLH-DSA ACVP sample corpus, HQC KATs. Size budgets are **over budget** for `pqcore-hash` (.text 34,825 B vs 32,768 B). No RTL, no co-simulation harness, no masked implementation. |
 | Build/test | `cargo fmt`, `clippy -D warnings`, `cargo test --workspace --all-targets`, doc tests, `cargo doc -D warnings`, `scripts/check-{no-std,no-alloc,unsafe,hygiene,size,headers,ffi-smoke,miri,ctgrind,ct-counts,portability,stack,reproducible}.sh`, `cargo run -p xtask -- {registry-check,deps,hw-lint,trace,verify}`, Kani per crate. Release profile uses `panic = "abort"`, fat LTO, overflow checks. |
@@ -370,7 +370,7 @@ All four C ABIs share the same shape:
 | Header | `include/pqcore.h` | `include/pqverify.h` | `include/pqforge_hal.h` | `include/pqfoundry.h` |
 | Version function | `pqcore_abi_version` | `pqverify_abi_version` | `pqforge_hal_abi_version` | `pqfoundry_abi_version` |
 | ABI value | 1 | 1 | 1 | 1 |
-| Exported functions | 13 | 8 | 12 | 11 |
+| Exported functions | 32 | 8 | 12 | 11 |
 | Handle | `pqcore_module_t` (`uint64_t`) | `pqverify_engine_t *` | `pqforge_accelerator_t` (`uint64_t`) | `pqfoundry_ceremony_t` (`uint64_t`) |
 | Handle table | generation-checked | opaque pointer | 16 live, generation-checked | 16 live, generation-checked |
 | Error type | `pqcore_error_t` (8 B) | `pqverify_error_t` (8 B) | `pqforge_error_t` (8 B) | `pqfoundry_error_t` (8 B) |
@@ -381,17 +381,20 @@ All four C ABIs share the same shape:
 Concrete exported surface today:
 
 - pqcore: create/destroy/state/integrity_check/self_test/instantiate_drbg/
-  finalize/sha256/random_bytes/reseed/zeroize/last_error + abi_version.
+  finalize/declare_entropy_source/sha256/random_bytes/reseed/zeroize/last_error
+  + abi_version, plus ML-KEM-512/768/1024 keygen/encaps/decaps and
+  ML-DSA-44/65/87 keygen/sign/verify (M1).
 - pqverify: create/destroy/reset/push/finish/digest/sha3_256 + abi_version.
 - pqforge_hal: create/destroy/capabilities/status/submit/ring_push/ring_pop/
   ring_len/zeroize/shared_io_write/shared_io_read + abi_version.
 - pqfoundry: ceremony_create/destroy/begin/state/transcript_digest/submit/
   finalize/policy/audit_verify/audit_digest + abi_version.
 
-**Integration gap A:** pqcore's module exposes ML-KEM and ML-DSA services in
-Rust, but the C ABI exports none of them (it exports only SHA-256, DRBG, and
-lifecycle functions). Firmware or HAL callers cannot reach them until a new
-ABI version adds them.
+**Integration gap A (closed in M1):** pqcore's module exposed ML-KEM and
+ML-DSA services in Rust while the M0 C ABI exported none of them. The M1 work
+added all eighteen operations plus the entropy-source declaration, with
+generated headers, layout asserts, ABI tests, C smoke coverage, and a fuzz
+target. Every service still reports `NonApproved`.
 
 **Integration gap B:** pqverify's `pqverify_sha3_256` takes `uintptr_t` for the
 input length while every other length in the four ABIs is `u32`. A firmware

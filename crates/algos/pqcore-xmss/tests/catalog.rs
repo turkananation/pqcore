@@ -1,11 +1,26 @@
 //! Catalog coverage, round trips, and strict-codec negatives for XMSS.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects
+)]
+
 use pqcore_xmss::codec::{public_key, signature};
 use pqcore_xmss::params::{XmssHash, XmssSpec};
 use pqcore_xmss::xmss::{self, SecretKey};
 use pqcore_xmss::xmssmt;
 
-fn key(spec: XmssSpec, index: u64, root: &[u8; 32], s_xmss: &[u8; 32], seed: &[u8; 32]) -> SecretKey {
+fn key(
+    spec: XmssSpec,
+    index: u64,
+    root: &[u8; 32],
+    s_xmss: &[u8; 32],
+    seed: &[u8; 32],
+) -> SecretKey {
     let mut sk_prf = [0_u8; 32];
     let n = spec.hash.n();
     sk_prf[..n].fill(0x22);
@@ -38,18 +53,27 @@ fn run(spec: XmssSpec) {
     let key = key(spec, index, &root, &s_xmss, &seed);
     let mut sig = vec![0_u8; spec.signature_bytes()];
     if spec.layers == 1 {
-        xmss::sign(spec, &key, index, b"catalog", &mut sig).unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
-        xmss::verify(spec, &public_key_bytes, b"catalog", &sig).unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
+        xmss::sign(spec, &key, index, b"catalog", &mut sig)
+            .unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
+        xmss::verify(spec, &public_key_bytes, b"catalog", &sig)
+            .unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
         xmss::verify(spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
     } else {
-        xmssmt::sign(spec, &key, index, b"catalog", &mut sig).unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
-        xmssmt::verify(spec, &public_key_bytes, b"catalog", &sig).unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
+        xmssmt::sign(spec, &key, index, b"catalog", &mut sig)
+            .unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
+        xmssmt::verify(spec, &public_key_bytes, b"catalog", &sig)
+            .unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
         xmssmt::verify(spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
     }
     let parsed = signature(&sig, spec).expect("parse sig");
     assert_eq!(parsed.index, index);
     // Tampering with each field class is rejected.
-    for offset in [0_usize, spec.index_bytes(), spec.index_bytes() + n, sig.len() - 1] {
+    for offset in [
+        0_usize,
+        spec.index_bytes(),
+        spec.index_bytes() + n,
+        sig.len() - 1,
+    ] {
         let mut bad = sig.clone();
         if let Some(byte) = bad.get_mut(offset) {
             *byte ^= 0x01;
@@ -77,7 +101,11 @@ fn all_44_catalog_entries_have_exact_metadata() {
         );
         assert_eq!(
             spec.index_bytes(),
-            if spec.layers == 1 { 4 } else { (spec.height + 7) / 8 }
+            if spec.layers == 1 {
+                4
+            } else {
+                spec.height.div_ceil(8)
+            }
         );
         assert_eq!(spec.wots().len(), if n == 32 { 67 } else { 51 });
         assert_eq!(spec.secret_key_bytes(), spec.index_bytes() + 4 * n);

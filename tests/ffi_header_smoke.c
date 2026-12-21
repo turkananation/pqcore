@@ -12,10 +12,23 @@ _Static_assert(sizeof(pqcore_service_output_t) == 8, "service output must be 8 b
 _Static_assert(offsetof(pqcore_service_output_t, reserved) == 1, "service reserved offset");
 _Static_assert(offsetof(pqcore_service_output_t, written) == 4, "service written offset");
 _Static_assert(sizeof(pqcore_module_t) == 8, "handle must be 64 bits");
+_Static_assert(sizeof(pqcore_buffer_t) == sizeof(uintptr_t) + 8, "buffer descriptor size");
+_Static_assert(offsetof(pqcore_buffer_t, data) == 0, "buffer data offset");
+_Static_assert(offsetof(pqcore_buffer_t, len) == sizeof(uintptr_t), "buffer len offset");
+_Static_assert(offsetof(pqcore_buffer_t, reserved) == sizeof(uintptr_t) + 4, "buffer reserved");
+_Static_assert(sizeof(pqcore_const_buffer_t) == sizeof(uintptr_t) + 8, "const buffer size");
+_Static_assert(offsetof(pqcore_const_buffer_t, data) == 0, "const buffer data offset");
 _Static_assert(PQCORE_OK == 0, "success status must be zero");
 _Static_assert(PQCORE_STATE_UNINITIALIZED == 0, "state values are stable");
 _Static_assert(PQCORE_STATE_ERROR == 3, "state values are stable");
 _Static_assert(PQCORE_ABI_VERSION == 1, "ABI version is stable");
+_Static_assert(PQCORE_MLKEM512_ENCAPSULATION_KEY_BYTES == 800, "ML-KEM-512 key size");
+_Static_assert(PQCORE_MLKEM512_DECAPSULATION_KEY_BYTES == 1632, "ML-KEM-512 secret size");
+_Static_assert(PQCORE_MLKEM512_CIPHERTEXT_BYTES == 768, "ML-KEM-512 ciphertext size");
+_Static_assert(PQCORE_MLKEM_SHARED_SECRET_BYTES == 32, "ML-KEM shared secret size");
+_Static_assert(PQCORE_MLDSA44_PUBLIC_KEY_BYTES == 1312, "ML-DSA-44 public key size");
+_Static_assert(PQCORE_MLDSA44_SECRET_KEY_BYTES == 2560, "ML-DSA-44 secret key size");
+_Static_assert(PQCORE_MLDSA44_SIGNATURE_BYTES == 2420, "ML-DSA-44 signature size");
 
 static const uint8_t IMAGE[] = "pqcore-ffi-image";
 static const uint8_t IMAGE_DIGEST[32] = {
@@ -67,6 +80,39 @@ int main(void) {
     error = pqcore_module_random_bytes(handle, random, (uint32_t)sizeof random, &random_service);
     assert(error.code == PQCORE_OK);
     assert(random_service.written == 32);
+
+    error = pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_TEST_MOCK, 256);
+    assert(error.code == PQCORE_OK);
+
+    uint8_t kem_ek[PQCORE_MLKEM512_ENCAPSULATION_KEY_BYTES];
+    uint8_t kem_dk[PQCORE_MLKEM512_DECAPSULATION_KEY_BYTES];
+    pqcore_buffer_t ek_out = {kem_ek, PQCORE_MLKEM512_ENCAPSULATION_KEY_BYTES, 0};
+    pqcore_buffer_t dk_out = {kem_dk, PQCORE_MLKEM512_DECAPSULATION_KEY_BYTES, 0};
+    pqcore_service_output_t kem_service = {0, {0, 0, 0}, 0};
+    error = pqcore_mlkem512_keygen(handle, ek_out, dk_out, &kem_service);
+    assert(error.code == PQCORE_OK);
+    assert(kem_service.written == 2432);
+
+    uint8_t kem_ct[PQCORE_MLKEM512_CIPHERTEXT_BYTES];
+    uint8_t kem_shared[PQCORE_MLKEM_SHARED_SECRET_BYTES];
+    uint8_t kem_recovered[PQCORE_MLKEM_SHARED_SECRET_BYTES];
+    pqcore_const_buffer_t ek_in = {kem_ek, PQCORE_MLKEM512_ENCAPSULATION_KEY_BYTES, 0};
+    pqcore_buffer_t ct_out = {kem_ct, PQCORE_MLKEM512_CIPHERTEXT_BYTES, 0};
+    pqcore_buffer_t shared_out = {kem_shared, PQCORE_MLKEM_SHARED_SECRET_BYTES, 0};
+    error = pqcore_mlkem512_encaps(handle, ek_in, ct_out, shared_out, &kem_service);
+    assert(error.code == PQCORE_OK);
+    assert(kem_service.written == 800);
+
+    pqcore_const_buffer_t dk_in = {kem_dk, PQCORE_MLKEM512_DECAPSULATION_KEY_BYTES, 0};
+    pqcore_const_buffer_t ct_in = {kem_ct, PQCORE_MLKEM512_CIPHERTEXT_BYTES, 0};
+    pqcore_buffer_t recovered_out = {kem_recovered, PQCORE_MLKEM_SHARED_SECRET_BYTES, 0};
+    error = pqcore_mlkem512_decaps(handle, dk_in, ct_in, recovered_out, &kem_service);
+    assert(error.code == PQCORE_OK);
+    assert(kem_service.written == PQCORE_MLKEM_SHARED_SECRET_BYTES);
+    assert(memcmp(kem_shared, kem_recovered, sizeof kem_shared) == 0);
+    memset(kem_dk, 0, sizeof kem_dk);
+    memset(kem_shared, 0, sizeof kem_shared);
+    memset(kem_recovered, 0, sizeof kem_recovered);
 
     assert(pqcore_module_zeroize(handle).code == PQCORE_OK);
     assert(pqcore_module_destroy(handle).code == PQCORE_OK);

@@ -25,8 +25,8 @@
 
 pub mod fndsa;
 pub mod hqc;
-pub mod lms;
 pub mod keccak;
+pub mod lms;
 pub mod mldsa;
 pub mod mlkem;
 pub mod slhdsa;

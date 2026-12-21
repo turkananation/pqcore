@@ -198,9 +198,7 @@ impl StateRecord {
             let offset = 55_usize.saturating_add(level.saturating_mul(4));
             put(out, offset, &value.to_be_bytes());
         }
-        let header = out
-            .get(..TAG_OFFSET)
-            .ok_or(Error::internal(DETAIL_STATE))?;
+        let header = out.get(..TAG_OFFSET).ok_or(Error::internal(DETAIL_STATE))?;
         let tag = hmac_sha256(device_key, header)?;
         put(out, TAG_OFFSET, &tag);
         Ok(())
@@ -378,7 +376,8 @@ impl<S: StateStore> Journal<S> {
             params,
             key_id: *key_id,
             generation: 0,
-            levels: u8::try_from(heights.len()).map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
+            levels: u8::try_from(heights.len())
+                .map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
             index: *counter.index(),
             exhausted: false,
         };
@@ -535,7 +534,9 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
             PARAMS_LMS,
             key_id,
             device_key,
-            heights.get(..spec.levels()).ok_or(Error::invalid_argument(DETAIL_STATE))?,
+            heights
+                .get(..spec.levels())
+                .ok_or(Error::invalid_argument(DETAIL_STATE))?,
         )?;
         if journal.levels() != spec.levels() {
             return Err(Error::invalid_state(DETAIL_STATE));
@@ -574,7 +575,9 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
             PARAMS_LMS,
             key_id,
             device_key,
-            heights.get(..spec.levels()).ok_or(Error::invalid_argument(DETAIL_STATE))?,
+            heights
+                .get(..spec.levels())
+                .ok_or(Error::invalid_argument(DETAIL_STATE))?,
         )?;
         Ok(Self {
             journal,
@@ -629,11 +632,9 @@ impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
             return Err(Error::invalid_argument(DETAIL_RESERVATION));
         }
         let mut seed_refs: [&[u8]; MAX_LEVELS] = [&[]; MAX_LEVELS];
-        for level in 0..MAX_LEVELS {
-            if let Some(secret) = self.seeds.get(level) {
-                if let Some(slot) = seed_refs.get_mut(level) {
-                    *slot = secret.as_secret_slice();
-                }
+        for (level, secret) in self.seeds.iter().enumerate() {
+            if let Some(slot) = seed_refs.get_mut(level) {
+                *slot = secret.as_secret_slice();
             }
         }
         let kernel = PortableLmsKernel::new();
@@ -659,6 +660,7 @@ impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
 /// # Errors
 ///
 /// Rejects a multi-level reservation and propagates signing failures.
+#[allow(clippy::too_many_arguments)]
 pub fn sign_single_level<K: LmsKernel>(
     kernel: &K,
     spec: LmsSpec,

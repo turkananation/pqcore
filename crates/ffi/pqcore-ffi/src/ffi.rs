@@ -7,11 +7,19 @@ use core::slice;
 
 use pqcore_module::Module;
 use pqcore_module::integrity::SliceIntegrityRegion;
-use pqcore_types::{Entropy, Result};
+use pqcore_types::{Entropy, EntropyDeclaration, EntropySourceClass, Result};
 
 use crate::error::{DETAIL_NULL_POINTER, PqcoreError};
 use crate::handle::{self, with_entry};
-use crate::types::{PQCORE_ABI_VERSION, PqcoreModule, PqcoreServiceOutput};
+use crate::types::{
+    PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_HARDWARE_TRNG, PQCORE_ENTROPY_CLASS_HYBRID,
+    PQCORE_ENTROPY_CLASS_OS_CSPRNG, PQCORE_ENTROPY_CLASS_QRNG, PQCORE_ENTROPY_CLASS_TEST_MOCK,
+    PqcoreBuffer, PqcoreConstBuffer, PqcoreModule, PqcoreServiceOutput,
+};
+
+const DETAIL_BUFFER_LENGTH: u32 = 0x1301;
+const DETAIL_BUFFER_RESERVED: u32 = 0x1302;
+const DETAIL_ENTROPY_CLASS: u32 = 0x1303;
 
 fn to_c(result: Result<()>) -> PqcoreError {
     match result {
@@ -47,7 +55,7 @@ unsafe fn write_bytes(out: *mut u8, source: &[u8]) -> PqcoreError {
 /// # Safety
 ///
 /// `pointer` must be valid for `length` reads when non-zero.
-unsafe fn input<'a>(pointer: *const u8, length: usize) -> Result<&'a [u8]> {
+pub(crate) unsafe fn input<'a>(pointer: *const u8, length: usize) -> Result<&'a [u8]> {
     if length == 0 {
         return Ok(&[]);
     }
@@ -61,7 +69,7 @@ unsafe fn input<'a>(pointer: *const u8, length: usize) -> Result<&'a [u8]> {
 /// # Safety
 ///
 /// `pointer` must be valid for `length` writes and `length` must be non-zero.
-unsafe fn output<'a>(pointer: *mut u8, length: usize) -> Result<&'a mut [u8]> {
+pub(crate) unsafe fn output<'a>(pointer: *mut u8, length: usize) -> Result<&'a mut [u8]> {
     if length == 0 {
         return Err(pqcore_types::Error::invalid_length(DETAIL_NULL_POINTER));
     }
@@ -70,6 +78,72 @@ unsafe fn output<'a>(pointer: *mut u8, length: usize) -> Result<&'a mut [u8]> {
     }
     // SAFETY: the caller guarantees `pointer` is valid for `length` writes.
     Ok(unsafe { slice::from_raw_parts_mut(pointer, length) })
+}
+
+fn descriptor_length(len: u32) -> Result<usize> {
+    usize::try_from(len).map_err(|_| pqcore_types::Error::invalid_length(DETAIL_BUFFER_LENGTH))
+}
+
+/// Borrows a caller-owned input descriptor of exactly `expected` bytes.
+///
+/// # Safety
+///
+/// `buffer.data` must be valid for `buffer.len` reads when non-zero, and the
+/// returned slice must not outlive the caller's buffer.
+pub(crate) unsafe fn input_buffer<'a>(
+    buffer: PqcoreConstBuffer,
+    expected: usize,
+) -> Result<&'a [u8]> {
+    if buffer.reserved != 0 {
+        return Err(pqcore_types::Error::invalid_argument(
+            DETAIL_BUFFER_RESERVED,
+        ));
+    }
+    let length = descriptor_length(buffer.len)?;
+    if length != expected {
+        return Err(pqcore_types::Error::invalid_length(DETAIL_BUFFER_LENGTH));
+    }
+    // SAFETY: forwarded from the caller; `input` checks null and length zero.
+    unsafe { input(buffer.data, length) }
+}
+
+/// Borrows a caller-owned input descriptor of any length.
+///
+/// # Safety
+///
+/// Same as [`input_buffer`].
+pub(crate) unsafe fn input_buffer_any<'a>(buffer: PqcoreConstBuffer) -> Result<&'a [u8]> {
+    if buffer.reserved != 0 {
+        return Err(pqcore_types::Error::invalid_argument(
+            DETAIL_BUFFER_RESERVED,
+        ));
+    }
+    let length = descriptor_length(buffer.len)?;
+    // SAFETY: forwarded from the caller.
+    unsafe { input(buffer.data, length) }
+}
+
+/// Borrows a caller-owned output descriptor of exactly `expected` bytes.
+///
+/// # Safety
+///
+/// `buffer.data` must be valid for `buffer.len` writes and must not alias any
+/// other live buffer for the duration of the returned slice.
+pub(crate) unsafe fn output_buffer<'a>(
+    buffer: PqcoreBuffer,
+    expected: usize,
+) -> Result<&'a mut [u8]> {
+    if buffer.reserved != 0 {
+        return Err(pqcore_types::Error::invalid_argument(
+            DETAIL_BUFFER_RESERVED,
+        ));
+    }
+    let length = descriptor_length(buffer.len)?;
+    if length != expected {
+        return Err(pqcore_types::Error::invalid_length(DETAIL_BUFFER_LENGTH));
+    }
+    // SAFETY: forwarded from the caller; `output` rejects null and zero length.
+    unsafe { output(buffer.data, length) }
 }
 
 struct SliceEntropy<'a> {
@@ -219,6 +293,33 @@ pub unsafe extern "C" fn pqcore_module_instantiate_drbg(
 #[unsafe(no_mangle)]
 pub extern "C" fn pqcore_module_finalize(handle: PqcoreModule) -> PqcoreError {
     to_c(with_entry(handle, |entry| entry.module.finalize()))
+}
+
+/// Declares the entropy source used to seed the module DRBG.
+///
+/// The declaration is an integrator attestation, not an assessment by the
+/// module. Key generation refuses to run without a sufficient declaration.
+#[unsafe(no_mangle)]
+pub extern "C" fn pqcore_module_declare_entropy_source(
+    handle: PqcoreModule,
+    source_class: u8,
+    assessed_min_entropy_bits: u16,
+) -> PqcoreError {
+    let class = match source_class {
+        PQCORE_ENTROPY_CLASS_OS_CSPRNG => EntropySourceClass::OsCsprng,
+        PQCORE_ENTROPY_CLASS_HARDWARE_TRNG => EntropySourceClass::HardwareTrng,
+        PQCORE_ENTROPY_CLASS_QRNG => EntropySourceClass::Qrng,
+        PQCORE_ENTROPY_CLASS_HYBRID => EntropySourceClass::Hybrid,
+        PQCORE_ENTROPY_CLASS_TEST_MOCK => EntropySourceClass::TestMock,
+        _ => return PqcoreError::invalid_argument(DETAIL_ENTROPY_CLASS),
+    };
+    let declaration = match EntropyDeclaration::new(class, assessed_min_entropy_bits) {
+        Ok(declaration) => declaration,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    to_c(with_entry(handle, |entry| {
+        entry.module.declare_entropy_source(declaration)
+    }))
 }
 
 /// Computes SHA-256 over `input_data`.

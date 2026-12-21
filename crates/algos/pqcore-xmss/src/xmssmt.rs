@@ -50,6 +50,7 @@ pub fn encode_public_key(spec: XmssSpec, root: &[u8], seed: &[u8], out: &mut [u8
 ///
 /// Rejects an out-of-range index or wrong buffers and propagates hash
 /// failures.
+#[allow(clippy::indexing_slicing, clippy::too_many_lines)]
 pub fn sign(
     spec: XmssSpec,
     key: &SecretKey,
@@ -132,9 +133,7 @@ pub fn sign(
             .copy_from_slice(digest);
     }
     for layer in 0..u32::try_from(spec.layers).unwrap_or(1) {
-        let reduced_len = len
-            .saturating_add(usize::try_from(height).unwrap_or(0))
-            .saturating_mul(n);
+        let reduced_len = len.saturating_add(height).saturating_mul(n);
         let target = out
             .get_mut(offset..offset.saturating_add(reduced_len))
             .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
@@ -186,6 +185,7 @@ pub fn sign(
 ///
 /// Returns an authentication error for an invalid signature and rejects
 /// malformed encodings.
+#[allow(clippy::too_many_lines)]
 pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
     let n = spec.hash.n();
     let len = spec.wots().len();
@@ -238,15 +238,13 @@ pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8
             .copy_from_slice(digest);
     }
     for layer in 0..u32::try_from(spec.layers).unwrap_or(1) {
-        let reduced_len = len
-            .saturating_add(usize::try_from(height).unwrap_or(0))
-            .saturating_mul(n);
+        let reduced_len = len.saturating_add(height).saturating_mul(n);
         let ots = slice(signature, offset, len.saturating_mul(n))
             .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
         let auth = slice(
             signature,
             offset.saturating_add(len.saturating_mul(n)),
-            usize::try_from(height).unwrap_or(0).saturating_mul(n),
+            height.saturating_mul(n),
         )
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
         let computed = root_from_sig(
@@ -320,6 +318,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn multi_tree_roundtrip_for_every_hash() {
         for hash in XmssHash::ALL {
             let spec = small(hash);

@@ -36,9 +36,7 @@ fn lmots_checksum_no_overflow() {
     let params = LmOtsParams::new(crate::params::LmsHash::Sha256, w);
     let value = u32::from(checksum(&digest, params));
     let digits = 32_u32 * 8 / w;
-    let maximum = digits
-        .wrapping_mul(width_max(w))
-        .wrapping_shl(params.ls());
+    let maximum = digits.wrapping_mul(width_max(w)).wrapping_shl(params.ls());
     assert!(value <= maximum);
 }
 
@@ -82,19 +80,15 @@ fn level_counter_never_wraps() {
 // REQ: PQC-ALG-004
 #[kani::proof]
 fn hss_signature_length_never_overflows() {
-    let levels: usize = kani::any();
-    kani::assume(levels >= 1 && levels <= 8);
+    // Maximum encoded HSS signature: L = 8, every LMS signature at its
+    // largest approved size, and seven nested public keys.
     let mut total = 4_usize;
-    for _ in 0..levels {
-        let Some(next) = total.checked_add(9324) else {
-            assert!(false);
-            return;
-        };
-        let Some(next) = next.checked_add(56) else {
-            assert!(false);
-            return;
-        };
-        total = next;
+    for level in 0..8_usize {
+        total = total.saturating_add(9324);
+        if level < 7 {
+            total = total.saturating_add(56);
+        }
     }
     assert!(total <= 75_000);
+    assert_eq!(total, 74_988);
 }

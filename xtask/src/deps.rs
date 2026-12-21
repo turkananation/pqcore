@@ -20,6 +20,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         &["pqcore-types", "pqcore-ct", "pqcore-secret", "pqcore-hash"],
     ),
     ("pqcore-registry", &["pqcore-types"]),
+    ("pqcore-abi", &[]),
     (
         "pqcore-mlkem",
         &[
@@ -147,7 +148,15 @@ const ALLOWED: &[(&str, &[&str])] = &[
         "pqcore-keccak-simd",
         &["pqcore-types", "pqcore-hash", "pqcore-secret"],
     ),
-    ("pqcore-ffi", &["pqcore-types", "pqcore-module"]),
+    (
+        "pqcore-ffi",
+        &[
+            "pqcore-types",
+            "pqcore-module",
+            "pqcore-abi",
+            "pqcore-secret",
+        ],
+    ),
     ("pqcore-ref", &["pqcore-types"]),
     (
         "pqcore-vectors",
@@ -167,7 +176,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
 fn manifest_path(name: &str) -> String {
     match name {
         "pqcore-types" | "pqcore-ct" | "pqcore-hash" | "pqcore-math" | "pqcore-drbg"
-        | "pqcore-registry" => format!("crates/core/{name}/Cargo.toml"),
+        | "pqcore-registry" | "pqcore-abi" => format!("crates/core/{name}/Cargo.toml"),
         "pqcore-secret" => format!("crates/secret/{name}/Cargo.toml"),
         "pqcore-mlkem" | "pqcore-mldsa" | "pqcore-slhdsa" | "pqcore-lms" | "pqcore-xmss" => {
             format!("crates/algos/{name}/Cargo.toml")

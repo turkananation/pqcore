@@ -89,8 +89,8 @@ impl LmsKernel for SimdLmsKernel {
                         continue;
                     }
                     let offset = index.wrapping_mul(n);
-                    let start = u32::from(starts.get(index).copied().unwrap_or(0))
-                        .wrapping_add(position);
+                    let start =
+                        u32::from(starts.get(index).copied().unwrap_or(0)).wrapping_add(position);
                     let chain = chains.get(index).copied().unwrap_or(0);
                     portable.chain_batch(
                         params,
@@ -132,9 +132,7 @@ impl LmsKernel for SimdLmsKernel {
             for lane in 0..group_len {
                 let index = group.wrapping_add(lane);
                 let offset = index.wrapping_mul(n);
-                let left = children
-                    .get(offset..offset.wrapping_add(n))
-                    .unwrap_or(&[]);
+                let left = children.get(offset..offset.wrapping_add(n)).unwrap_or(&[]);
                 let right_offset = children.len().wrapping_div(2).wrapping_add(offset);
                 let right = children
                     .get(right_offset..right_offset.wrapping_add(n))
@@ -143,7 +141,7 @@ impl LmsKernel for SimdLmsKernel {
                 if let Some(target) = children_pair.get_mut(..n) {
                     target.copy_from_slice(left);
                 }
-                if let Some(target) = children_pair.get_mut(n..2 * n) {
+                if let Some(target) = children_pair.get_mut(n..n.saturating_mul(2)) {
                     target.copy_from_slice(right);
                 }
                 portable.tree_hash_batch(
@@ -151,7 +149,7 @@ impl LmsKernel for SimdLmsKernel {
                     id,
                     nodes.get(index..index.wrapping_add(1)).unwrap_or(&[]),
                     domains.get(index..index.wrapping_add(1)).unwrap_or(&[]),
-                    children_pair.get(..2 * n).unwrap_or(&[]),
+                    children_pair.get(..n.saturating_mul(2)).unwrap_or(&[]),
                     outputs
                         .get_mut(offset..offset.wrapping_add(n))
                         .unwrap_or(&mut []),

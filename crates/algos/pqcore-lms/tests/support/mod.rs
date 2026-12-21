@@ -31,14 +31,6 @@ impl Json {
         }
     }
 
-    /// Returns an array element.
-    pub(crate) fn at(&self, index: usize) -> Option<&Json> {
-        match self {
-            Self::Array(items) => items.get(index),
-            _ => None,
-        }
-    }
-
     /// Iterates an array.
     pub(crate) fn items(&self) -> &[Json] {
         match self {

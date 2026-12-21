@@ -65,6 +65,7 @@ pub trait LmsAccelerator {
     /// # Errors
     ///
     /// Rejects non-plain representations and propagates datapath failures.
+    #[allow(clippy::too_many_arguments)]
     fn chain_batch(
         &self,
         representation: KernelRepresentation,
@@ -85,6 +86,7 @@ pub trait LmsAccelerator {
     /// # Errors
     ///
     /// Rejects non-plain representations and propagates datapath failures.
+    #[allow(clippy::too_many_arguments)]
     fn tree_hash_batch(
         &self,
         representation: KernelRepresentation,

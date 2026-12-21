@@ -4,7 +4,26 @@
 LIBRARY pqcore_ffi
 EXPORTS
     pqcore_abi_version
+    pqcore_mldsa44_keygen
+    pqcore_mldsa44_sign
+    pqcore_mldsa44_verify
+    pqcore_mldsa65_keygen
+    pqcore_mldsa65_sign
+    pqcore_mldsa65_verify
+    pqcore_mldsa87_keygen
+    pqcore_mldsa87_sign
+    pqcore_mldsa87_verify
+    pqcore_mlkem1024_decaps
+    pqcore_mlkem1024_encaps
+    pqcore_mlkem1024_keygen
+    pqcore_mlkem512_decaps
+    pqcore_mlkem512_encaps
+    pqcore_mlkem512_keygen
+    pqcore_mlkem768_decaps
+    pqcore_mlkem768_encaps
+    pqcore_mlkem768_keygen
     pqcore_module_create
+    pqcore_module_declare_entropy_source
     pqcore_module_destroy
     pqcore_module_finalize
     pqcore_module_instantiate_drbg

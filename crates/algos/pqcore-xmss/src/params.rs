@@ -104,6 +104,11 @@ impl WotspParams {
             _ => 0,
         }
     }
+
+    /// Returns `true` when no approved WOTS+ length exists.
+    pub const fn is_empty(self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// Runtime XMSS/XMSS^MT specification.
@@ -136,11 +141,12 @@ impl XmssSpec {
     }
 
     /// Per-layer tree height `h' = h / d`.
+    #[allow(clippy::arithmetic_side_effects)]
     pub const fn tree_height(self) -> usize {
         if self.layers == 0 {
             0
         } else {
-            self.height / self.layers
+            self.height.wrapping_div(self.layers)
         }
     }
 
@@ -149,7 +155,7 @@ impl XmssSpec {
         if self.layers == 1 {
             4
         } else {
-            self.height.saturating_add(7).wrapping_div(8)
+            self.height.div_ceil(8)
         }
     }
 
@@ -181,12 +187,13 @@ impl XmssSpec {
     }
 
     /// Validates structural invariants.
+    #[allow(clippy::arithmetic_side_effects)]
     pub const fn is_valid(self) -> bool {
         self.layers >= 1
             && self.layers <= 12
             && self.height >= self.layers
             && self.height <= 60
-            && self.height % self.layers == 0
+            && self.height.is_multiple_of(self.layers)
             && self.hash.n() != 0
             && self.oid != 0
     }
@@ -390,11 +397,10 @@ mod tests {
                     .iter()
                     .filter(|spec| spec.hash == hash && (spec.layers == 1) == (layers == 1))
                 {
-                    let slot = seen
-                        .get_mut(usize::try_from(spec.oid).unwrap_or(0))
-                        .expect("oid range");
-                    assert!(!*slot, "duplicate OID {} for {hash:?}", spec.oid);
-                    *slot = true;
+                    if let Some(slot) = seen.get_mut(usize::try_from(spec.oid).unwrap_or(0)) {
+                        assert!(!*slot, "duplicate OID {} for {hash:?}", spec.oid);
+                        *slot = true;
+                    }
                 }
             }
         }

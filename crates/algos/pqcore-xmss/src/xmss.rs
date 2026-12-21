@@ -136,7 +136,7 @@ pub fn encode_public_key(spec: XmssSpec, root: &[u8], seed: &[u8], out: &mut [u8
 /// # Errors
 ///
 /// Rejects a wrong length.
-pub fn decode_public_key<'a>(public_key: &'a [u8], n: usize) -> Result<(u32, &'a [u8], &'a [u8])> {
+pub fn decode_public_key(public_key: &[u8], n: usize) -> Result<(u32, &[u8], &[u8])> {
     if public_key.len() != 4_usize.saturating_add(n.saturating_mul(2)) {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
@@ -153,6 +153,7 @@ pub fn decode_public_key<'a>(public_key: &'a [u8], n: usize) -> Result<(u32, &'a
 /// # Errors
 ///
 /// Rejects an out-of-range leaf and propagates hash failures.
+#[allow(clippy::too_many_arguments)]
 pub fn sign_tree(
     spec: XmssSpec,
     s_xmss: &[u8],
@@ -196,6 +197,7 @@ pub fn sign_tree(
 /// # Errors
 ///
 /// Rejects wrong lengths and propagates hash failures.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn root_from_sig(
     spec: XmssSpec,
     digest: &[u8],
@@ -208,7 +210,7 @@ pub fn root_from_sig(
 ) -> Result<[u8; 32]> {
     let n = spec.hash.n();
     let len = spec.wots().len();
-    let height = usize::try_from(spec.tree_height()).unwrap_or(0);
+    let height = spec.tree_height();
     if ots_sig.len() != len.saturating_mul(n)
         || auth.len() != height.saturating_mul(n)
         || u64::from(index_leaf)
@@ -314,6 +316,7 @@ fn address_tree_index(index_leaf: u32, level: usize, right: bool) -> Result<u32>
 /// # Errors
 ///
 /// Rejects an out-of-range index, wrong buffers, or hash failures.
+#[allow(clippy::indexing_slicing, clippy::too_many_lines)]
 pub fn sign(
     spec: XmssSpec,
     key: &SecretKey,
@@ -426,7 +429,7 @@ pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8
     let len = spec.wots().len();
     let ots = slice(signature, 4_usize.saturating_add(n), len.saturating_mul(n))
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
-    let height = usize::try_from(spec.tree_height()).unwrap_or(0);
+    let height = spec.tree_height();
     let auth = slice(
         signature,
         4_usize
@@ -463,6 +466,7 @@ pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8
 /// # Errors
 ///
 /// Rejects wrong lengths and propagates hash failures.
+#[allow(clippy::too_many_arguments)]
 pub fn root_from_signature(
     spec: XmssSpec,
     digest: &[u8],
@@ -516,6 +520,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn sign_verify_roundtrip_for_every_hash() {
         for hash in XmssHash::ALL {
             let spec = small(hash);

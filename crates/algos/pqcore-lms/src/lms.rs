@@ -82,32 +82,27 @@ impl TreeCache {
             return Err(Error::internal(DETAIL_RANGE));
         }
         for q in 0..leaves {
-            let node_num = leaves
-                .checked_add(q)
-                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let node_num = leaves.checked_add(q).ok_or(Error::internal(DETAIL_RANGE))?;
             let q_u32 = u32::try_from(q).map_err(|_| Error::internal(DETAIL_RANGE))?;
             let offset = node_num
                 .checked_sub(1)
                 .and_then(|value| value.checked_mul(n))
                 .ok_or(Error::internal(DETAIL_RANGE))?;
-            let target = slice_mut(&mut self.nodes, offset, n).ok_or(Error::internal(DETAIL_RANGE))?;
+            let target =
+                slice_mut(&mut self.nodes, offset, n).ok_or(Error::internal(DETAIL_RANGE))?;
             leaf(kernel, spec, id, q_u32, seed, target)?;
         }
-        let mut r = leaves
-            .checked_sub(1)
-            .ok_or(Error::internal(DETAIL_RANGE))?;
+        let mut r = leaves.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
         while r >= 1 {
-            let left_index = r
-                .checked_mul(2)
-                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let left_index = r.checked_mul(2).ok_or(Error::internal(DETAIL_RANGE))?;
             let mut pair = [0_u8; MAX_N * 2];
             let left_offset = left_index
                 .checked_sub(1)
                 .and_then(|value| value.checked_mul(n))
                 .ok_or(Error::internal(DETAIL_RANGE))?;
             {
-                let left = slice(&self.nodes, left_offset, n)
-                    .ok_or(Error::internal(DETAIL_RANGE))?;
+                let left =
+                    slice(&self.nodes, left_offset, n).ok_or(Error::internal(DETAIL_RANGE))?;
                 put(&mut pair, 0, left);
             }
             {
@@ -124,9 +119,7 @@ impl TreeCache {
                 .ok_or(Error::internal(DETAIL_RANGE))?;
             interior(kernel, spec, id, r_u32, &pair, target)?;
             pqcore_secret::zeroize_volatile(&mut pair);
-            r = r
-                .checked_sub(1)
-                .ok_or(Error::internal(DETAIL_RANGE))?;
+            r = r.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
         }
         self.height = spec.height;
         self.ready = true;
@@ -162,10 +155,16 @@ impl TreeCache {
         {
             return Err(Error::invalid_length(DETAIL_AUTH));
         }
-        let leaves = 1_usize.checked_shl(h).ok_or(Error::internal(DETAIL_RANGE))?;
+        let leaves = 1_usize
+            .checked_shl(h)
+            .ok_or(Error::internal(DETAIL_RANGE))?;
         for level in 0..h {
             let shift = level;
-            let sibling = usize::try_from(q).unwrap_or(0).checked_shr(shift).unwrap_or(0) ^ 1;
+            let sibling = usize::try_from(q)
+                .unwrap_or(0)
+                .checked_shr(shift)
+                .unwrap_or(0)
+                ^ 1;
             let node_num = leaves
                 .checked_shr(shift)
                 .and_then(|value| value.checked_add(sibling))
@@ -175,9 +174,7 @@ impl TreeCache {
                 .and_then(|value| value.checked_mul(n))
                 .ok_or(Error::internal(DETAIL_RANGE))?;
             let source = slice(&self.nodes, offset, n).ok_or(Error::internal(DETAIL_RANGE))?;
-            let target_offset = usize::try_from(level)
-                .unwrap_or(0)
-                .saturating_mul(n);
+            let target_offset = usize::try_from(level).unwrap_or(0).saturating_mul(n);
             put(out, target_offset, source);
         }
         Ok(())
@@ -195,6 +192,7 @@ impl Default for TreeCache {
 /// # Errors
 ///
 /// Propagates kernel or LM-OTS failures.
+#[allow(clippy::indexing_slicing)]
 pub fn leaf<K: LmsKernel>(
     kernel: &K,
     spec: LmsSpec,
@@ -214,7 +212,9 @@ pub fn leaf<K: LmsKernel>(
         id,
         q,
         seed,
-        ots_hash.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        ots_hash
+            .get_mut(..n)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let node_num = 1_u32
         .checked_shl(spec.height)
@@ -269,6 +269,11 @@ pub fn interior<K: LmsKernel>(
 ///
 /// Rejects a misaligned start or an out-of-range height and propagates hash
 /// failures.
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::too_many_lines
+)]
 pub fn subtree_root<K: LmsKernel>(
     kernel: &K,
     spec: LmsSpec,
@@ -312,9 +317,7 @@ pub fn subtree_root<K: LmsKernel>(
         let mut node_num = leaf_num;
         let mut node_height = 0_u8;
         while sp > 0 && stack_heights.get(sp.wrapping_sub(1)).copied() == Some(node_height) {
-            let left_index = sp
-                .checked_sub(1)
-                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let left_index = sp.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
             let left = stack
                 .get(left_index)
                 .copied()
@@ -359,13 +362,9 @@ pub fn subtree_root<K: LmsKernel>(
         sp = sp.checked_add(1).ok_or(Error::internal(DETAIL_RANGE))?;
         pqcore_secret::zeroize_volatile(&mut node);
     }
-    let top = sp
-        .checked_sub(1)
-        .ok_or(Error::internal(DETAIL_RANGE))?;
+    let top = sp.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
     let root = stack.get(top).ok_or(Error::internal(DETAIL_RANGE))?;
-    out.copy_from_slice(
-        root.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-    );
+    out.copy_from_slice(root.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?);
     for row in stack.iter_mut() {
         pqcore_secret::zeroize_volatile(row);
     }
@@ -415,6 +414,7 @@ pub fn encode_public_key<K: LmsKernel>(
 /// # Errors
 ///
 /// Rejects `q >= 2^h` or wrong buffer lengths and propagates hash failures.
+#[allow(clippy::too_many_arguments)]
 pub fn sign<K: LmsKernel>(
     kernel: &K,
     spec: LmsSpec,
@@ -471,9 +471,7 @@ fn build_auth_path<K: LmsKernel>(
         let start = sibling
             .checked_shl(level)
             .ok_or(Error::internal(DETAIL_RANGE))?;
-        let offset = usize::try_from(level)
-            .unwrap_or(0)
-            .saturating_mul(n);
+        let offset = usize::try_from(level).unwrap_or(0).saturating_mul(n);
         let target = slice_mut(out, offset, n).ok_or(Error::internal(DETAIL_LENGTH))?;
         subtree_root(kernel, spec, id, seed, start, level, target)?;
     }
@@ -488,6 +486,7 @@ fn build_auth_path<K: LmsKernel>(
 /// rejects malformed encodings.
 ///
 /// [`ErrorCode::AuthenticationFailed`]: pqcore_types::ErrorCode::AuthenticationFailed
+#[allow(clippy::indexing_slicing, clippy::too_many_lines)]
 pub fn verify<K: LmsKernel>(
     kernel: &K,
     public_key: &[u8],
@@ -536,9 +535,7 @@ pub fn verify<K: LmsKernel>(
     let leaves = 1_u32
         .checked_shl(spec.height)
         .ok_or(Error::internal(DETAIL_RANGE))?;
-    let mut node_num = leaves
-        .checked_add(q)
-        .ok_or(Error::internal(DETAIL_RANGE))?;
+    let mut node_num = leaves.checked_add(q).ok_or(Error::internal(DETAIL_RANGE))?;
     let mut pair = [0_u8; MAX_N * 2];
     put(&mut pair, 0, &node[..n]);
     let mut hashed = [0_u8; MAX_N];
@@ -559,11 +556,7 @@ pub fn verify<K: LmsKernel>(
     for level in 0..spec.height {
         let path_node = slice(
             signature,
-            path_offset.saturating_add(
-                usize::try_from(level)
-                    .unwrap_or(0)
-                    .saturating_mul(n),
-            ),
+            path_offset.saturating_add(usize::try_from(level).unwrap_or(0).saturating_mul(n)),
             n,
         )
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
@@ -587,8 +580,8 @@ pub fn verify<K: LmsKernel>(
             hashed.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
         )?;
         node.get_mut(..n)
-        .ok_or(Error::internal(DETAIL_LENGTH))?
-        .copy_from_slice(&hashed[..n]);
+            .ok_or(Error::internal(DETAIL_LENGTH))?
+            .copy_from_slice(&hashed[..n]);
         node_num = parent;
         pqcore_secret::zeroize_volatile(&mut children);
     }
@@ -732,6 +725,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn auth_path_matches_naive_subtrees() {
         let kernel = PortableLmsKernel::new();
         let spec = spec();
@@ -745,9 +739,7 @@ mod tests {
             let sibling = (13_u32.checked_shr(level).unwrap_or(0)) ^ 1;
             let start = sibling.checked_shl(level).unwrap_or(0);
             let mut expected = [0_u8; 32];
-            assert!(
-                subtree_root(&kernel, spec, &id, &seed, start, level, &mut expected).is_ok()
-            );
+            assert!(subtree_root(&kernel, spec, &id, &seed, start, level, &mut expected).is_ok());
             let offset = usize::try_from(level).unwrap_or(0) * 32;
             assert_eq!(&path[offset..offset + 32], &expected);
         }

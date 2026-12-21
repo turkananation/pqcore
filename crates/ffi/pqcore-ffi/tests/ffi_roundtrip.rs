@@ -2,14 +2,16 @@
 
 use pqcore_ffi::error::{PQCORE_INTEGRITY_FAILED, PQCORE_INVALID_ARGUMENT, PqcoreError};
 use pqcore_ffi::ffi::{
-    pqcore_abi_version, pqcore_module_create, pqcore_module_destroy, pqcore_module_finalize,
-    pqcore_module_instantiate_drbg, pqcore_module_integrity_check, pqcore_module_last_error,
-    pqcore_module_random_bytes, pqcore_module_self_test, pqcore_module_sha256, pqcore_module_state,
-    pqcore_module_zeroize,
+    pqcore_abi_version, pqcore_module_create, pqcore_module_declare_entropy_source,
+    pqcore_module_destroy, pqcore_module_finalize, pqcore_module_instantiate_drbg,
+    pqcore_module_integrity_check, pqcore_module_last_error, pqcore_module_random_bytes,
+    pqcore_module_self_test, pqcore_module_sha256, pqcore_module_state, pqcore_module_zeroize,
 };
+use pqcore_ffi::mldsa::{pqcore_mldsa44_keygen, pqcore_mldsa44_sign, pqcore_mldsa44_verify};
+use pqcore_ffi::mlkem::{pqcore_mlkem768_decaps, pqcore_mlkem768_encaps, pqcore_mlkem768_keygen};
 use pqcore_ffi::types::{
-    PQCORE_ABI_VERSION, PQCORE_STATE_ERROR, PQCORE_STATE_UNINITIALIZED, PqcoreModule,
-    PqcoreServiceOutput,
+    PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_TEST_MOCK, PQCORE_STATE_ERROR,
+    PQCORE_STATE_UNINITIALIZED, PqcoreBuffer, PqcoreConstBuffer, PqcoreModule, PqcoreServiceOutput,
 };
 
 const IMAGE: &[u8] = b"pqcore-ffi-image";
@@ -51,6 +53,44 @@ fn service() -> PqcoreServiceOutput {
         reserved: [9; 3],
         written: 0,
     }
+}
+
+fn const_buffer(bytes: &[u8]) -> PqcoreConstBuffer {
+    PqcoreConstBuffer {
+        data: bytes.as_ptr(),
+        len: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+        reserved: 0,
+    }
+}
+
+fn output_buffer(bytes: &mut [u8]) -> PqcoreBuffer {
+    PqcoreBuffer {
+        data: bytes.as_mut_ptr(),
+        len: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+        reserved: 0,
+    }
+}
+
+fn initialized() -> PqcoreModule {
+    let handle = create();
+    let expected = expected_digest();
+    // SAFETY: the image is live for its length and `expected` is 32 bytes.
+    let error = unsafe {
+        pqcore_module_integrity_check(handle, IMAGE.as_ptr(), image_length(), expected.as_ptr())
+    };
+    assert!(error.is_ok());
+    assert!(pqcore_module_self_test(handle).is_ok());
+    let mut seed = [0_u8; 48];
+    for (index, slot) in seed.iter_mut().enumerate() {
+        *slot = u8::try_from(index).unwrap_or_default();
+    }
+    // SAFETY: `seed` is live for 48 bytes.
+    assert!(unsafe { pqcore_module_instantiate_drbg(handle, seed.as_ptr(), 48) }.is_ok());
+    assert!(
+        pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_TEST_MOCK, 256).is_ok()
+    );
+    assert!(pqcore_module_finalize(handle).is_ok());
+    handle
 }
 
 // REQ: PQC-PORT-007
@@ -188,4 +228,196 @@ fn zero_handle_is_rejected() {
             detail: 0x1101,
         }
     );
+}
+
+// REQ: PQC-ALG-001
+#[test]
+fn mlkem_768_services_roundtrip_through_the_c_abi() {
+    let handle = initialized();
+    let mut encapsulation_key = [0_u8; 1184];
+    let mut decapsulation_key = [0_u8; 2400];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_mlkem768_keygen(
+            handle,
+            output_buffer(&mut encapsulation_key),
+            output_buffer(&mut decapsulation_key),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 3584);
+    assert_eq!(output.indicator, 1, "no registry row is approved yet");
+
+    let mut ciphertext = [0_u8; 1088];
+    let mut shared = [0_u8; 32];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_mlkem768_encaps(
+            handle,
+            const_buffer(&encapsulation_key),
+            output_buffer(&mut ciphertext),
+            output_buffer(&mut shared),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 1120);
+
+    let mut recovered = [0_u8; 32];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_mlkem768_decaps(
+            handle,
+            const_buffer(&decapsulation_key),
+            const_buffer(&ciphertext),
+            output_buffer(&mut recovered),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 32);
+    assert_eq!(recovered, shared);
+
+    decapsulation_key.fill(0);
+    shared.fill(0);
+    recovered.fill(0);
+    assert!(pqcore_module_destroy(handle).is_ok());
+}
+
+// REQ: PQC-ALG-002
+#[test]
+fn mldsa_44_services_roundtrip_through_the_c_abi() {
+    let handle = initialized();
+    let mut public_key = [0_u8; 1312];
+    let mut secret_key = [0_u8; 2560];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_mldsa44_keygen(
+            handle,
+            output_buffer(&mut public_key),
+            output_buffer(&mut secret_key),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 3872);
+
+    let mut signature = [0_u8; 2420];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_mldsa44_sign(
+            handle,
+            const_buffer(&secret_key),
+            const_buffer(b"ffi message"),
+            const_buffer(b"ctx"),
+            output_buffer(&mut signature),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 2420);
+
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_mldsa44_verify(
+            handle,
+            const_buffer(&public_key),
+            const_buffer(b"ffi message"),
+            const_buffer(b"ctx"),
+            const_buffer(&signature),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 0);
+
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_mldsa44_verify(
+            handle,
+            const_buffer(&public_key),
+            const_buffer(b"tampered"),
+            const_buffer(b"ctx"),
+            const_buffer(&signature),
+            &mut output,
+        )
+    };
+    assert_eq!(error.code, pqcore_ffi::PQCORE_AUTHENTICATION_FAILED);
+
+    secret_key.fill(0);
+    assert!(pqcore_module_destroy(handle).is_ok());
+}
+
+// REQ: PQC-PORT-007
+#[test]
+fn service_buffer_descriptors_are_validated() {
+    let handle = initialized();
+    let key = [0_u8; 2400];
+    let ciphertext = [0_u8; 1088];
+    let mut shared = [0_u8; 32];
+    let mut output = service();
+
+    let mut short = output_buffer(&mut shared);
+    short.len = 31;
+    // SAFETY: the key and ciphertext are live; the output descriptor is
+    // rejected by its length before any write.
+    let error = unsafe {
+        pqcore_mlkem768_decaps(
+            handle,
+            const_buffer(&key),
+            const_buffer(&ciphertext),
+            short,
+            &mut output,
+        )
+    };
+    assert_eq!(error.code, pqcore_ffi::PQCORE_INVALID_LENGTH);
+
+    let mut reserved = output_buffer(&mut shared);
+    reserved.reserved = 1;
+    // SAFETY: the key and ciphertext are live; the reserved field is checked
+    // before any write.
+    let error = unsafe {
+        pqcore_mlkem768_decaps(
+            handle,
+            const_buffer(&key),
+            const_buffer(&ciphertext),
+            reserved,
+            &mut output,
+        )
+    };
+    assert_eq!(error.code, PQCORE_INVALID_ARGUMENT);
+
+    let null_output = PqcoreBuffer {
+        data: core::ptr::null_mut(),
+        len: 32,
+        reserved: 0,
+    };
+    // SAFETY: null is explicitly part of the tested contract; it is rejected
+    // before any dereference.
+    let error = unsafe {
+        pqcore_mlkem768_decaps(
+            handle,
+            const_buffer(&key),
+            const_buffer(&ciphertext),
+            null_output,
+            &mut output,
+        )
+    };
+    assert_eq!(error.code, PQCORE_INVALID_ARGUMENT);
+
+    let mut unknown_class = 0xFF;
+    let class_error = pqcore_module_declare_entropy_source(handle, unknown_class, 256);
+    assert_eq!(class_error.code, PQCORE_INVALID_ARGUMENT);
+    unknown_class = PQCORE_ENTROPY_CLASS_TEST_MOCK;
+    assert!(pqcore_module_declare_entropy_source(handle, unknown_class, 256).is_ok());
+
+    assert!(pqcore_module_destroy(handle).is_ok());
 }

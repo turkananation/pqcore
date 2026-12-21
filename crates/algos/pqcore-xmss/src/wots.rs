@@ -293,6 +293,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn digits_are_stable_and_checksum_tail_is_nonzero_for_zero_message() {
         let wots = WotspParams::new(XmssHash::Sha2_256);
         let mut digits = [0_u8; MAX_LEN];
@@ -308,6 +309,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn wots_roundtrip_for_every_hash() {
         for hash in XmssHash::ALL {
             let wots = WotspParams::new(hash);

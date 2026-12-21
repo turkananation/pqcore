@@ -1,5 +1,14 @@
 //! State-reuse and crash-consistency tests for the XMSS signer.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects
+)]
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -7,7 +16,7 @@ use std::rc::Rc;
 use pqcore_types::traits::{Rbg, StateStore};
 use pqcore_types::{Error, Result};
 use pqcore_xmss::params::{XmssHash, XmssSpec};
-use pqcore_xmss::state::{XmssSigner, StatefulSigner};
+use pqcore_xmss::state::{StatefulSigner, XmssSigner};
 use pqcore_xmss::xmss::SecretKey;
 
 #[derive(Clone)]
@@ -204,15 +213,7 @@ fn copied_state_is_detected() {
     let copied = MemoryStore::new(FaultMode::None);
     copied.restore(&bytes);
     assert!(
-        XmssSigner::open(
-            copied,
-            CountingRbg(0),
-            spec(),
-            key(),
-            &KEY_ID,
-            &[0x99; 32],
-        )
-        .is_err()
+        XmssSigner::open(copied, CountingRbg(0), spec(), key(), &KEY_ID, &[0x99; 32],).is_err()
     );
 }
 
@@ -227,5 +228,8 @@ fn exhaustion_before_wrap() {
     }
     assert!(signer.reserve().is_err());
     assert_eq!(ledger.len(), 8);
-    assert_eq!(ledger.iter().copied().collect::<Vec<_>>(), (0..8).collect::<Vec<_>>());
+    assert_eq!(
+        ledger.iter().copied().collect::<Vec<_>>(),
+        (0..8).collect::<Vec<_>>()
+    );
 }

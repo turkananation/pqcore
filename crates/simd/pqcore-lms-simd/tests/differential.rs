@@ -1,5 +1,14 @@
 //! Bit-identical differential tests against the portable LMS kernel.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects
+)]
+
 use pqcore_lms::kernel::{LmsKernel, PortableLmsKernel};
 use pqcore_lms::params::{LmOtsParams, LmsHash};
 use pqcore_lms_simd::SimdLmsKernel;
@@ -33,15 +42,7 @@ fn chain_batches_are_identical() {
             let mut portable_out = input.clone();
             let mut simd_out = input;
             PortableLmsKernel::new()
-                .chain_batch(
-                    params,
-                    &id,
-                    9,
-                    &chains,
-                    &starts,
-                    &steps,
-                    &mut portable_out,
-                )
+                .chain_batch(params, &id, 9, &chains, &starts, &steps, &mut portable_out)
                 .expect("portable");
             SimdLmsKernel::new()
                 .chain_batch(params, &id, 9, &chains, &starts, &steps, &mut simd_out)
@@ -61,7 +62,9 @@ fn tree_hash_batches_are_identical() {
         for (index, byte) in children.iter_mut().enumerate() {
             *byte = u8::try_from(index % 249).unwrap_or(0);
         }
-        let nodes: Vec<u32> = (0..count).map(|i| u32::try_from(i + 3).unwrap_or(0)).collect();
+        let nodes: Vec<u32> = (0..count)
+            .map(|i| u32::try_from(i + 3).unwrap_or(0))
+            .collect();
         let mut domains = vec![0_u16; count];
         for (index, domain) in domains.iter_mut().enumerate() {
             *domain = if index % 2 == 0 { 0x8282 } else { 0x8383 };

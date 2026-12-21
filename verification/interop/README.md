@@ -3,7 +3,9 @@
 Host-only, byte-for-byte interoperability tests between PQCore and independent
 implementations. This directory is a standalone Cargo workspace; it is not a
 member of the root workspace and nothing here is linked into a PQCore library
-crate.
+crate. It is not wired into the default CI gate: it depends on optional peer
+checkouts and is much slower than the unit-test suite. Run it manually, or from
+a dedicated job that provisions the peers.
 
 **Interoperability is not validation.** Passing cases here are functional and
 byte-contract evidence only. They are not ACVP/CAVP evidence, not a CMVP or
@@ -35,7 +37,7 @@ Every case uses the same parameter set on both sides and compares raw bytes:
 | ours -> theirs | PQCore keygen/sign, peer verify (with a FIPS 204/205 context string) |
 | theirs -> ours | peer keygen/sign, PQCore verify |
 | signature bytes | deterministic signing produces byte-identical signatures |
-| negative | wrong context and tampered signatures are rejected by both sides |
+| negative | tampered signatures are rejected by both sides; wrong-context rejection is also checked for ML-DSA and for RustCrypto SLH-DSA |
 
 SLH-DSA `s` parameter sets are extremely slow to sign in every implementation.
 They are skipped by default and run with `--slow` (or `PQCORE_INTEROP_SLOW=1`).
@@ -96,6 +98,9 @@ export PQCORE_DART_WORKSPACE_ROOT=/path/to/workspace
 
 # OpenSSL executable override (default: `openssl` from PATH).
 # export PQCORE_OPENSSL=/path/to/openssl
+
+# Dart executable override (default: `dart` from PATH).
+# export PQCORE_DART=/path/to/dart
 ```
 
 When the Dart SDK or the checkout is absent, the Dart tests record
@@ -163,8 +168,8 @@ RustCrypto `ml-kem` 0.3.8, `ml-dsa` 0.1.3, `slh-dsa` 0.2.0.
 | RustCrypto `slh-dsa` 0.2.0 | SLH-DSA | 6 `s` sets | all directions | 42 PASS with `PQCORE_INTEROP_SLOW=1` (skipped by default) |
 | Dart `pqcrypto` 0.5.0 | ML-KEM | 512, 768, 1024 | keygen pk/sk bytes, encaps ct/ss bytes, ours -> theirs, theirs -> ours, implicit rejection, malformed pk | 24 PASS |
 | Dart `pqcrypto` 0.5.0 | ML-DSA | 44, 65, 87 | keygen pk/sk bytes, signature bytes, ours -> theirs, theirs -> ours, wrong context, tampered signature | 21 PASS |
-| Dart `pqcrypto` 0.5.0 | SLH-DSA | 6 `f` sets | keygen pk/sk bytes, signature bytes, ours -> theirs, theirs -> ours, wrong context, tampered signature | 42 PASS |
-| Dart `pqcrypto` 0.5.0 | SLH-DSA | 6 `s` sets | all directions | SKIP by default (`--slow` / `PQCORE_INTEROP_SLOW=1`) |
+| Dart `pqcrypto` 0.5.0 | SLH-DSA | 6 `f` sets | keygen pk/sk bytes, signature bytes, ours -> theirs, theirs -> ours, tampered signature | 36 PASS |
+| Dart `pqcrypto` 0.5.0 | SLH-DSA | 6 `s` sets | keygen pk/sk bytes, signature bytes, ours -> theirs, theirs -> ours, tampered signature | 36 PASS with `PQCORE_INTEROP_SLOW=1` (skipped by default) |
 | OpenSSL 3.0.13 | all | all | all | UNAVAILABLE: installed OpenSSL exposes no ML-KEM/ML-DSA/SLH-DSA providers; PQ interop requires OpenSSL 3.5+ |
 | BoringSSL | all | all | all | UNAVAILABLE: `pkg-config boringssl` not installed |
 | AWS-LC | all | all | all | UNAVAILABLE: `pkg-config aws-lc` not installed |
@@ -181,9 +186,17 @@ cd verification/interop
 cargo test --test rustcrypto mlkem_bidirectional
 cargo test --test rustcrypto mldsa_bidirectional
 cargo test --test rustcrypto slhdsa_bidirectional_fast_sets
-cargo test --test dart dart_mlkem_bidirectional -- --nocapture
-cargo test --test dart dart_mldsa_bidirectional -- --nocapture
-cargo test --test dart dart_slhdsa_bidirectional -- --nocapture
+PQCORE_INTEROP_SLOW=1 cargo test --release --test rustcrypto slhdsa_bidirectional_fast_sets
+PQCORE_DART_PQCRYPTO_DIR="$PQCORE_DART_PQCRYPTO_DIR" \
+  cargo test --test dart dart_mlkem_bidirectional -- --nocapture
+PQCORE_DART_PQCRYPTO_DIR="$PQCORE_DART_PQCRYPTO_DIR" \
+  cargo test --test dart dart_mldsa_bidirectional -- --nocapture
+PQCORE_DART_PQCRYPTO_DIR="$PQCORE_DART_PQCRYPTO_DIR" \
+  cargo test --test dart dart_slhdsa_bidirectional -- --nocapture
+PQCORE_INTEROP_SLOW=1 PQCORE_DART_PQCRYPTO_DIR="$PQCORE_DART_PQCRYPTO_DIR" \
+  cargo test --release --test dart dart_slhdsa_bidirectional -- --nocapture
+env -u PQCORE_DART_PQCRYPTO_DIR -u PQCORE_DART_WORKSPACE_ROOT \
+  cargo test --test dart   # Dart-absent path: records UNAVAILABLE, passes
 cargo run -- --detect
 ```
 

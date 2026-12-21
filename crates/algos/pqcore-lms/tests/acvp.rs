@@ -6,6 +6,15 @@
 //! to be strictly increasing. sigVer records assert the expected accept or
 //! reject decision.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects
+)]
+
 mod support;
 
 use std::fs;
@@ -25,7 +34,7 @@ fn load(dir: &str, file: &str) -> Json {
 }
 
 fn hex(text: &str) -> Vec<u8> {
-    assert!(text.len() % 2 == 0, "odd hex length");
+    assert!(text.len().is_multiple_of(2), "odd hex length");
     let mut out = Vec::with_capacity(text.len() / 2);
     let bytes = text.as_bytes();
     for pair in bytes.chunks(2) {
@@ -101,7 +110,7 @@ fn spec(group: &Json) -> LmsSpec {
     spec_from_typecodes(lms, ots).expect("approved pairing")
 }
 
-fn expected_group<'a>(expected: &'a Json, tg_id: i64) -> &'a Json {
+fn expected_group(expected: &Json, tg_id: i64) -> &Json {
     expected
         .get("testGroups")
         .map(Json::items)

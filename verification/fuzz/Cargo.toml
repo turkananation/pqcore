@@ -153,3 +153,10 @@ doc = false
 bench = false
 
 [workspace]
+
+[[bin]]
+name = "ffi_services"
+path = "fuzz_targets/ffi_services.rs"
+test = false
+doc = false
+bench = false

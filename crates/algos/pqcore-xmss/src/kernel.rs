@@ -160,6 +160,7 @@ impl XmssKernel for PortableXmssKernel {
         prf_keygen(hash, key, seed, address, out)
     }
 
+    #[allow(clippy::indexing_slicing)]
     fn chain_batch(
         &self,
         hash: XmssHash,
@@ -234,6 +235,7 @@ impl XmssKernel for PortableXmssKernel {
     }
 }
 
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 fn batch_rand_hash<K: XmssKernel>(
     kernel: &K,
     hash: XmssHash,
@@ -294,6 +296,7 @@ mod tests {
     use crate::params::XmssHash;
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn chain_batch_matches_single_chain() {
         let kernel = PortableXmssKernel::new();
         let hash = XmssHash::Sha2_192;
@@ -336,6 +339,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn tree_hash_batch_matches_single() {
         let kernel = PortableXmssKernel::new();
         let hash = XmssHash::Sha2_256;

@@ -36,9 +36,17 @@ pub struct DartAvailability {
     pub reason: String,
 }
 
-/// Locates the Dart SDK and the sibling `pqcrypto` package.
+/// Dart executable discovery.
+///
+/// `PQCORE_DART` overrides the binary; otherwise `dart` is resolved from
+/// `PATH`.
+fn dart_program() -> String {
+    std::env::var("PQCORE_DART").unwrap_or_else(|_| "dart".to_string())
+}
+
+/// Locates the Dart SDK and the `pqcrypto` package.
 pub fn detect() -> DartAvailability {
-    let dart_version = Command::new("dart")
+    let dart_version = Command::new(dart_program())
         .arg("--version")
         .output()
         .ok()
@@ -54,7 +62,7 @@ pub fn detect() -> DartAvailability {
         });
 
     let package_path = locate_package();
-    let package_version = package_path.as_deref().and_then(package_version);
+    let package_version = package_path.as_deref().and_then(read_package_version);
     match (&dart_version, &package_path) {
         (None, _) => DartAvailability {
             dart_version: None,
@@ -105,7 +113,7 @@ fn configured_package() -> Option<PathBuf> {
     std::env::var_os("PQCORE_DART_WORKSPACE_ROOT").map(|root| PathBuf::from(root).join("pqcrypto"))
 }
 
-fn package_version(path: &Path) -> Option<String> {
+fn read_package_version(path: &Path) -> Option<String> {
     let pubspec = std::fs::read_to_string(path.join("pubspec.yaml")).ok()?;
     pubspec
         .lines()
@@ -165,7 +173,7 @@ impl DartPeer {
         std::fs::write(project.join("bin/pqcore_interop.dart"), ADAPTER_SOURCE)
             .map_err(|error| format!("write adapter: {error}"))?;
 
-        let pub_get = Command::new("dart")
+        let pub_get = Command::new(dart_program())
             .args(["pub", "get", "--offline"])
             .current_dir(&project)
             .output()
@@ -178,7 +186,7 @@ impl DartPeer {
             ));
         }
 
-        let mut child = Command::new("dart")
+        let mut child = Command::new(dart_program())
             .args(["run", "bin/pqcore_interop.dart"])
             .current_dir(&project)
             .stdin(Stdio::piped())

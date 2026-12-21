@@ -41,11 +41,11 @@ pub fn coef(s: &[u8], i: usize, w: u32) -> u8 {
         .max(1);
     let byte_index = i.checked_div(per_byte).unwrap_or(0);
     let position = i.checked_rem(per_byte).unwrap_or(0);
-    let shift = 8_usize
-        .saturating_sub(
-            usize::try_from(w).unwrap_or(1)
-                .saturating_mul(position.saturating_add(1)),
-        );
+    let shift = 8_usize.saturating_sub(
+        usize::try_from(w)
+            .unwrap_or(1)
+            .saturating_mul(position.saturating_add(1)),
+    );
     let mask = max_chain(w);
     let byte = s.get(byte_index).copied().unwrap_or(0);
     (byte.wrapping_shr(u32::try_from(shift).unwrap_or(0))) & mask
@@ -73,7 +73,10 @@ pub fn checksum(q: &[u8], params: LmOtsParams) -> u16 {
 /// concatenation.
 pub fn digit(q: &[u8], cksm: u16, i: usize, w: u32) -> u8 {
     let n = q.len();
-    let per_byte = 8_usize.checked_div(usize::try_from(w).unwrap_or(1)).unwrap_or(1).max(1);
+    let per_byte = 8_usize
+        .checked_div(usize::try_from(w).unwrap_or(1))
+        .unwrap_or(1)
+        .max(1);
     let byte_index = i.checked_div(per_byte).unwrap_or(0);
     let position = i.checked_rem(per_byte).unwrap_or(0);
     let shift = 8_usize.saturating_sub(
@@ -99,6 +102,7 @@ pub fn digit(q: &[u8], cksm: u16, i: usize, w: u32) -> u8 {
 /// # Errors
 ///
 /// Rejects an out-of-range chain interval or a kernel failure.
+#[allow(clippy::too_many_arguments)]
 pub fn chain<K: LmsKernel>(
     kernel: &K,
     params: LmOtsParams,
@@ -109,15 +113,7 @@ pub fn chain<K: LmsKernel>(
     steps: u8,
     value: &mut [u8],
 ) -> Result<()> {
-    kernel.chain_batch(
-        params,
-        id,
-        q,
-        &[chain_index],
-        &[start],
-        &[steps],
-        value,
-    )
+    kernel.chain_batch(params, id, q, &[chain_index], &[start], &[steps], value)
 }
 
 /// Derives one LM-OTS private element (SP 800-208 Section 6.1).
@@ -147,6 +143,7 @@ pub fn private_element<K: LmsKernel>(
 /// # Errors
 ///
 /// Propagates kernel failures and rejects `out` of the wrong length.
+#[allow(clippy::too_many_lines)]
 pub fn ots_public_key<K: LmsKernel>(
     kernel: &K,
     params: LmOtsParams,
@@ -165,19 +162,21 @@ pub fn ots_public_key<K: LmsKernel>(
     let pairs = p.checked_div(2).unwrap_or(0);
     let mut index = 0_usize;
     while index < p {
-        let count = if index < pairs.saturating_mul(2) { 2 } else { 1 }.min(p.saturating_sub(index));
+        let count = if index < pairs.saturating_mul(2) {
+            2
+        } else {
+            1
+        }
+        .min(p.saturating_sub(index));
         let mut chains = [0_u16; 2];
         let starts = [0_u8; 2];
         let mut steps = [0_u8; 2];
         for lane in 0..count {
             let chain_index = index.saturating_add(lane);
-            let chain_u16 = u16::try_from(chain_index).map_err(|_| Error::internal(DETAIL_RANGE))?;
-            let value = slice_mut(
-                &mut values,
-                chain_index.saturating_mul(n),
-                n,
-            )
-            .ok_or(Error::internal(DETAIL_LENGTH))?;
+            let chain_u16 =
+                u16::try_from(chain_index).map_err(|_| Error::internal(DETAIL_RANGE))?;
+            let value = slice_mut(&mut values, chain_index.saturating_mul(n), n)
+                .ok_or(Error::internal(DETAIL_LENGTH))?;
             private_element(kernel, params, id, q, chain_u16, seed, value)?;
             if let Some(slot) = chains.get_mut(lane) {
                 *slot = chain_u16;
@@ -193,8 +192,12 @@ pub fn ots_public_key<K: LmsKernel>(
             chains.get(..count).unwrap_or(&[]),
             starts.get(..count).unwrap_or(&[]),
             steps.get(..count).unwrap_or(&[]),
-            slice_mut(&mut values, index.saturating_mul(n), count.saturating_mul(n))
-                .ok_or(Error::internal(DETAIL_LENGTH))?,
+            slice_mut(
+                &mut values,
+                index.saturating_mul(n),
+                count.saturating_mul(n),
+            )
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
         )?;
         index = index.saturating_add(count);
     }
@@ -205,8 +208,8 @@ pub fn ots_public_key<K: LmsKernel>(
     hasher.update(&q_bytes)?;
     hasher.update(&domain)?;
     for element in 0..p {
-        let value = slice(&values, element.saturating_mul(n), n)
-            .ok_or(Error::internal(DETAIL_LENGTH))?;
+        let value =
+            slice(&values, element.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
         hasher.update(value)?;
     }
     hasher.finish(out)?;
@@ -221,6 +224,7 @@ pub fn ots_public_key<K: LmsKernel>(
 /// # Errors
 ///
 /// Rejects wrong buffer lengths and propagates kernel failures.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn sign<K: LmsKernel>(
     kernel: &K,
     params: LmOtsParams,
@@ -266,8 +270,14 @@ pub fn sign<K: LmsKernel>(
             params.w(),
         );
         let chain_u16 = u16::try_from(i).map_err(|_| Error::internal(DETAIL_RANGE))?;
-        let value = slice_mut(out, 4_usize.saturating_add(n).saturating_add(i.saturating_mul(n)), n)
-            .ok_or(Error::internal(DETAIL_LENGTH))?;
+        let value = slice_mut(
+            out,
+            4_usize
+                .saturating_add(n)
+                .saturating_add(i.saturating_mul(n)),
+            n,
+        )
+        .ok_or(Error::internal(DETAIL_LENGTH))?;
         private_element(kernel, params, id, q, chain_u16, seed, value)?;
         if let Some(slot) = chains.get_mut(i) {
             *slot = chain_u16;
@@ -299,6 +309,7 @@ pub fn sign<K: LmsKernel>(
 ///
 /// Rejects a typecode mismatch or malformed signature and propagates kernel
 /// failures.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn pk_from_signature<K: LmsKernel>(
     kernel: &K,
     params: LmOtsParams,
@@ -315,7 +326,10 @@ pub fn pk_from_signature<K: LmsKernel>(
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
     if crate::util::u32_be(signature, 0) != ots_typecode {
-        return Err(Error::new(pqcore_types::ErrorCode::AuthenticationFailed, DETAIL_AUTH));
+        return Err(Error::new(
+            pqcore_types::ErrorCode::AuthenticationFailed,
+            DETAIL_AUTH,
+        ));
     }
     let randomizer = slice(signature, 4, n).ok_or(Error::internal(DETAIL_LENGTH))?;
     let q_bytes = q.to_be_bytes();
@@ -328,7 +342,10 @@ pub fn pk_from_signature<K: LmsKernel>(
     hasher.update(randomizer)?;
     hasher.update(message)?;
     hasher.finish(digest.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?)?;
-    let cksm = checksum(digest.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?, params);
+    let cksm = checksum(
+        digest.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        params,
+    );
     let max = u32::from(max_chain(params.w()));
 
     let mut chains = [0_u16; MAX_P];
@@ -336,15 +353,22 @@ pub fn pk_from_signature<K: LmsKernel>(
     let mut steps = [0_u8; MAX_P];
     let mut z = [0_u8; MAX_P * MAX_N];
     for i in 0..p {
-        let a = digit(digest.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?, cksm, i, params.w());
+        let a = digit(
+            digest.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+            cksm,
+            i,
+            params.w(),
+        );
         let source = slice(
             signature,
-            4_usize.saturating_add(n).saturating_add(i.saturating_mul(n)),
+            4_usize
+                .saturating_add(n)
+                .saturating_add(i.saturating_mul(n)),
             n,
         )
         .ok_or(Error::internal(DETAIL_LENGTH))?;
-        let target = slice_mut(&mut z, i.saturating_mul(n), n)
-            .ok_or(Error::internal(DETAIL_LENGTH))?;
+        let target =
+            slice_mut(&mut z, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
         target.copy_from_slice(source);
         let chain_u16 = u16::try_from(i).map_err(|_| Error::internal(DETAIL_RANGE))?;
         if let Some(slot) = chains.get_mut(i) {
@@ -447,19 +471,38 @@ mod tests {
         );
         let mut recovered = [0_u8; 32];
         assert!(
-            pk_from_signature(&kernel, params, 3, &id, 7, message, &signature, &mut recovered)
-                .is_ok()
+            pk_from_signature(
+                &kernel,
+                params,
+                3,
+                &id,
+                7,
+                message,
+                &signature,
+                &mut recovered
+            )
+            .is_ok()
         );
         assert_eq!(public_key, recovered);
         signature[100] ^= 1;
         assert!(
-            pk_from_signature(&kernel, params, 3, &id, 7, message, &signature, &mut recovered)
-                .is_ok()
+            pk_from_signature(
+                &kernel,
+                params,
+                3,
+                &id,
+                7,
+                message,
+                &signature,
+                &mut recovered
+            )
+            .is_ok()
         );
         assert_ne!(public_key, recovered);
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn every_hash_and_width_roundtrips() {
         let kernel = PortableLmsKernel::new();
         for hash in LmsHash::ALL {

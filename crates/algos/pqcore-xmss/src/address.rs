@@ -43,10 +43,8 @@ impl Address {
     /// Creates an address from its 32-byte encoding.
     pub fn from_bytes(bytes: &[u8; ADDRESS_BYTES]) -> Self {
         let mut words = [0_u32; 8];
-        for (word, chunk) in words.iter_mut().zip(bytes.chunks_exact(4)) {
-            *word = <[u8; 4]>::try_from(chunk)
-                .map(u32::from_be_bytes)
-                .unwrap_or(0);
+        for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<4>().0) {
+            *word = u32::from_be_bytes(*chunk);
         }
         Self { words }
     }
@@ -54,8 +52,8 @@ impl Address {
     /// Encodes the address.
     pub fn to_bytes(self) -> [u8; ADDRESS_BYTES] {
         let mut out = [0_u8; ADDRESS_BYTES];
-        for (chunk, word) in out.chunks_exact_mut(4).zip(self.words) {
-            chunk.copy_from_slice(&word.to_be_bytes());
+        for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(self.words) {
+            *chunk = word.to_be_bytes();
         }
         out
     }

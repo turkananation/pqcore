@@ -21,7 +21,8 @@ pub const MAX_LMS_SIGNATURE: usize = 9324;
 /// Maximum HSS public key.
 pub const MAX_HSS_PUBLIC_KEY: usize = 4 + MAX_LMS_PUBLIC_KEY;
 /// Maximum HSS signature for L=8 and the largest LMS signature.
-pub const MAX_HSS_SIGNATURE: usize = 4 + 7 * (MAX_LMS_SIGNATURE + MAX_LMS_PUBLIC_KEY) + MAX_LMS_SIGNATURE;
+pub const MAX_HSS_SIGNATURE: usize =
+    4 + 7 * (MAX_LMS_SIGNATURE + MAX_LMS_PUBLIC_KEY) + MAX_LMS_SIGNATURE;
 
 const DETAIL_LENGTH: u32 = 0x0230;
 const DETAIL_LEVELS: u32 = 0x0231;
@@ -119,12 +120,11 @@ pub fn public_key<K: LmsKernel>(
     if out.len() != expected {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
-    let levels = u32::try_from(spec.levels()).map_err(|_| Error::invalid_argument(DETAIL_LEVELS))?;
+    let levels =
+        u32::try_from(spec.levels()).map_err(|_| Error::invalid_argument(DETAIL_LEVELS))?;
     put(out, 0, &levels.to_be_bytes());
     let top = spec.level(0)?;
-    let key = out
-        .get_mut(4..)
-        .ok_or(Error::internal(DETAIL_LENGTH))?;
+    let key = out.get_mut(4..).ok_or(Error::internal(DETAIL_LENGTH))?;
     encode_public_key(kernel, top, id, seed, key)
 }
 
@@ -176,11 +176,7 @@ pub fn verify<K: LmsKernel>(
     let mut current = top;
     let nspk = usize::try_from(u32_be(signature, 0))
         .map_err(|_| Error::invalid_argument(DETAIL_LEVELS))?;
-    if nspk
-        .checked_add(1)
-        .ok_or(Error::overflow(DETAIL_LEVELS))?
-        != levels
-    {
+    if nspk.checked_add(1).ok_or(Error::overflow(DETAIL_LEVELS))? != levels {
         return Err(Error::invalid_argument(DETAIL_LEVELS));
     }
     let mut offset = 4_usize;
@@ -195,8 +191,8 @@ pub fn verify<K: LmsKernel>(
                 .get(offset..)
                 .ok_or(Error::invalid_length(DETAIL_LENGTH))?,
         )?;
-        let next = slice(signature, offset, next_len)
-            .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+        let next =
+            slice(signature, offset, next_len).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
         lms::verify(kernel, current, next, sig)?;
         offset = offset
             .checked_add(next_len)
@@ -204,7 +200,8 @@ pub fn verify<K: LmsKernel>(
         current = next;
     }
     let final_len = lms_signature_bytes(current)?;
-    let final_sig = slice(signature, offset, final_len).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+    let final_sig =
+        slice(signature, offset, final_len).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
     offset = offset
         .checked_add(final_len)
         .ok_or(Error::overflow(DETAIL_LENGTH))?;
@@ -224,6 +221,11 @@ pub fn verify<K: LmsKernel>(
 /// # Errors
 ///
 /// Rejects wrong lengths, an index outside a tree, or hash failures.
+#[allow(
+    clippy::indexing_slicing,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
 pub fn sign<K: LmsKernel, R: Rbg>(
     kernel: &K,
     spec: &HssSpec,
@@ -348,11 +350,7 @@ pub fn parse(public_key: &[u8], signature: &[u8]) -> Result<usize> {
     let mut current = top;
     let nspk = usize::try_from(u32_be(signature, 0))
         .map_err(|_| Error::invalid_argument(DETAIL_LEVELS))?;
-    if nspk
-        .checked_add(1)
-        .ok_or(Error::overflow(DETAIL_LEVELS))?
-        != levels
-    {
+    if nspk.checked_add(1).ok_or(Error::overflow(DETAIL_LEVELS))? != levels {
         return Err(Error::invalid_argument(DETAIL_LEVELS));
     }
     let mut offset = 4_usize;
@@ -365,8 +363,8 @@ pub fn parse(public_key: &[u8], signature: &[u8]) -> Result<usize> {
                 .get(offset..)
                 .ok_or(Error::invalid_length(DETAIL_LENGTH))?,
         )?;
-        current = slice(signature, offset, current_len)
-            .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+        current =
+            slice(signature, offset, current_len).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
         offset = offset
             .checked_add(current_len)
             .ok_or(Error::overflow(DETAIL_LENGTH))?;
@@ -401,17 +399,12 @@ pub fn same_root(left: &[u8], right: &[u8]) -> bool {
 
 /// Fails with an authentication error.
 pub fn authentication_error() -> Error {
-    Error::new(
-        pqcore_types::ErrorCode::AuthenticationFailed,
-        DETAIL_AUTH,
-    )
+    Error::new(pqcore_types::ErrorCode::AuthenticationFailed, DETAIL_AUTH)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        MAX_LEVELS, HssSpec, levels, parse, public_key, sign, signature_bytes, verify,
-    };
+    use super::{HssSpec, MAX_LEVELS, levels, parse, public_key, sign, signature_bytes, verify};
     use crate::kernel::PortableLmsKernel;
     use crate::lms::spec_from_typecodes;
     use pqcore_types::traits::Rbg;
@@ -447,21 +440,21 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing, clippy::too_many_lines)]
     fn two_level_sign_verify_and_strict_parse() {
         let kernel = PortableLmsKernel::new();
         let hss = spec(2);
         let mut ids = [[0_u8; 16]; MAX_LEVELS];
         ids[0] = [1; 16];
         ids[1] = [2; 16];
-        let seeds = [[3_u8; 32], [4_u8; 32], [0; 32], [0; 32], [0; 32], [0; 32], [0; 32], [0; 32]];
+        let seeds = [
+            [3_u8; 32], [4_u8; 32], [0; 32], [0; 32], [0; 32], [0; 32], [0; 32], [0; 32],
+        ];
         let seed_refs: [&[u8]; MAX_LEVELS] = [
-            &seeds[0], &seeds[1], &seeds[2], &seeds[3], &seeds[4], &seeds[5], &seeds[6],
-            &seeds[7],
+            &seeds[0], &seeds[1], &seeds[2], &seeds[3], &seeds[4], &seeds[5], &seeds[6], &seeds[7],
         ];
         let mut public = [0_u8; 60];
-        let public_len = hss
-            .public_key_bytes()
-            .unwrap_or(0);
+        let public_len = hss.public_key_bytes().unwrap_or(0);
         assert!(public_key(&kernel, &hss, &ids[0], &seeds[0], &mut public[..public_len]).is_ok());
         assert_eq!(levels(&public[..public_len]), Ok(2));
         let index = [1_u32, 2, 0, 0, 0, 0, 0, 0];
@@ -481,15 +474,40 @@ mod tests {
         };
         assert_eq!(sig_len, signature_bytes(&hss).unwrap_or(0));
         assert_eq!(
-            parse(&public[..public_len], &signature[..sig_len]).map_err(|error| (error.code(), error.detail())),
+            parse(&public[..public_len], &signature[..sig_len])
+                .map_err(|error| (error.code(), error.detail())),
             Ok(2),
             "sig_len={sig_len} expected={:?}",
             signature_bytes(&hss)
         );
-        assert!(verify(&kernel, &public[..public_len], b"hss message", &signature[..sig_len]).is_ok());
-        assert!(verify(&kernel, &public[..public_len], b"other", &signature[..sig_len]).is_err());
+        assert!(
+            verify(
+                &kernel,
+                &public[..public_len],
+                b"hss message",
+                &signature[..sig_len]
+            )
+            .is_ok()
+        );
+        assert!(
+            verify(
+                &kernel,
+                &public[..public_len],
+                b"other",
+                &signature[..sig_len]
+            )
+            .is_err()
+        );
         signature[100] ^= 1;
-        assert!(verify(&kernel, &public[..public_len], b"hss message", &signature[..sig_len]).is_err());
+        assert!(
+            verify(
+                &kernel,
+                &public[..public_len],
+                b"hss message",
+                &signature[..sig_len]
+            )
+            .is_err()
+        );
         let _: Error = super::authentication_error();
     }
 

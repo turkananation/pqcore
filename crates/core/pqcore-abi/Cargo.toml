@@ -1,0 +1,20 @@
+[package]
+name = "pqcore-abi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-abi"
+keywords.workspace = true
+categories.workspace = true
+description = "Shared ABI contracts for the PQ stack: key handles, canonical status registry, ABI versioning, reservation tokens, and entropy callbacks."
+
+[lib]
+name = "pqcore_abi"
+path = "src/lib.rs"
+
+[lints]
+workspace = true

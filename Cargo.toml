@@ -6,6 +6,7 @@ members = [
     "crates/core/pqcore-math",
     "crates/core/pqcore-drbg",
     "crates/core/pqcore-registry",
+    "crates/core/pqcore-abi",
     "crates/secret/pqcore-secret",
     "crates/module/pqcore-module",
     "crates/platform/pqcore-platform-std",
@@ -53,6 +54,7 @@ pqcore-hash = { path = "crates/core/pqcore-hash", version = "=0.1.0" }
 pqcore-math = { path = "crates/core/pqcore-math", version = "=0.1.0" }
 pqcore-drbg = { path = "crates/core/pqcore-drbg", version = "=0.1.0" }
 pqcore-registry = { path = "crates/core/pqcore-registry", version = "=0.1.0" }
+pqcore-abi = { path = "crates/core/pqcore-abi", version = "=0.1.0" }
 pqcore-secret = { path = "crates/secret/pqcore-secret", version = "=0.1.0" }
 pqcore-module = { path = "crates/module/pqcore-module", version = "=0.1.0" }
 pqcore-ref = { path = "crates/tools/pqcore-ref", version = "=0.1.0" }

@@ -22,6 +22,11 @@ const DETAIL_RANGE: u32 = 0x0331;
 ///
 /// Rejects a misaligned start or out-of-range height and propagates hash
 /// failures.
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::too_many_lines
+)]
 pub fn treehash(
     wots: WotspParams,
     s_xmss: &[u8],
@@ -38,7 +43,7 @@ pub fn treehash(
     let leaves = 1_u64
         .checked_shl(height)
         .ok_or(Error::internal(DETAIL_RANGE))?;
-    if start % leaves != 0 {
+    if !start.is_multiple_of(leaves) {
         return Err(Error::invalid_argument(DETAIL_RANGE));
     }
     let count = usize::try_from(leaves).map_err(|_| Error::internal(DETAIL_RANGE))?;

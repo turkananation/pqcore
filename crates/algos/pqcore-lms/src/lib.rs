@@ -35,8 +35,8 @@ pub mod codec;
 pub mod hash;
 pub mod hss;
 pub mod kernel;
-pub mod lms;
 pub mod lmots;
+pub mod lms;
 pub mod params;
 pub mod state;
 mod util;
@@ -45,8 +45,8 @@ mod util;
 #[path = "../kani/proofs.rs"]
 mod kani_proofs;
 
-use pqcore_types::traits::StatefulSignature;
 use pqcore_types::Result;
+use pqcore_types::traits::StatefulSignature;
 
 use crate::kernel::PortableLmsKernel;
 use crate::params::{LmOtsParams, LmsHash, LmsSpec};

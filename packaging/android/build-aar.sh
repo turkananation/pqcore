@@ -2,8 +2,9 @@
 # Builds the Android AAR payload: one shared library per ABI, the JNI shim,
 # the Kotlin facade source, manifest, and consumer rules.
 #
-# Requires an Android NDK (r28 or newer for 16 KB pages) and, for classes.jar,
-# kotlinc. Execution is device/emulator only and is not attempted here.
+# Requires an Android NDK (r28 or newer for 16 KB pages on the 64-bit ABIs;
+# armeabi-v7a is 32-bit and stays 4 KB aligned) and, for classes.jar, kotlinc.
+# Execution is device/emulator only and is not attempted here.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -35,11 +36,17 @@ mkdir -p "$stage/jni" "$stage/assets/kotlin/com/pqcore"
 triples=(aarch64-linux-android armv7-linux-androideabi x86_64-linux-android)
 abis=(arm64-v8a armeabi-v7a x86_64)
 clang_prefixes=(aarch64-linux-android armv7a-linux-androideabi x86_64-linux-android)
+# 16 KB page alignment applies to the 64-bit ABIs; armeabi-v7a is 32-bit and
+# uses 4 KB pages.
+alignments=(0x4000 0x1000 0x4000)
+alignment_labels=("16 KB" "4 KB" "16 KB")
 
 for index in "${!triples[@]}"; do
     target="${triples[$index]}"
     abi="${abis[$index]}"
     clang_prefix="${clang_prefixes[$index]}"
+    alignment="${alignments[$index]}"
+    alignment_label="${alignment_labels[$index]}"
     linker="$toolchain/bin/${clang_prefix}${api}-clang"
     [[ -x "$linker" ]] || fail "missing NDK linker $linker"
 
@@ -65,8 +72,8 @@ for index in "${!triples[@]}"; do
 
     if [[ -x "$toolchain/bin/llvm-readelf" ]]; then
         "$toolchain/bin/llvm-readelf" -lW "$stage/jni/$abi/libpqcore_ffi.so" \
-            | grep -qE 'LOAD.*0x4000' \
-            || fail "$abi is not 16 KB page aligned (use NDK r28+)"
+            | grep -qE "LOAD.*${alignment}" \
+            || fail "$abi is not ${alignment_label} page aligned (expected LOAD alignment ${alignment}; use NDK r28+ for 64-bit ABIs)"
     fi
 done
 

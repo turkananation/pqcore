@@ -5,6 +5,16 @@
 //! The ledger records every released signature's reserved index; no index may
 //! ever appear twice, and a failed reservation never releases a signature.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects,
+    clippy::needless_borrow
+)]
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -50,10 +60,6 @@ impl MemoryStore {
         Self {
             data: Rc::clone(&self.data),
         }
-    }
-
-    fn set_mode(&self, mode: FaultMode) {
-        self.data.borrow_mut().mode = mode;
     }
 
     fn snapshot(&self) -> Vec<u8> {

@@ -101,6 +101,126 @@
 #define PQCORE_STATE_ERROR 3
 
 /**
+ * Declared entropy source is the operating-system CSPRNG.
+ */
+#define PQCORE_ENTROPY_CLASS_OS_CSPRNG 0
+
+/**
+ * Declared entropy source is a hardware TRNG.
+ */
+#define PQCORE_ENTROPY_CLASS_HARDWARE_TRNG 1
+
+/**
+ * Declared entropy source is a QRNG.
+ */
+#define PQCORE_ENTROPY_CLASS_QRNG 2
+
+/**
+ * Declared entropy source is a hybrid of several sources.
+ */
+#define PQCORE_ENTROPY_CLASS_HYBRID 3
+
+/**
+ * Declared entropy source is a deterministic test mock.
+ */
+#define PQCORE_ENTROPY_CLASS_TEST_MOCK 4
+
+/**
+ * ML-KEM-512 encapsulation key length.
+ */
+#define PQCORE_MLKEM512_ENCAPSULATION_KEY_BYTES 800
+
+/**
+ * ML-KEM-512 decapsulation key length.
+ */
+#define PQCORE_MLKEM512_DECAPSULATION_KEY_BYTES 1632
+
+/**
+ * ML-KEM-512 ciphertext length.
+ */
+#define PQCORE_MLKEM512_CIPHERTEXT_BYTES 768
+
+/**
+ * ML-KEM-768 encapsulation key length.
+ */
+#define PQCORE_MLKEM768_ENCAPSULATION_KEY_BYTES 1184
+
+/**
+ * ML-KEM-768 decapsulation key length.
+ */
+#define PQCORE_MLKEM768_DECAPSULATION_KEY_BYTES 2400
+
+/**
+ * ML-KEM-768 ciphertext length.
+ */
+#define PQCORE_MLKEM768_CIPHERTEXT_BYTES 1088
+
+/**
+ * ML-KEM-1024 encapsulation key length.
+ */
+#define PQCORE_MLKEM1024_ENCAPSULATION_KEY_BYTES 1568
+
+/**
+ * ML-KEM-1024 decapsulation key length.
+ */
+#define PQCORE_MLKEM1024_DECAPSULATION_KEY_BYTES 3168
+
+/**
+ * ML-KEM-1024 ciphertext length.
+ */
+#define PQCORE_MLKEM1024_CIPHERTEXT_BYTES 1568
+
+/**
+ * ML-KEM shared-secret length, identical for all parameter sets.
+ */
+#define PQCORE_MLKEM_SHARED_SECRET_BYTES 32
+
+/**
+ * ML-DSA-44 public key length.
+ */
+#define PQCORE_MLDSA44_PUBLIC_KEY_BYTES 1312
+
+/**
+ * ML-DSA-44 secret key length.
+ */
+#define PQCORE_MLDSA44_SECRET_KEY_BYTES 2560
+
+/**
+ * ML-DSA-44 signature length.
+ */
+#define PQCORE_MLDSA44_SIGNATURE_BYTES 2420
+
+/**
+ * ML-DSA-65 public key length.
+ */
+#define PQCORE_MLDSA65_PUBLIC_KEY_BYTES 1952
+
+/**
+ * ML-DSA-65 secret key length.
+ */
+#define PQCORE_MLDSA65_SECRET_KEY_BYTES 4032
+
+/**
+ * ML-DSA-65 signature length.
+ */
+#define PQCORE_MLDSA65_SIGNATURE_BYTES 3309
+
+/**
+ * ML-DSA-87 public key length.
+ */
+#define PQCORE_MLDSA87_PUBLIC_KEY_BYTES 2592
+
+/**
+ * ML-DSA-87 secret key length.
+ */
+#define PQCORE_MLDSA87_SECRET_KEY_BYTES 4896
+
+/**
+ * ML-DSA-87 signature length.
+ */
+#define PQCORE_MLDSA87_SIGNATURE_BYTES 4627
+
+/**
  * Error value returned by every C entry point.
  */
 typedef struct pqcore_error_t {
@@ -136,6 +256,49 @@ typedef struct pqcore_service_output_t {
      */
     uint32_t written;
 } pqcore_service_output_t;
+
+/**
+ * Caller-owned output buffer descriptor.
+ *
+ * The callee borrows the buffer for the duration of one call and never
+ * retains the pointer. `reserved` must be zero; a non-zero value is rejected
+ * so a future field cannot be silently ignored.
+ */
+typedef struct pqcore_buffer_t {
+    /**
+     * Writable data pointer, non-null whenever `len` is non-zero.
+     */
+    uint8_t *data;
+    /**
+     * Buffer length in bytes.
+     */
+    uint32_t len;
+    /**
+     * Reserved; must be zero.
+     */
+    uint32_t reserved;
+} pqcore_buffer_t;
+
+/**
+ * Caller-owned input buffer descriptor.
+ *
+ * The callee only reads the first `len` bytes and never frees the buffer.
+ * `reserved` must be zero.
+ */
+typedef struct pqcore_const_buffer_t {
+    /**
+     * Readable data pointer, non-null whenever `len` is non-zero.
+     */
+    const uint8_t *data;
+    /**
+     * Buffer length in bytes.
+     */
+    uint32_t len;
+    /**
+     * Reserved; must be zero.
+     */
+    uint32_t reserved;
+} pqcore_const_buffer_t;
 
 #ifdef __cplusplus
 extern "C" {
@@ -208,6 +371,16 @@ struct pqcore_error_t pqcore_module_instantiate_drbg(pqcore_module_t handle,
 struct pqcore_error_t pqcore_module_finalize(pqcore_module_t handle);
 
 /**
+ * Declares the entropy source used to seed the module DRBG.
+ *
+ * The declaration is an integrator attestation, not an assessment by the
+ * module. Key generation refuses to run without a sufficient declaration.
+ */
+struct pqcore_error_t pqcore_module_declare_entropy_source(pqcore_module_t handle,
+                                                           uint8_t source_class,
+                                                           uint16_t assessed_min_entropy_bits);
+
+/**
  * Computes SHA-256 over `input_data`.
  *
  * # Safety
@@ -260,6 +433,327 @@ struct pqcore_error_t pqcore_module_zeroize(pqcore_module_t handle);
  * `out` must be non-null and valid for writing one `pqcore_error_t`.
  */
 struct pqcore_error_t pqcore_module_last_error(pqcore_module_t handle, struct pqcore_error_t *out);
+
+/**
+ * Generates an ML-DSA-44 key pair from the module DRBG.
+ *
+ * `public_key_out` must be 1312 bytes and `secret_key_out` 2560 bytes. The
+ * secret key buffer is caller-owned and must be scrubbed by the caller. On
+ * failure both buffers are zeroized.
+ *
+ * # Safety
+ *
+ * Both descriptors must reference live, non-overlapping buffers of their
+ * stated lengths, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa44_keygen(pqcore_module_t handle,
+                                            struct pqcore_buffer_t public_key_out,
+                                            struct pqcore_buffer_t secret_key_out,
+                                            struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs a message with an ML-DSA-44 secret key.
+ *
+ * The secret key must be 2560 bytes and the signature output 2420 bytes. The
+ * message and context are arbitrary-length inputs; the context must be at
+ * most 255 bytes. On failure the signature buffer is zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa44_sign(pqcore_module_t handle,
+                                          struct pqcore_const_buffer_t secret_key,
+                                          struct pqcore_const_buffer_t message,
+                                          struct pqcore_const_buffer_t context,
+                                          struct pqcore_buffer_t signature_out,
+                                          struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies an ML-DSA-44 signature.
+ *
+ * The public key must be 1312 bytes and the signature 2420 bytes. An invalid
+ * signature returns [`PQCORE_AUTHENTICATION_FAILED`](crate::PQCORE_AUTHENTICATION_FAILED)
+ * and writes no service output.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa44_verify(pqcore_module_t handle,
+                                            struct pqcore_const_buffer_t public_key,
+                                            struct pqcore_const_buffer_t message,
+                                            struct pqcore_const_buffer_t context,
+                                            struct pqcore_const_buffer_t signature,
+                                            struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an ML-DSA-65 key pair from the module DRBG.
+ *
+ * `public_key_out` must be 1952 bytes and `secret_key_out` 4032 bytes. The
+ * secret key buffer is caller-owned and must be scrubbed by the caller. On
+ * failure both buffers are zeroized.
+ *
+ * # Safety
+ *
+ * Both descriptors must reference live, non-overlapping buffers of their
+ * stated lengths, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa65_keygen(pqcore_module_t handle,
+                                            struct pqcore_buffer_t public_key_out,
+                                            struct pqcore_buffer_t secret_key_out,
+                                            struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs a message with an ML-DSA-65 secret key.
+ *
+ * The secret key must be 4032 bytes and the signature output 3309 bytes. The
+ * message and context are arbitrary-length inputs; the context must be at
+ * most 255 bytes. On failure the signature buffer is zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa65_sign(pqcore_module_t handle,
+                                          struct pqcore_const_buffer_t secret_key,
+                                          struct pqcore_const_buffer_t message,
+                                          struct pqcore_const_buffer_t context,
+                                          struct pqcore_buffer_t signature_out,
+                                          struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies an ML-DSA-65 signature.
+ *
+ * The public key must be 1952 bytes and the signature 3309 bytes. An invalid
+ * signature returns [`PQCORE_AUTHENTICATION_FAILED`](crate::PQCORE_AUTHENTICATION_FAILED)
+ * and writes no service output.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa65_verify(pqcore_module_t handle,
+                                            struct pqcore_const_buffer_t public_key,
+                                            struct pqcore_const_buffer_t message,
+                                            struct pqcore_const_buffer_t context,
+                                            struct pqcore_const_buffer_t signature,
+                                            struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an ML-DSA-87 key pair from the module DRBG.
+ *
+ * `public_key_out` must be 2592 bytes and `secret_key_out` 4896 bytes. The
+ * secret key buffer is caller-owned and must be scrubbed by the caller. On
+ * failure both buffers are zeroized.
+ *
+ * # Safety
+ *
+ * Both descriptors must reference live, non-overlapping buffers of their
+ * stated lengths, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa87_keygen(pqcore_module_t handle,
+                                            struct pqcore_buffer_t public_key_out,
+                                            struct pqcore_buffer_t secret_key_out,
+                                            struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs a message with an ML-DSA-87 secret key.
+ *
+ * The secret key must be 4896 bytes and the signature output 4627 bytes. The
+ * message and context are arbitrary-length inputs; the context must be at
+ * most 255 bytes. On failure the signature buffer is zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa87_sign(pqcore_module_t handle,
+                                          struct pqcore_const_buffer_t secret_key,
+                                          struct pqcore_const_buffer_t message,
+                                          struct pqcore_const_buffer_t context,
+                                          struct pqcore_buffer_t signature_out,
+                                          struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies an ML-DSA-87 signature.
+ *
+ * The public key must be 2592 bytes and the signature 4627 bytes. An invalid
+ * signature returns [`PQCORE_AUTHENTICATION_FAILED`](crate::PQCORE_AUTHENTICATION_FAILED)
+ * and writes no service output.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mldsa87_verify(pqcore_module_t handle,
+                                            struct pqcore_const_buffer_t public_key,
+                                            struct pqcore_const_buffer_t message,
+                                            struct pqcore_const_buffer_t context,
+                                            struct pqcore_const_buffer_t signature,
+                                            struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an ML-KEM-512 key pair from the module DRBG.
+ *
+ * `encapsulation_key_out` must be 800 bytes and `decapsulation_key_out` 1632
+ * bytes. The secret key buffer is caller-owned and must be scrubbed by the
+ * caller. On failure both buffers are zeroized.
+ *
+ * # Safety
+ *
+ * Both descriptors must reference live, non-overlapping buffers of their
+ * stated lengths, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem512_keygen(pqcore_module_t handle,
+                                             struct pqcore_buffer_t encapsulation_key_out,
+                                             struct pqcore_buffer_t decapsulation_key_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Encapsulates a shared secret with an ML-KEM-512 key.
+ *
+ * The key must be 800 bytes, the ciphertext output 768 bytes, and the
+ * shared-secret output 32 bytes. On failure the outputs are zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem512_encaps(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t encapsulation_key,
+                                             struct pqcore_buffer_t ciphertext_out,
+                                             struct pqcore_buffer_t shared_secret_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Decapsulates an ML-KEM-512 ciphertext.
+ *
+ * The decapsulation key must be 1632 bytes and the ciphertext 768 bytes. The
+ * key is copied into a zeroizing container. On failure the shared-secret
+ * buffer is zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem512_decaps(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t decapsulation_key,
+                                             struct pqcore_const_buffer_t ciphertext,
+                                             struct pqcore_buffer_t shared_secret_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an ML-KEM-768 key pair from the module DRBG.
+ *
+ * `encapsulation_key_out` must be 1184 bytes and `decapsulation_key_out` 2400
+ * bytes. The secret key buffer is caller-owned and must be scrubbed by the
+ * caller. On failure both buffers are zeroized.
+ *
+ * # Safety
+ *
+ * Both descriptors must reference live, non-overlapping buffers of their
+ * stated lengths, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem768_keygen(pqcore_module_t handle,
+                                             struct pqcore_buffer_t encapsulation_key_out,
+                                             struct pqcore_buffer_t decapsulation_key_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Encapsulates a shared secret with an ML-KEM-768 key.
+ *
+ * The key must be 1184 bytes, the ciphertext output 1088 bytes, and the
+ * shared-secret output 32 bytes. On failure the outputs are zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem768_encaps(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t encapsulation_key,
+                                             struct pqcore_buffer_t ciphertext_out,
+                                             struct pqcore_buffer_t shared_secret_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Decapsulates an ML-KEM-768 ciphertext.
+ *
+ * The decapsulation key must be 2400 bytes and the ciphertext 1088 bytes. The
+ * key is copied into a zeroizing container. On failure the shared-secret
+ * buffer is zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem768_decaps(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t decapsulation_key,
+                                             struct pqcore_const_buffer_t ciphertext,
+                                             struct pqcore_buffer_t shared_secret_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an ML-KEM-1024 key pair from the module DRBG.
+ *
+ * `encapsulation_key_out` must be 1568 bytes and `decapsulation_key_out` 3168
+ * bytes. The secret key buffer is caller-owned and must be scrubbed by the
+ * caller. On failure both buffers are zeroized.
+ *
+ * # Safety
+ *
+ * Both descriptors must reference live, non-overlapping buffers of their
+ * stated lengths, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem1024_keygen(pqcore_module_t handle,
+                                              struct pqcore_buffer_t encapsulation_key_out,
+                                              struct pqcore_buffer_t decapsulation_key_out,
+                                              struct pqcore_service_output_t *service_out);
+
+/**
+ * Encapsulates a shared secret with an ML-KEM-1024 key.
+ *
+ * The key must be 1568 bytes, the ciphertext output 1568 bytes, and the
+ * shared-secret output 32 bytes. On failure the outputs are zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem1024_encaps(pqcore_module_t handle,
+                                              struct pqcore_const_buffer_t encapsulation_key,
+                                              struct pqcore_buffer_t ciphertext_out,
+                                              struct pqcore_buffer_t shared_secret_out,
+                                              struct pqcore_service_output_t *service_out);
+
+/**
+ * Decapsulates an ML-KEM-1024 ciphertext.
+ *
+ * The decapsulation key must be 3168 bytes and the ciphertext 1568 bytes. The
+ * key is copied into a zeroizing container. On failure the shared-secret
+ * buffer is zeroized.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, the
+ * buffers must not alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem1024_decaps(pqcore_module_t handle,
+                                              struct pqcore_const_buffer_t decapsulation_key,
+                                              struct pqcore_const_buffer_t ciphertext,
+                                              struct pqcore_buffer_t shared_secret_out,
+                                              struct pqcore_service_output_t *service_out);
 
 #ifdef __cplusplus
 }  // extern "C"

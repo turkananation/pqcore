@@ -158,6 +158,7 @@ mod tests {
     use crate::params::XmssHash;
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn families_and_domains_differ() {
         for hash in XmssHash::ALL {
             let n = hash.n();

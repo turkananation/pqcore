@@ -1,8 +1,9 @@
 //! C ABI for the PQCore cryptographic module boundary.
 //!
-//! The `unsafe` surface is confined to `ffi.rs`; handles are opaque 64-bit
-//! values with generation counters. Claim boundary: the module behind this ABI
-//! is designed to be submitted for FIPS 140-3 validation, not validated.
+//! The `unsafe` surface is confined to the ABI modules (`ffi`, `mlkem`,
+//! `mldsa`, `entropy`); handles are opaque 64-bit values with generation
+//! counters. Claim boundary: the module behind this ABI is designed to be
+//! submitted for FIPS 140-3 validation, not validated.
 
 #![deny(
     clippy::unwrap_used,
@@ -21,9 +22,13 @@
 // build by packaging/checks/check-ffi-abi.sh; a compile-time gate here would
 // also fire for `cargo test --release`, whose harness intentionally unwinds.
 
+pub mod entropy;
 pub mod error;
 pub mod ffi;
 pub mod handle;
+pub mod mldsa;
+pub mod mlkem;
+mod service;
 pub mod types;
 
 pub use error::{
@@ -33,6 +38,18 @@ pub use error::{
     PqcoreError,
 };
 pub use types::{
-    PQCORE_ABI_VERSION, PQCORE_STATE_ERROR, PQCORE_STATE_OPERATIONAL, PQCORE_STATE_SELF_TESTING,
-    PQCORE_STATE_UNINITIALIZED, PqcoreModule, PqcoreServiceOutput,
+    PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_HARDWARE_TRNG, PQCORE_ENTROPY_CLASS_HYBRID,
+    PQCORE_ENTROPY_CLASS_OS_CSPRNG, PQCORE_ENTROPY_CLASS_QRNG, PQCORE_ENTROPY_CLASS_TEST_MOCK,
+    PQCORE_MLDSA44_PUBLIC_KEY_BYTES, PQCORE_MLDSA44_SECRET_KEY_BYTES,
+    PQCORE_MLDSA44_SIGNATURE_BYTES, PQCORE_MLDSA65_PUBLIC_KEY_BYTES,
+    PQCORE_MLDSA65_SECRET_KEY_BYTES, PQCORE_MLDSA65_SIGNATURE_BYTES,
+    PQCORE_MLDSA87_PUBLIC_KEY_BYTES, PQCORE_MLDSA87_SECRET_KEY_BYTES,
+    PQCORE_MLDSA87_SIGNATURE_BYTES, PQCORE_MLKEM_SHARED_SECRET_BYTES,
+    PQCORE_MLKEM512_CIPHERTEXT_BYTES, PQCORE_MLKEM512_DECAPSULATION_KEY_BYTES,
+    PQCORE_MLKEM512_ENCAPSULATION_KEY_BYTES, PQCORE_MLKEM768_CIPHERTEXT_BYTES,
+    PQCORE_MLKEM768_DECAPSULATION_KEY_BYTES, PQCORE_MLKEM768_ENCAPSULATION_KEY_BYTES,
+    PQCORE_MLKEM1024_CIPHERTEXT_BYTES, PQCORE_MLKEM1024_DECAPSULATION_KEY_BYTES,
+    PQCORE_MLKEM1024_ENCAPSULATION_KEY_BYTES, PQCORE_STATE_ERROR, PQCORE_STATE_OPERATIONAL,
+    PQCORE_STATE_SELF_TESTING, PQCORE_STATE_UNINITIALIZED, PqcoreBuffer, PqcoreConstBuffer,
+    PqcoreModule, PqcoreServiceOutput,
 };

@@ -38,6 +38,7 @@ targets=(
     xmss_verify
     xmssmt_verify
     hbs_state_decode
+    ffi_services
 )
 
 build_args=()

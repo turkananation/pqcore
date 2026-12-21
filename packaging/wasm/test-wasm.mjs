@@ -34,10 +34,10 @@ function checkRawFfi(file) {
         .map((entry) => entry.name)
         .filter((name) => name.startsWith("pqcore_"))
         .sort();
-    if (names.length !== 13) {
-        throw new Error(`raw pqcore_ffi.wasm: expected 13 pqcore exports, found ${names.length}`);
+    if (names.length !== 32) {
+        throw new Error(`raw pqcore_ffi.wasm: expected 32 pqcore exports, found ${names.length}`);
     }
-    console.log(`wasm raw ffi: passed (${file}: ABI 1, 13 pqcore exports)`);
+    console.log(`wasm raw ffi: passed (${file}: ABI 1, 32 pqcore exports)`);
 }
 
 async function runSmoke(file) {
@@ -47,7 +47,12 @@ async function runSmoke(file) {
     const imports = hostImports(() => instance.exports.memory);
     const isWasi = file.includes("wasip1");
     if (isWasi) {
-        const wasi = new WASI({ args: [], env: {}, preopens: {} });
+        const wasi = new WASI({
+            version: "preview1",
+            args: [],
+            env: {},
+            preopens: {},
+        });
         instance = new WebAssembly.Instance(module, {
             wasi_snapshot_preview1: wasi.wasiImport,
             ...imports,

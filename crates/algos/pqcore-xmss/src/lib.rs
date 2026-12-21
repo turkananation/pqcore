@@ -48,9 +48,9 @@ mod kani_proofs;
 use pqcore_types::Result;
 use pqcore_types::traits::StatefulSignature;
 
-use crate::params::{XmssHash, XmssSha2_256H10, XmssSpec};
+use crate::params::{XmssHash, XmssSpec};
 
-pub use params::{SpecXmssParams, WotspParams, XmssParams, XmssSpecHolder};
+pub use params::{SpecXmssParams, WotspParams, XmssParams, XmssSha2_256H10, XmssSpecHolder};
 
 /// Fixed-size public key bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

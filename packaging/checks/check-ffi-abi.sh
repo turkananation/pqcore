@@ -39,14 +39,14 @@ nm -D --defined-only "$shared" \
 diff -u "$tmp/header" "$tmp/exports" || fail "header and shared-library exports differ"
 
 count="$(wc -l <"$tmp/header")"
-[[ "$count" -eq 13 ]] || fail "expected 13 exported functions, found $count"
+[[ "$count" -eq 32 ]] || fail "expected 32 exported functions, found $count"
 
 # Nothing else may be exported from the shared library.
 total="$(nm -D --defined-only "$shared" | wc -l)"
 [[ "$total" -eq "$count" ]] \
     || fail "shared library exports $total symbols, expected exactly $count"
 
-# The static archive exposes the same 13 global text symbols.
+# The static archive exposes the same 32 global text symbols.
 static="$target_dir/libpqcore_ffi.a"
 [[ -f "$static" ]] || fail "missing static archive $static"
 nm -g --defined-only "$static" 2>/dev/null \
@@ -93,4 +93,4 @@ cc -std=c11 -Wall -Wextra -Werror -Iinclude -c packaging/abi/pqcore_abi_asserts.
 c++ -std=c++17 -Wall -Wextra -Werror -Iinclude -c packaging/abi/pqcore_abi_asserts.cpp \
     -o "$tmp/abi_asserts_cpp.o"
 
-echo "ffi abi check: passed (13 exports, PQCORE_1 list, SONAME, relro/now/noexecstack, no rpath, panic=abort, C11/C++17 layout)"
+echo "ffi abi check: passed (32 exports, PQCORE_1 list, SONAME, relro/now/noexecstack, no rpath, panic=abort, C11/C++17 layout)"

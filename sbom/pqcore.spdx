@@ -156,6 +156,16 @@ PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: Unlicense OR MIT
 PackageCopyrightText: NOASSERTION
 
+PackageName: pqcore-abi
+SPDXID: SPDXRef-Package-pqcore-abi-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
 PackageName: pqcore-ct
 SPDXID: SPDXRef-Package-pqcore-ct-0.1.0
 PackageVersion: 0.1.0
@@ -268,6 +278,16 @@ PackageCopyrightText: NOASSERTION
 
 PackageName: pqcore-lms
 SPDXID: SPDXRef-Package-pqcore-lms-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-lms-simd
+SPDXID: SPDXRef-Package-pqcore-lms-simd-0.1.0
 PackageVersion: 0.1.0
 PackageSupplier: NOASSERTION
 PackageDownloadLocation: NOASSERTION
@@ -438,6 +458,16 @@ PackageCopyrightText: NOASSERTION
 
 PackageName: pqcore-xmss
 SPDXID: SPDXRef-Package-pqcore-xmss-0.1.0
+PackageVersion: 0.1.0
+PackageSupplier: NOASSERTION
+PackageDownloadLocation: NOASSERTION
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: NOASSERTION
+
+PackageName: pqcore-xmss-simd
+SPDXID: SPDXRef-Package-pqcore-xmss-simd-0.1.0
 PackageVersion: 0.1.0
 PackageSupplier: NOASSERTION
 PackageDownloadLocation: NOASSERTION
@@ -646,6 +676,7 @@ PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: MIT
 PackageCopyrightText: NOASSERTION
 
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-abi-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-ct-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-drbg-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-entropy-0.1.0
@@ -658,6 +689,7 @@ Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-hqc-simd-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-hw-backend-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-keccak-simd-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-lms-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-lms-simd-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-math-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-mldsa-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-mldsa-simd-0.1.0
@@ -675,6 +707,7 @@ Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-slhdsa-simd-0.1.
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-vectors-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-xmss-0.1.0
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-pqcore-xmss-simd-0.1.0
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-xtask-0.1.0
 Relationship: SPDXRef-Package-block-buffer-0.12.1 DEPENDS_ON SPDXRef-Package-hybrid-array-0.4.16
 Relationship: SPDXRef-Package-cpufeatures-0.3.2 DEPENDS_ON SPDXRef-Package-libc-0.2.191
@@ -695,7 +728,10 @@ Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pq
 Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
 Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-abi-0.1.0
+Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-entropy-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
+Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-fndsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
 Relationship: SPDXRef-Package-pqcore-fndsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
@@ -716,12 +752,14 @@ Relationship: SPDXRef-Package-pqcore-hqc-simd-0.1.0 DEPENDS_ON SPDXRef-Package-p
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-fndsa-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hqc-0.1.0
+Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-lms-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-math-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mldsa-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mlkem-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-slhdsa-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-xmss-0.1.0
 Relationship: SPDXRef-Package-pqcore-keccak-simd-0.1.0 DEPENDS_ON SPDXRef-Package-hex-0.4.3
 Relationship: SPDXRef-Package-pqcore-keccak-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
 Relationship: SPDXRef-Package-pqcore-keccak-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
@@ -731,6 +769,8 @@ Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore
 Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
 Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-lms-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-lms-0.1.0
+Relationship: SPDXRef-Package-pqcore-lms-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
 Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-mldsa-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
@@ -789,6 +829,8 @@ Relationship: SPDXRef-Package-pqcore-xmss-0.1.0 DEPENDS_ON SPDXRef-Package-pqcor
 Relationship: SPDXRef-Package-pqcore-xmss-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
 Relationship: SPDXRef-Package-pqcore-xmss-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-xmss-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-xmss-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
+Relationship: SPDXRef-Package-pqcore-xmss-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-xmss-0.1.0
 Relationship: SPDXRef-Package-proc-macro2-1.0.107 DEPENDS_ON SPDXRef-Package-unicode-ident-1.0.27
 Relationship: SPDXRef-Package-quote-1.0.47 DEPENDS_ON SPDXRef-Package-proc-macro2-1.0.107
 Relationship: SPDXRef-Package-serde-1.0.228 DEPENDS_ON SPDXRef-Package-serde-core-1.0.228

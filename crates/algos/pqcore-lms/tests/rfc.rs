@@ -5,6 +5,15 @@
 //! recomputed, and for single-level signatures the signature is recomputed
 //! with the RFC's own `C` randomizer and compared byte-for-byte.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects
+)]
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -40,7 +49,7 @@ fn records(file: &str) -> Vec<(String, Record)> {
 }
 
 fn hex(text: &str) -> Vec<u8> {
-    assert!(text.len() % 2 == 0, "odd hex length");
+    assert!(text.len().is_multiple_of(2), "odd hex length");
     text.as_bytes()
         .chunks(2)
         .map(|pair| {
@@ -67,21 +76,16 @@ fn run(name: &str, record: &Record) {
     let ots_tc = u32::from_be_bytes(top[4..8].try_into().expect("ots type"));
     let spec = spec_from_typecodes(lms_tc, ots_tc)
         .unwrap_or_else(|error| panic!("{name}: spec {lms_tc:x} {ots_tc:x}: {error}"));
-    if let Some(seed_text) = record.get("seed0") {
-        if spec.height <= 10 {
-            let seed = hex(seed_text);
-            let id = hex(field(record, "i0"));
-            let id: [u8; 16] = id.try_into().expect("identifier");
-            let mut expected = vec![0_u8; top.len()];
-            encode_public_key(&kernel, spec, &id, &seed, &mut expected).expect("keygen");
-            assert_eq!(expected, top, "{name}: regenerated top public key");
-        }
-    }
-    if levels == 1 && spec.height <= 10 {
-        if let Some(seed_text) = record.get("seed0") {
-            let seed = hex(seed_text);
-            let id = hex(field(record, "i0"));
-            let id: [u8; 16] = id.try_into().expect("identifier");
+    if spec.height <= 10
+        && let Some(seed_text) = record.get("seed0")
+    {
+        let seed = hex(seed_text);
+        let id = hex(field(record, "i0"));
+        let id: [u8; 16] = id.try_into().expect("identifier");
+        let mut expected = vec![0_u8; top.len()];
+        encode_public_key(&kernel, spec, &id, &seed, &mut expected).expect("keygen");
+        assert_eq!(expected, top, "{name}: regenerated top public key");
+        if levels == 1 {
             let inner = &signature[4..];
             let q = u32::from_be_bytes(inner[..4].try_into().expect("q"));
             let n = spec.ots.n();

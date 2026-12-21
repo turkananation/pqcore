@@ -91,11 +91,7 @@ pub fn lms_signature(bytes: &[u8], spec: LmsSpec) -> Result<LmsSignatureRef<'_>>
     if u32_be(bytes, type_offset) != spec.lms_typecode {
         return Err(Error::invalid_argument(DETAIL_TYPE));
     }
-    Ok(LmsSignatureRef {
-        bytes,
-        spec,
-        index,
-    })
+    Ok(LmsSignatureRef { bytes, spec, index })
 }
 
 /// Parses an HSS public key.
@@ -105,19 +101,11 @@ pub fn lms_signature(bytes: &[u8], spec: LmsSpec) -> Result<LmsSignatureRef<'_>>
 /// Rejects a level count outside `1..=8` or a malformed nested key.
 pub fn hss_public_key(bytes: &[u8]) -> Result<HssPublicKeyRef<'_>> {
     let levels = hss::levels(bytes)?;
-    let top = lms_public_key(
-        bytes
-            .get(4..)
-            .ok_or(Error::invalid_length(DETAIL_LENGTH))?,
-    )?;
+    let top = lms_public_key(bytes.get(4..).ok_or(Error::invalid_length(DETAIL_LENGTH))?)?;
     if bytes.len() != 4_usize.saturating_add(top.bytes.len()) {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
-    Ok(HssPublicKeyRef {
-        bytes,
-        levels,
-        top,
-    })
+    Ok(HssPublicKeyRef { bytes, levels, top })
 }
 
 /// Parses an HSS signature against an HSS public key.
@@ -129,17 +117,16 @@ pub fn hss_signature<'a>(
     public_key: &HssPublicKeyRef<'a>,
     signature: &'a [u8],
 ) -> Result<HssSignatureRef<'a>> {
-    let nspk = usize::try_from(u32_be(signature, 0))
-        .map_err(|_| Error::invalid_argument(DETAIL_INDEX))?;
-    if nspk
-        .checked_add(1)
-        .ok_or(Error::overflow(DETAIL_INDEX))?
-        != public_key.levels
-    {
+    let nspk =
+        usize::try_from(u32_be(signature, 0)).map_err(|_| Error::invalid_argument(DETAIL_INDEX))?;
+    if nspk.checked_add(1).ok_or(Error::overflow(DETAIL_INDEX))? != public_key.levels {
         return Err(Error::invalid_argument(DETAIL_INDEX));
     }
     hss::parse(public_key.bytes, signature)?;
-    Ok(HssSignatureRef { bytes: signature, nspk })
+    Ok(HssSignatureRef {
+        bytes: signature,
+        nspk,
+    })
 }
 
 /// Reads the leaf index of an LMS signature without resolving parameters.

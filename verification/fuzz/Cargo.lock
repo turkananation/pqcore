@@ -70,6 +70,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-abi"
+version = "0.1.0"
+
+[[package]]
 name = "pqcore-ct"
 version = "0.1.0"
 
@@ -87,7 +91,9 @@ dependencies = [
 name = "pqcore-ffi"
 version = "0.1.0"
 dependencies = [
+ "pqcore-abi",
  "pqcore-module",
+ "pqcore-secret",
  "pqcore-types",
 ]
 

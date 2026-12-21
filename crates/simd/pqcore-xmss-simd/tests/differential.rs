@@ -1,5 +1,14 @@
 //! Bit-identical differential tests against the portable XMSS kernel.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects
+)]
+
 use pqcore_xmss::address::{Address, AddressType};
 use pqcore_xmss::kernel::{PortableXmssKernel, XmssKernel};
 use pqcore_xmss::params::XmssHash;
@@ -14,9 +23,15 @@ fn chain_batches_are_identical() {
         for (index, byte) in input.iter_mut().enumerate() {
             *byte = u8::try_from((index * 29) % 251).unwrap_or(0);
         }
-        let starts: Vec<u32> = (0..count).map(|i| u32::try_from(i % 8).unwrap_or(0)).collect();
+        let starts: Vec<u32> = (0..count)
+            .map(|i| u32::try_from(i % 8).unwrap_or(0))
+            .collect();
         let steps: Vec<u32> = (0..count)
-            .map(|i| 15_u32.saturating_sub(u32::try_from(i % 8).unwrap_or(0)).min(4))
+            .map(|i| {
+                15_u32
+                    .saturating_sub(u32::try_from(i % 8).unwrap_or(0))
+                    .min(4)
+            })
             .collect();
         let mut address = Address::new();
         address.set_type(AddressType::Ots);
@@ -25,7 +40,14 @@ fn chain_batches_are_identical() {
         let mut portable_out = input.clone();
         let mut simd_out = input;
         PortableXmssKernel::new()
-            .chain_batch(hash, address, &seed[..n], &starts, &steps, &mut portable_out)
+            .chain_batch(
+                hash,
+                address,
+                &seed[..n],
+                &starts,
+                &steps,
+                &mut portable_out,
+            )
             .expect("portable");
         SimdXmssKernel::new()
             .chain_batch(hash, address, &seed[..n], &starts, &steps, &mut simd_out)

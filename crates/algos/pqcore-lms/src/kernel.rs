@@ -36,6 +36,7 @@ pub trait LmsKernel {
     ///
     /// Returns a typed error for inconsistent lengths, out-of-range chain
     /// positions, or backend failures.
+    #[allow(clippy::too_many_arguments)]
     fn chain_batch(
         &self,
         params: LmOtsParams,
@@ -92,6 +93,7 @@ impl LmsKernel for PortableLmsKernel {
         hash_parts(params.hash(), parts, out)
     }
 
+    #[allow(clippy::indexing_slicing)]
     fn chain_batch(
         &self,
         params: LmOtsParams,
@@ -111,18 +113,25 @@ impl LmsKernel for PortableLmsKernel {
         let q_bytes = q.to_be_bytes();
         let mut buffer = [0_u8; crate::hash::MAX_N];
         for index in 0..count {
-            let chain = chains.get(index).copied().ok_or(Error::internal(DETAIL_CHAIN))?;
-            let start = starts.get(index).copied().ok_or(Error::internal(DETAIL_CHAIN))?;
-            let step = steps.get(index).copied().ok_or(Error::internal(DETAIL_CHAIN))?;
+            let chain = chains
+                .get(index)
+                .copied()
+                .ok_or(Error::internal(DETAIL_CHAIN))?;
+            let start = starts
+                .get(index)
+                .copied()
+                .ok_or(Error::internal(DETAIL_CHAIN))?;
+            let step = steps
+                .get(index)
+                .copied()
+                .ok_or(Error::internal(DETAIL_CHAIN))?;
             let end = u16::from(start)
                 .checked_add(u16::from(step))
                 .ok_or(Error::out_of_range(DETAIL_CHAIN))?;
             if end > u16::from(max) {
                 return Err(Error::out_of_range(DETAIL_CHAIN));
             }
-            let offset = index
-                .checked_mul(n)
-                .ok_or(Error::internal(DETAIL_CHAIN))?;
+            let offset = index.checked_mul(n).ok_or(Error::internal(DETAIL_CHAIN))?;
             let value = slice_mut(values, offset, n).ok_or(Error::internal(DETAIL_CHAIN))?;
             let chain_bytes = chain.to_be_bytes();
             let mut position = start;
@@ -163,11 +172,15 @@ impl LmsKernel for PortableLmsKernel {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
         for index in 0..count {
-            let node = nodes.get(index).copied().ok_or(Error::internal(DETAIL_CHAIN))?;
-            let domain = domains.get(index).copied().ok_or(Error::internal(DETAIL_CHAIN))?;
-            let offset = index
-                .checked_mul(n)
+            let node = nodes
+                .get(index)
+                .copied()
                 .ok_or(Error::internal(DETAIL_CHAIN))?;
+            let domain = domains
+                .get(index)
+                .copied()
+                .ok_or(Error::internal(DETAIL_CHAIN))?;
+            let offset = index.checked_mul(n).ok_or(Error::internal(DETAIL_CHAIN))?;
             let left = slice(children, offset, n).ok_or(Error::internal(DETAIL_CHAIN))?;
             let right_offset = expected_children
                 .checked_div(2)

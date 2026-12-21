@@ -86,6 +86,11 @@ pub fn rand_hash(
 /// # Errors
 ///
 /// Rejects wrong lengths and propagates hash failures.
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::too_many_lines
+)]
 pub fn ltree(wots: WotspParams, seed: &[u8], mut address: Address, pk: &mut [u8]) -> Result<()> {
     let n = wots.n();
     let len = wots.len();
@@ -181,6 +186,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::indexing_slicing)]
     fn ltree_reduces_to_one_node_for_every_hash() {
         for hash in XmssHash::ALL {
             let wots = WotspParams::new(hash);
