@@ -303,44 +303,57 @@ impl TreeCache {
             pqcore_secret::zeroize_volatile(&mut pk);
         }
         address.set_type(AddressType::HashTree);
-        let mut r = leaves.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
-        while r >= 1 {
-            let left_index = r.checked_mul(2).ok_or(Error::internal(DETAIL_RANGE))?;
-            let left_offset = left_index
-                .checked_sub(1)
-                .and_then(|value| value.checked_mul(n))
+        for level in 0..height {
+            let start = 1_usize
+                .checked_shl(height.saturating_sub(level).saturating_sub(1))
                 .ok_or(Error::internal(DETAIL_RANGE))?;
-            let mut pair = [0_u8; MAX_N * 2];
-            {
-                let left = crate::util::slice(&self.nodes, left_offset, n)
-                    .ok_or(Error::internal(DETAIL_RANGE))?;
-                crate::util::put(&mut pair, 0, left);
-            }
-            {
-                let right = crate::util::slice(&self.nodes, left_offset.saturating_add(n), n)
-                    .ok_or(Error::internal(DETAIL_RANGE))?;
-                crate::util::put(&mut pair, n, right);
-            }
-            let r_u32 = u32::try_from(r).map_err(|_| Error::internal(DETAIL_RANGE))?;
-            let target_offset = r
-                .checked_sub(1)
-                .and_then(|value| value.checked_mul(n))
+            let end = 1_usize
+                .checked_shl(height.saturating_sub(level))
                 .ok_or(Error::internal(DETAIL_RANGE))?;
-            address.set_tree_height(0);
-            address.set_tree_index(0);
-            if let Some(target) = self.nodes.get_mut(target_offset..target_offset.saturating_add(n)) {
-                rand_hash(
-                    kernel,
-                    wots.hash(),
-                    address,
-                    pair.get(..n).unwrap_or(&[]),
-                    pair.get(n..).unwrap_or(&[]),
-                    seed,
-                    target,
-                )?;
+            for r in start..end {
+                let left_index = r.checked_mul(2).ok_or(Error::internal(DETAIL_RANGE))?;
+                let left_offset = left_index
+                    .checked_sub(1)
+                    .and_then(|value| value.checked_mul(n))
+                    .ok_or(Error::internal(DETAIL_RANGE))?;
+                let mut pair = [0_u8; MAX_N * 2];
+                {
+                    let left = crate::util::slice(&self.nodes, left_offset, n)
+                        .ok_or(Error::internal(DETAIL_RANGE))?;
+                    crate::util::put(&mut pair, 0, left);
+                }
+                {
+                    let right = crate::util::slice(&self.nodes, left_offset.saturating_add(n), n)
+                        .ok_or(Error::internal(DETAIL_RANGE))?;
+                    crate::util::put(&mut pair, n, right);
+                }
+                let target_offset = r
+                    .checked_sub(1)
+                    .and_then(|value| value.checked_mul(n))
+                    .ok_or(Error::internal(DETAIL_RANGE))?;
+                address.set_tree_height(level);
+                let position = r
+                    .checked_sub(start)
+                    .ok_or(Error::internal(DETAIL_RANGE))?;
+                address.set_tree_index(
+                    u32::try_from(position).map_err(|_| Error::internal(DETAIL_RANGE))?,
+                );
+                if let Some(target) = self
+                    .nodes
+                    .get_mut(target_offset..target_offset.saturating_add(n))
+                {
+                    rand_hash(
+                        kernel,
+                        wots.hash(),
+                        address,
+                        pair.get(..n).unwrap_or(&[]),
+                        pair.get(n..).unwrap_or(&[]),
+                        seed,
+                        target,
+                    )?;
+                }
+                pqcore_secret::zeroize_volatile(&mut pair);
             }
-            pqcore_secret::zeroize_volatile(&mut pair);
-            r = r.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
         }
         self.height = height;
         self.ready = true;

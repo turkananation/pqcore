@@ -14,6 +14,7 @@ use pqcore_types::traits::{Rbg, StateStore};
 
 use crate::kernel::PortableXmssKernel;
 use crate::params::XmssSpec;
+use crate::traversal::XmssTraversal;
 use crate::util::{put, u64_be};
 use crate::xmss::{self, SecretKey};
 use crate::xmssmt;
@@ -23,7 +24,8 @@ pub const MAGIC: [u8; 8] = *b"PQC-XMS1";
 /// Journal format version.
 pub const VERSION: u16 = 1;
 /// Encoded record length.
-pub const RECORD_BYTES: usize = 8 + 2 + 4 + 32 + 8 + 8 + 1 + 32;
+pub const RECORD_BYTES: usize =
+    8 + 2 + 4 + 32 + 8 + 8 + 1 + 4 + 8 + crate::traversal::AUTH_BYTES + 32;
 /// Parameter identifier for XMSS records.
 pub const PARAMS_XMSS: u32 = 2;
 
@@ -132,6 +134,12 @@ pub struct StateRecord {
     pub index: u64,
     /// Exhaustion marker.
     pub exhausted: bool,
+    /// Leaf the persisted authentication path belongs to.
+    pub auth_leaf: u32,
+    /// Tree the persisted authentication path belongs to.
+    pub auth_tree: u64,
+    /// Persisted authentication path.
+    pub auth: [u8; crate::traversal::AUTH_BYTES],
 }
 
 impl StateRecord {
@@ -148,6 +156,9 @@ impl StateRecord {
         put(out, 46, &self.generation.to_be_bytes());
         put(out, 54, &self.index.to_be_bytes());
         put(out, 62, &[u8::from(self.exhausted)]);
+        put(out, 63, &self.auth_leaf.to_be_bytes());
+        put(out, 67, &self.auth_tree.to_be_bytes());
+        put(out, 75, &self.auth);
         let header = out.get(..TAG_OFFSET).ok_or(Error::internal(DETAIL_STATE))?;
         let tag = hmac_sha256(device_key, header)?;
         put(out, TAG_OFFSET, &tag);
@@ -191,12 +202,21 @@ impl StateRecord {
             .get(14..46)
             .and_then(|value| value.try_into().ok())
             .ok_or(Error::internal(DETAIL_STATE))?;
+        let mut auth = [0_u8; crate::traversal::AUTH_BYTES];
+        if let Some(source) = crate::util::slice(bytes, 75, crate::traversal::AUTH_BYTES) {
+            if let Some(target) = auth.get_mut(..source.len()) {
+                target.copy_from_slice(source);
+            }
+        }
         Ok(Self {
             params: crate::util::u32_be(bytes, 10),
             key_id,
             generation: u64_be(bytes, 46),
             index: u64_be(bytes, 54),
             exhausted: bytes.get(62).copied().unwrap_or(0) != 0,
+            auth_leaf: crate::util::u32_be(bytes, 63),
+            auth_tree: u64_be(bytes, 67),
+            auth,
         })
     }
 }
@@ -206,6 +226,9 @@ impl StateRecord {
 pub struct ReservedIndex {
     index: u64,
     generation: u64,
+    auth_leaf: u32,
+    auth_tree: u64,
+    auth: [u8; crate::traversal::AUTH_BYTES],
 }
 
 impl ReservedIndex {
@@ -217,6 +240,21 @@ impl ReservedIndex {
     /// Durable generation.
     pub const fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Leaf the reserved authentication path belongs to.
+    pub const fn auth_leaf(&self) -> u32 {
+        self.auth_leaf
+    }
+
+    /// Tree the reserved authentication path belongs to.
+    pub const fn auth_tree(&self) -> u64 {
+        self.auth_tree
+    }
+
+    /// Reserved authentication path.
+    pub fn auth(&self) -> &[u8] {
+        &self.auth
     }
 }
 
@@ -279,14 +317,25 @@ impl<S: StateStore> Journal<S> {
         key_id: &[u8; 32],
         device_key: &[u8; 32],
         height: u32,
+        auth_leaf: u32,
+        auth_tree: u64,
+        auth: &[u8],
     ) -> Result<Self> {
         let counter = IndexCounter::new(height)?;
+        let mut initial_auth = [0_u8; crate::traversal::AUTH_BYTES];
+        let length = auth.len().min(crate::traversal::AUTH_BYTES);
+        if let (Some(source), Some(target)) = (auth.get(..length), initial_auth.get_mut(..length)) {
+            target.copy_from_slice(source);
+        }
         let record = StateRecord {
             params: PARAMS_XMSS,
             key_id: *key_id,
             generation: 0,
             index: 0,
             exhausted: false,
+            auth_leaf,
+            auth_tree,
+            auth: initial_auth,
         };
         let mut encoded = [0_u8; RECORD_BYTES];
         record.encode(device_key, &mut encoded)?;
@@ -314,6 +363,30 @@ impl<S: StateStore> Journal<S> {
         self.counter.index()
     }
 
+    /// Durable authentication-path leaf.
+    pub const fn auth_leaf(&self) -> u32 {
+        self.durable.auth_leaf
+    }
+
+    /// Durable authentication-path tree.
+    pub const fn auth_tree(&self) -> u64 {
+        self.durable.auth_tree
+    }
+
+    /// Durable authentication path.
+    pub fn auth(&self) -> &[u8] {
+        &self.durable.auth
+    }
+
+    /// Returns the next index without advancing.
+    ///
+    /// # Errors
+    ///
+    /// Fails on overflow.
+    pub fn next_index(&self) -> Result<u64> {
+        self.counter.next().map(|next| next.index())
+    }
+
     /// Returns the store.
     pub fn into_store(self) -> S {
         self.store
@@ -324,7 +397,12 @@ impl<S: StateStore> Journal<S> {
     /// # Errors
     ///
     /// Fails closed on exhaustion or a failed durable write.
-    pub fn reserve(&mut self) -> Result<ReservedIndex> {
+    pub fn reserve(
+        &mut self,
+        auth_leaf: u32,
+        auth_tree: u64,
+        auth: &[u8],
+    ) -> Result<ReservedIndex> {
         let reserved = self.counter.index();
         let next = self.counter.next()?;
         let generation = self
@@ -332,22 +410,36 @@ impl<S: StateStore> Journal<S> {
             .generation
             .checked_add(1)
             .ok_or(Error::overflow(DETAIL_STATE))?;
+        let mut next_auth = [0_u8; crate::traversal::AUTH_BYTES];
+        let source = auth
+            .get(..crate::traversal::AUTH_BYTES)
+            .ok_or(Error::invalid_length(DETAIL_STATE))?;
+        next_auth.copy_from_slice(source);
         let record = StateRecord {
             params: self.durable.params,
             key_id: self.durable.key_id,
             generation,
             index: next.index(),
             exhausted: next.is_exhausted(),
+            auth_leaf,
+            auth_tree,
+            auth: next_auth,
         };
         let mut encoded = [0_u8; RECORD_BYTES];
         record.encode(self.device_key.as_secret_slice(), &mut encoded)?;
         self.store.advance(&self.expected, &encoded)?;
+        let reserved_auth_leaf = self.durable.auth_leaf;
+        let reserved_auth_tree = self.durable.auth_tree;
+        let reserved_auth = self.durable.auth;
         self.expected = encoded;
         self.durable = record;
         self.counter = next;
         Ok(ReservedIndex {
             index: reserved,
             generation,
+            auth_leaf: reserved_auth_leaf,
+            auth_tree: reserved_auth_tree,
+            auth: reserved_auth,
         })
     }
 }
@@ -385,9 +477,62 @@ pub struct XmssSigner<S: StateStore, R: Rbg> {
     _rbg: R,
     spec: XmssSpec,
     key: SecretKey,
+    traversal: XmssTraversal,
 }
 
 impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
+    fn shape(&self, index: u64) -> Result<(u64, u32)> {
+        if self.spec.layers == 1 {
+            Ok((0, u32::try_from(index).map_err(|_| Error::internal(DETAIL_STATE))?))
+        } else {
+            let height = u32::try_from(self.spec.tree_height()).unwrap_or(0);
+            let mask = 1_u64.checked_shl(height).unwrap_or(0).saturating_sub(1);
+            let tree = index.checked_shr(height).unwrap_or(0);
+            let leaf = u32::try_from(index & mask).map_err(|_| Error::internal(DETAIL_STATE))?;
+            Ok((tree, leaf))
+        }
+    }
+
+    fn configure(&mut self, index: u64) -> Result<()> {
+        let (tree, leaf) = self.shape(index)?;
+        let n = self.spec.hash.n();
+        let s_xmss = self.key.s_xmss.as_secret_slice();
+        self.traversal
+            .configure(tree, leaf, s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?)
+    }
+
+    fn auth_for(&self, index: u64) -> Result<[u8; crate::traversal::AUTH_BYTES]> {
+        let (_, leaf) = self.shape(index)?;
+        let n = self.spec.hash.n();
+        let height = usize::try_from(self.spec.tree_height()).unwrap_or(0);
+        let s_xmss = self.key.s_xmss.as_secret_slice();
+        let mut auth = [0_u8; crate::traversal::AUTH_BYTES];
+        self.traversal.auth_path(
+            leaf,
+            s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?,
+            auth.get_mut(..height.saturating_mul(n))
+                .ok_or(Error::internal(DETAIL_STATE))?,
+        )?;
+        Ok(auth)
+    }
+
+    fn restore(&mut self) -> Result<()> {
+        let index = self.journal.index();
+        self.configure(index)?;
+        let (tree, leaf) = self.shape(index)?;
+        if self.journal.auth_leaf() != leaf || self.journal.auth_tree() != tree {
+            return Err(Error::invalid_state(DETAIL_STATE));
+        }
+        let expected = self.auth_for(index)?;
+        if !eq_bytes(&expected, self.journal.auth()) {
+            return Err(Error::new(
+                pqcore_types::ErrorCode::IntegrityFailed,
+                DETAIL_TAG,
+            ));
+        }
+        Ok(())
+    }
+
     /// Opens an existing signer.
     ///
     /// # Errors
@@ -407,12 +552,16 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
             device_key,
             u32::try_from(spec.height).map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
         )?;
-        Ok(Self {
+        let traversal = XmssTraversal::new(spec, &key.seed[..spec.hash.n()]);
+        let mut signer = Self {
             journal,
             _rbg: rbg,
             spec,
             key,
-        })
+            traversal,
+        };
+        signer.restore()?;
+        Ok(signer)
     }
 
     /// Provisions a fresh signer.
@@ -428,17 +577,37 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
         key_id: &[u8; 32],
         device_key: &[u8; 32],
     ) -> Result<Self> {
+        let mut traversal = XmssTraversal::new(spec, &key.seed[..spec.hash.n()]);
+        let n = spec.hash.n();
+        let s_xmss = key.s_xmss.as_secret_slice();
+        traversal.configure(
+            0,
+            0,
+            s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?,
+        )?;
+        let height = usize::try_from(spec.tree_height()).unwrap_or(0);
+        let mut auth = [0_u8; crate::traversal::AUTH_BYTES];
+        traversal.auth_path(
+            0,
+            s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?,
+            auth.get_mut(..height.saturating_mul(n))
+                .ok_or(Error::internal(DETAIL_STATE))?,
+        )?;
         let journal = Journal::provision(
             store,
             key_id,
             device_key,
             u32::try_from(spec.height).map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
+            0,
+            0,
+            &auth,
         )?;
         Ok(Self {
             journal,
             _rbg: rbg,
             spec,
             key,
+            traversal,
         })
     }
 
@@ -473,7 +642,11 @@ impl<S: StateStore, R: Rbg> StatefulSigner for XmssSigner<S, R> {
     type Signature = [u8];
 
     fn reserve(&mut self) -> Result<ReservedIndex> {
-        self.journal.reserve()
+        let next = self.journal.next_index()?;
+        self.configure(next)?;
+        let auth = self.auth_for(next)?;
+        let (tree, leaf) = self.shape(next)?;
+        self.journal.reserve(leaf, tree, &auth)
     }
 
     fn sign_reserved(
@@ -482,22 +655,34 @@ impl<S: StateStore, R: Rbg> StatefulSigner for XmssSigner<S, R> {
         message: &[u8],
         out: &mut [u8],
     ) -> Result<()> {
+        let (tree, leaf) = self.shape(reserved.index())?;
+        let n = self.spec.hash.n();
+        let height = usize::try_from(self.spec.tree_height()).unwrap_or(0);
+        let width = height.saturating_mul(n);
+        let auth = if reserved.auth_leaf() == leaf && reserved.auth_tree() == tree {
+            reserved.auth().get(..width)
+        } else {
+            None
+        };
+        let kernel = PortableXmssKernel::new();
         if self.spec.layers == 1 {
-            xmss::sign(
-                &PortableXmssKernel::new(),
+            xmss::sign_with_auth(
+                &kernel,
                 self.spec,
                 &self.key,
                 reserved.index(),
                 message,
+                auth,
                 out,
             )
         } else {
-            xmssmt::sign(
-                &PortableXmssKernel::new(),
+            xmssmt::sign_with_auth(
+                &kernel,
                 self.spec,
                 &self.key,
                 reserved.index(),
                 message,
+                auth,
                 out,
             )
         }

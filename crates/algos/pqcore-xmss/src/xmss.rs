@@ -178,6 +178,7 @@ pub fn sign_tree<K: XmssKernel>(
     index_leaf: u32,
     layer: u32,
     tree: u64,
+    auth_override: Option<&[u8]>,
     out: &mut [u8],
 ) -> Result<()> {
     let n = spec.hash.n();
@@ -205,7 +206,23 @@ pub fn sign_tree<K: XmssKernel>(
         usize::try_from(height).unwrap_or(0).saturating_mul(n),
     )
     .ok_or(Error::internal(DETAIL_LENGTH))?;
-    auth_path(kernel, spec.wots(), s_xmss, seed, address, index_leaf, height, auth)
+    match auth_override {
+        Some(value) if value.len() == auth.len() => {
+            auth.copy_from_slice(value);
+            Ok(())
+        }
+        Some(_) => Err(Error::invalid_length(DETAIL_AUTH)),
+        None => auth_path(
+            kernel,
+            spec.wots(),
+            s_xmss,
+            seed,
+            address,
+            index_leaf,
+            height,
+            auth,
+        ),
+    }
 }
 
 /// Recomputes a tree root from a reduced signature.
@@ -325,6 +342,25 @@ pub fn sign<K: XmssKernel>(
     message: &[u8],
     out: &mut [u8],
 ) -> Result<()> {
+    sign_with_auth(kernel, spec, key, index, message, None, out)
+}
+
+/// Signs with an optional precomputed authentication path for the bottom
+/// tree.
+///
+/// # Errors
+///
+/// Rejects an out-of-range index, wrong buffers, or hash failures.
+#[allow(clippy::too_many_arguments)]
+pub fn sign_with_auth<K: XmssKernel>(
+    kernel: &K,
+    spec: XmssSpec,
+    key: &SecretKey,
+    index: u64,
+    message: &[u8],
+    auth: Option<&[u8]>,
+    out: &mut [u8],
+) -> Result<()> {
     let n = spec.hash.n();
     if out.len() != spec.signature_bytes() {
         return Err(Error::invalid_length(DETAIL_LENGTH));
@@ -377,6 +413,7 @@ pub fn sign<K: XmssKernel>(
         u32::try_from(index).unwrap_or(0),
         0,
         0,
+        auth,
         out.get_mut(4_usize.saturating_add(n)..)
             .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;

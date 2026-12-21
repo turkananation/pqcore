@@ -43,6 +43,28 @@ packaging/
   reproducible-build.sh
 ```
 
+## CI artifacts
+
+`.github/workflows/platforms.yml` uploads every real build output with
+`actions/upload-artifact` (`if-no-files-found: error`, 14-day retention) and the
+final `release-bundle` job re-uploads the set as `pqcore-release-bundle`
+(30 days):
+
+| Artifact | Contents |
+| --- | --- |
+| `pqcore-linux-x86_64` | installed prefix: `.a`, versioned `.so` with SONAME symlinks, header, `.pc`, CMake config, LICENSE, SBOM |
+| `pqcore-windows-x86_64` | MSVC and MinGW staging trees: DLL, import/static library, header, `.pc`, CMake config, LICENSE |
+| `pqcore-windows-arm64` | ARM64 DLL, import/static library, header, `.def`, LICENSE |
+| `pqcore-macos-universal` | universal `.a` and `.1.dylib`, header, `.pc` |
+| `pqcore-ios-xcframework` | `PQCore.xcframework` (device and simulator slices) |
+| `pqcore-android-aar` | `pqcore-<version>-android.aar` |
+| `pqcore-wasm32` | `pqcore_ffi.wasm` for wasm32-unknown-unknown and wasm32-wasip1, header |
+| `pqcore-baremetal-thumbv7em`, `pqcore-baremetal-riscv32imac` | firmware ELF images |
+| `pqcore-release-bundle` | all of the above plus repository LICENSE and SBOM |
+
+`linux-cross` is compile-only and uploads nothing: it produces no
+distributable binary.
+
 ## ABI and export rules
 
 - ABI version 1 (`PQCORE_ABI_VERSION`), workspace version 0.1.0.

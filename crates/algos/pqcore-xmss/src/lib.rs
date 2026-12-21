@@ -35,6 +35,7 @@ pub mod kernel;
 pub mod ltree;
 pub mod params;
 pub mod state;
+pub mod traversal;
 pub mod tree;
 mod util;
 pub mod wots;

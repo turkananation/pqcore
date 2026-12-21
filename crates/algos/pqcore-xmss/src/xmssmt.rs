@@ -72,6 +72,25 @@ pub fn sign<K: XmssKernel>(
     message: &[u8],
     out: &mut [u8],
 ) -> Result<()> {
+    sign_with_auth(kernel, spec, key, index, message, None, out)
+}
+
+/// Signs with an optional precomputed authentication path for layer 0.
+///
+/// # Errors
+///
+/// Rejects an out-of-range index or wrong buffers and propagates hash
+/// failures.
+#[allow(clippy::too_many_arguments)]
+pub fn sign_with_auth<K: XmssKernel>(
+    kernel: &K,
+    spec: XmssSpec,
+    key: &SecretKey,
+    index: u64,
+    message: &[u8],
+    bottom_auth: Option<&[u8]>,
+    out: &mut [u8],
+) -> Result<()> {
     let n = spec.hash.n();
     let len = spec.wots().len();
     let height = spec.tree_height();
@@ -156,6 +175,7 @@ pub fn sign<K: XmssKernel>(
             idx_leaf,
             layer,
             idx_tree,
+            if layer == 0 { bottom_auth } else { None },
             target,
         )?;
         let ots = target

@@ -27,7 +27,7 @@ use pqcore_lms_simd::SimdLmsKernel;
 use pqcore_xmss::address::{Address as XAddress, AddressType};
 use pqcore_xmss::kernel::{PortableXmssKernel, XmssKernel};
 use pqcore_xmss::params::{WotspParams, XmssHash, XmssSpec};
-use pqcore_xmss::tree::treehash as xmss_treehash;
+use pqcore_xmss::tree::{TreeCache as XmssTreeCache, treehash as xmss_treehash};
 use pqcore_xmss::xmss::{self as xmss_engine, SecretKey as XmssSecretKey};
 use pqcore_xmss_simd::SimdXmssKernel;
 
@@ -43,6 +43,7 @@ pub fn all() -> Vec<Case> {
     hash_cases(&mut cases);
     hbs_cases(&mut cases);
     lms_traversal_cases(&mut cases);
+    xmss_traversal_cases(&mut cases);
     cases
 }
 
@@ -920,6 +921,76 @@ fn lms_traversal_cases(cases: &mut Vec<Case>) {
             .is_ok()
             {
                 accumulator ^= checksum_u8(&sig);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+}
+
+
+fn xmss_traversal_cases(cases: &mut Vec<Case>) {
+    let spec = XmssSpec::new(0x01, XmssHash::Sha2_256, 10, 1);
+    let id = [0x81_u8; 32];
+    let seed = [0x82_u8; 32];
+    let kernel = PortableXmssKernel::new();
+    let Ok(root) = xmss_engine::keygen(&kernel, spec, &id, &seed) else {
+        return;
+    };
+    let mut cache = XmssTreeCache::new();
+    let mut address = XAddress::new();
+    address.set_type(AddressType::Ots);
+    if cache
+        .build(&kernel, spec.wots(), &id, &seed, address, 10)
+        .is_err()
+    {
+        return;
+    }
+    let mut auth = [0_u8; 10 * 32];
+    if cache.auth_path(32, 5, &mut auth).is_err() {
+        return;
+    }
+    let mut sk_prf = [0_u8; 32];
+    sk_prf.fill(0x83);
+    let sig_len = spec.signature_bytes();
+    push(cases, String::from("xmss-sign-h10-naive"), 1, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut sig = [0_u8; 2820];
+            if xmss_engine::sign(
+                &kernel,
+                spec,
+                &XmssSecretKey::new(5, &id, &sk_prf, &root, &seed),
+                5,
+                b"traversal",
+                sig.get_mut(..sig_len).unwrap_or(&mut []),
+            )
+            .is_ok()
+            {
+                accumulator ^= checksum_u8(sig.get(..sig_len).unwrap_or(&[]));
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+    push(cases, String::from("xmss-sign-h10-cached"), 1, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut sig = [0_u8; 2820];
+            if xmss_engine::sign_with_auth(
+                &kernel,
+                spec,
+                &XmssSecretKey::new(5, &id, &sk_prf, &root, &seed),
+                5,
+                b"traversal",
+                Some(&auth),
+                sig.get_mut(..sig_len).unwrap_or(&mut []),
+            )
+            .is_ok()
+            {
+                accumulator ^= checksum_u8(sig.get(..sig_len).unwrap_or(&[]));
             }
         }
         counts_stop();

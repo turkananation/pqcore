@@ -16,7 +16,7 @@ use std::rc::Rc;
 use pqcore_types::traits::{Rbg, StateStore};
 use pqcore_types::{Error, Result};
 use pqcore_xmss::params::{XmssHash, XmssSpec};
-use pqcore_xmss::state::{StatefulSigner, XmssSigner};
+use pqcore_xmss::state::{RECORD_BYTES, StatefulSigner, XmssSigner};
 use pqcore_xmss::xmss::SecretKey;
 
 #[derive(Clone)]
@@ -155,7 +155,10 @@ fn state_never_reuses_under_crash() {
         FaultMode::Torn(0),
         FaultMode::Torn(16),
         FaultMode::Torn(64),
-        FaultMode::Torn(94),
+        FaultMode::Torn(70),
+        FaultMode::Torn(200),
+        FaultMode::Torn(500),
+        FaultMode::Torn(RECORD_BYTES - 1),
     ];
     for mode in modes {
         for step in 0..16 {
@@ -186,7 +189,7 @@ fn state_never_reuses_under_crash() {
             }
             drop(signer);
             let after = store.snapshot();
-            if after.len() == 95 && reopen(store.shared()).is_ok() {
+            if after.len() == RECORD_BYTES && reopen(store.shared()).is_ok() {
                 trusted = after;
             }
         }

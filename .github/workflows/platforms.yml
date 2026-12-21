@@ -5,6 +5,11 @@ name: Platforms
 #   hosted            - runs entirely on a GitHub-hosted runner
 #   hosted build-only - compiles on a hosted runner, no device to execute on
 #   hosted + device   - needs a physical device/emulator, not run here
+#
+# Every job that produces a distributable binary uploads it with
+# actions/upload-artifact (pinned by SHA, if-no-files-found: error). The final
+# release-bundle job re-uploads all of them as one artifact. linux-cross is
+# compile-only and produces no distributable binary, so it uploads nothing.
 on:
   push:
     branches: [main]
@@ -49,6 +54,15 @@ jobs:
         run: packaging/reproducible-build.sh
       - name: musl build and execution (host-runnable static binary)
         run: cargo test -p pqcore-ffi --target x86_64-unknown-linux-musl --locked
+      - name: Stage install tree
+        run: PREFIX="$PWD/dist/linux-x86_64" packaging/linux/install.sh
+      - name: Upload Linux x86_64 artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-linux-x86_64
+          path: dist/linux-x86_64
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosted - cross targets compile only; qemu execution is not a gate.
   linux-cross:
@@ -110,6 +124,15 @@ jobs:
           ./abi_asserts_mingw.exe
           g++ -std=c++17 -Wall -Wextra -Werror -Iinclude packaging/abi/pqcore_abi_asserts.cpp -o abi_asserts_mingw_cpp.exe
           ./abi_asserts_mingw_cpp.exe
+      - name: Upload Windows x86_64 artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-windows-x86_64
+          path: |
+            dist/windows-msvc
+            dist/windows-gnu
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosted build-only - no ARM64 Windows device.
   windows-arm64:
@@ -125,6 +148,49 @@ jobs:
         run: rustup target add aarch64-pc-windows-msvc
       - name: Build (no device to execute on)
         run: cargo build -p pqcore-ffi --release --locked --target aarch64-pc-windows-msvc
+      - name: Stage artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $PWD "dist/windows-arm64"
+          New-Item -ItemType Directory -Force -Path (Join-Path $out "bin"), (Join-Path $out "lib"), (Join-Path $out "include") | Out-Null
+          $release = "target/aarch64-pc-windows-msvc/release"
+          Copy-Item "$release/pqcore_ffi.dll" (Join-Path $out "bin") -Force
+          Copy-Item "$release/pqcore_ffi.lib" (Join-Path $out "lib") -Force
+          $importLib = "$release/pqcore_ffi.dll.lib"
+          if (Test-Path $importLib) { Copy-Item $importLib (Join-Path $out "lib") -Force }
+          Copy-Item "include/pqcore.h" (Join-Path $out "include") -Force
+          Copy-Item "crates/ffi/pqcore-ffi/pqcore.def" (Join-Path $out "lib") -Force
+          Copy-Item "LICENSE" $out -Force
+          $version = "0.1.0"
+          $prefix = $out.Replace("\", "/")
+          $pcDir = Join-Path $out "lib/pkgconfig"
+          New-Item -ItemType Directory -Force -Path $pcDir | Out-Null
+          $pc = Get-Content "packaging/pkgconfig/pqcore.pc.in" -Raw
+          $pc = $pc.Replace("@PREFIX@", $prefix)
+          $pc = $pc.Replace("@VERSION@", $version)
+          $pc = $pc.Replace("@LIBS_PRIVATE@", "-lkernel32 -ladvapi32 -lbcrypt -lntdll")
+          Set-Content -Path (Join-Path $pcDir "pqcore.pc") -Value $pc
+          $cmakeDir = Join-Path $out "lib/cmake/pqcore"
+          New-Item -ItemType Directory -Force -Path $cmakeDir | Out-Null
+          $cmake = Get-Content "packaging/cmake/pqcoreConfig.cmake.in" -Raw
+          $cmake = $cmake.Replace("@PREFIX@", $prefix)
+          $cmake = $cmake.Replace("@VERSION@", $version)
+          $cmake = $cmake.Replace("@ABI_VERSION@", "1")
+          $cmake = $cmake.Replace("@SHARED_LIBRARY@", (Join-Path $out "bin/pqcore_ffi.dll").Replace("\", "/"))
+          $cmake = $cmake.Replace("@STATIC_LIBRARY@", (Join-Path $out "lib/pqcore_ffi.lib").Replace("\", "/"))
+          $cmake = $cmake.Replace("@SYSTEM_LIBRARIES@", "kernel32;advapi32;bcrypt;ntdll")
+          Set-Content -Path (Join-Path $cmakeDir "pqcoreConfig.cmake") -Value $cmake
+          $cmakeVersion = Get-Content "packaging/cmake/pqcoreConfigVersion.cmake.in" -Raw
+          $cmakeVersion = $cmakeVersion.Replace("@VERSION@", $version)
+          Set-Content -Path (Join-Path $cmakeDir "pqcoreConfigVersion.cmake") -Value $cmakeVersion
+      - name: Upload Windows ARM64 artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-windows-arm64
+          path: dist/windows-arm64
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosted - both slices; x86_64 through Rosetta on Apple silicon.
   macos:
@@ -150,6 +216,13 @@ jobs:
           fi
       - name: Universal archive and dylib
         run: packaging/macos/build-universal.sh
+      - name: Upload macOS universal artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-macos-universal
+          path: dist/macos
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosted build-only - simulator execution needs an app harness,
   # device execution needs signing and an Apple Developer Program membership.
@@ -165,6 +238,13 @@ jobs:
         run: packaging/ios/build-xcframework.sh
       - name: Execution status
         run: echo "Simulator/device execution requires the Swift app harness and signing; build only here."
+      - name: Upload iOS XCFramework
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-ios-xcframework
+          path: dist/ios/PQCore.xcframework
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosted build-only - x86_64 emulator tests need KVM, arm64 needs a device.
   android:
@@ -185,6 +265,13 @@ jobs:
         run: packaging/android/build-aar.sh
       - name: Execution status
         run: echo "JNI facade execution needs an x86_64 emulator; arm64/armv7 need devices."
+      - name: Upload Android AAR
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-android-aar
+          path: dist/android/*.aar
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosted - wasm builds really execute under Node.
   wasm:
@@ -199,6 +286,16 @@ jobs:
         run: rustup target add wasm32-unknown-unknown wasm32-wasip1
       - name: Build and execute under Node
         run: packaging/wasm/build.sh
+      - name: Upload WebAssembly artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-wasm32
+          path: |
+            target/wasm32-unknown-unknown/release/pqcore_ffi.wasm
+            target/wasm32-wasip1/release/pqcore_ffi.wasm
+            include/pqcore.h
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosted build-only - no board; qemu needs a board-matched layout.
   embedded:
@@ -215,6 +312,20 @@ jobs:
         run: packaging/baremetal/build.sh
       - name: Execution status
         run: echo "Board or qemu with a matching linker script is required; no execution claimed."
+      - name: Upload thumbv7em firmware
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-baremetal-thumbv7em
+          path: packaging/baremetal/thumbv7em-firmware/target/thumbv7em-none-eabihf/release/pqcore-firmware-thumbv7em
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload riscv32imac firmware
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-baremetal-riscv32imac
+          path: packaging/baremetal/riscv32imac-firmware/target/riscv32imac-unknown-none-elf/release/pqcore-firmware-riscv32imac
+          if-no-files-found: error
+          retention-days: 14
 
   # cost: hosting only - the device/lab matrix is listed, never faked.
   device-required:
@@ -233,3 +344,35 @@ jobs:
           echo "  - entropy assessment (SP 800-90B laboratory)"
           echo "  - 16 KB Android page behaviour (Android 15+ device/emulator)"
           echo "  - code signing certificates and store submission (paid accounts)"
+
+  # Combines every per-platform artifact into one bundle for release consumers.
+  release-bundle:
+    name: Release bundle (hosted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - linux-packaging
+      - windows
+      - windows-arm64
+      - macos
+      - ios
+      - android
+      - wasm
+      - embedded
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Download every platform artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: bundle
+      - name: Add repository license and SBOM
+        run: |
+          cp LICENSE bundle/LICENSE
+          cp sbom/pqcore.spdx bundle/pqcore.spdx
+      - name: Upload combined release bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-release-bundle
+          path: bundle
+          if-no-files-found: error
+          retention-days: 30
