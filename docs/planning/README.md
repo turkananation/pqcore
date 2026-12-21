@@ -13,6 +13,13 @@ and no algorithm here is certified, validated, or approved.
 | FN-DSA (Falcon) | [FN_DSA.md](FN_DSA.md) | FIPS 206, no public draft found | 21 `FN-DSA-512`, 22 `FN-DSA-1024` | `pqcore-fndsa` experimental stub | Falcon round-3 KATs pinned; no ACVP; no Wycheproof |
 | HQC | [HQC.md](HQC.md) | FIPS 207 planned; HQC selected March 2025 | 23 `HQC-128`, 24 `HQC-192`, 25 `HQC-256` | `pqcore-hqc` experimental stub | HQC v5.1 KATs pinned; no ACVP; no Wycheproof |
 | FrodoKEM | [FRODOKEM.md](FRODOKEM.md) | ISO/IEC 18033-2:2006/Amd 2:2026; NIST round 3 alternate, not selected; **non-approved** | none yet; target 3 `draft` rows | planned `pqcore-frodokem` (outside the approved boundary) | Full 12-file KAT corpus pinned; no ACVP; no Wycheproof |
+| LMS/HSS + XMSS/XMSS^MT | [LMS_XMSS.md](LMS_XMSS.md) | SP 800-208 final (Oct 2020), RFC 8554, RFC 8391, RFC 9858; keygen/signing hardware-restricted | 19 `LMS-SHA256-M32-H10`, 20 `XMSS-SHA2-256-H10` (representative; full approved list pending) | `pqcore-lms`, `pqcore-xmss` verification scaffolds | LMS ACVP pinned (87 cases); RFC 8554 App. F and RFC 9858 App. A; no XMSS corpus located |
+
+Cross-cutting plan (not an algorithm):
+
+| Plan | Scope | Status |
+| --- | --- | --- |
+| [PLATFORMS.md](PLATFORMS.md) | Native integration of the built binaries/libraries: Linux, Windows, macOS, iOS, Android, bare metal, WebAssembly, and release engineering | planning only; no platform artifact exists, is executed, or is validated |
 
 ML-KEM, ML-DSA, and SLH-DSA already have implementations and evidence maps in
 `docs/TESTING.md`, `docs/RESULTS.md`, and `docs/BENCHMARKS.md`; they do not
