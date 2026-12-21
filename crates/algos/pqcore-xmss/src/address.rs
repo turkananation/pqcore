@@ -131,6 +131,7 @@ impl Default for Address {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{Address, AddressType};
 

@@ -353,6 +353,7 @@ impl XmssParams for XmssSha2_256H10 {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{WotspParams, XmssHash, XmssSpec};
 

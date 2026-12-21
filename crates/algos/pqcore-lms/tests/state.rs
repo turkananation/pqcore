@@ -302,7 +302,11 @@ fn second_writer_is_rejected() {
             .expect("auth");
         assert_eq!(record.auth_leaf, 0);
         assert_eq!(record.auth_tree, 0);
-        assert_eq!(&record.auth[..height * n], &expected[..height * n], "persisted auth");
+        assert_eq!(
+            &record.auth[..height * n],
+            &expected[..height * n],
+            "persisted auth"
+        );
     }
     let mut second = reopen(store.shared(), spec).expect("second open");
     let _ = first.reserve().expect("first reserve");

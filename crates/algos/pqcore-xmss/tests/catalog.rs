@@ -59,13 +59,15 @@ fn run(spec: XmssSpec) {
             .unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
         xmss::verify(&kernel, spec, &public_key_bytes, b"catalog", &sig)
             .unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
-        xmss::verify(&kernel, spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
+        xmss::verify(&kernel, spec, &public_key_bytes, b"other", &sig)
+            .expect_err("message binding");
     } else {
         xmssmt::sign(&kernel, spec, &key, index, b"catalog", &mut sig)
             .unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
         xmssmt::verify(&kernel, spec, &public_key_bytes, b"catalog", &sig)
             .unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
-        xmssmt::verify(&kernel, spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
+        xmssmt::verify(&kernel, spec, &public_key_bytes, b"other", &sig)
+            .expect_err("message binding");
     }
     let parsed = signature(&sig, spec).expect("parse sig");
     assert_eq!(parsed.index, index);

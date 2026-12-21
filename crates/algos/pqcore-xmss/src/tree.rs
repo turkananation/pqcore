@@ -28,6 +28,7 @@ const DETAIL_RANGE: u32 = 0x0331;
     clippy::too_many_lines,
     clippy::arithmetic_side_effects
 )]
+#[allow(clippy::indexing_slicing)]
 pub fn treehash<K: XmssKernel>(
     kernel: &K,
     wots: WotspParams,
@@ -80,7 +81,10 @@ pub fn treehash<K: XmssKernel>(
         let mut node_index = leaf_u32;
         while sp > 0 && heights.get(sp.wrapping_sub(1)).copied() == Some(node_height) {
             sp = sp.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
-            let left = stack.get(sp).copied().ok_or(Error::internal(DETAIL_RANGE))?;
+            let left = stack
+                .get(sp)
+                .copied()
+                .ok_or(Error::internal(DETAIL_RANGE))?;
             let parent = node_index.wrapping_shr(1);
             address.set_type(AddressType::HashTree);
             address.set_tree_height(node_height);
@@ -126,6 +130,8 @@ pub fn treehash<K: XmssKernel>(
 /// # Errors
 ///
 /// Rejects a wrong output length and propagates hash failures.
+#[allow(clippy::indexing_slicing)]
+#[allow(clippy::too_many_arguments)]
 pub fn auth_path<K: XmssKernel>(
     kernel: &K,
     wots: WotspParams,
@@ -154,6 +160,7 @@ pub fn auth_path<K: XmssKernel>(
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{auth_path, treehash};
     use crate::address::{Address, AddressType};
@@ -234,6 +241,7 @@ pub struct TreeCache {
     ready: bool,
 }
 
+#[allow(clippy::indexing_slicing)]
 impl TreeCache {
     /// Creates an empty cache.
     pub const fn new() -> Self {
@@ -256,6 +264,7 @@ impl TreeCache {
     /// Rejects heights above [`MAX_CACHED_HEIGHT`] and propagates hash
     /// failures.
     #[allow(clippy::too_many_arguments, clippy::arithmetic_side_effects)]
+    #[allow(clippy::too_many_lines)]
     pub fn build<K: XmssKernel>(
         &mut self,
         kernel: &K,
@@ -269,7 +278,9 @@ impl TreeCache {
             return Err(Error::unsupported(DETAIL_RANGE));
         }
         let n = wots.n();
-        let leaves = 1_usize.checked_shl(height).ok_or(Error::internal(DETAIL_RANGE))?;
+        let leaves = 1_usize
+            .checked_shl(height)
+            .ok_or(Error::internal(DETAIL_RANGE))?;
         let total = leaves
             .checked_mul(2)
             .and_then(|value| value.checked_sub(1))
@@ -332,9 +343,7 @@ impl TreeCache {
                     .and_then(|value| value.checked_mul(n))
                     .ok_or(Error::internal(DETAIL_RANGE))?;
                 address.set_tree_height(level);
-                let position = r
-                    .checked_sub(start)
-                    .ok_or(Error::internal(DETAIL_RANGE))?;
+                let position = r.checked_sub(start).ok_or(Error::internal(DETAIL_RANGE))?;
                 address.set_tree_index(
                     u32::try_from(position).map_err(|_| Error::internal(DETAIL_RANGE))?,
                 );
@@ -387,9 +396,15 @@ impl TreeCache {
         {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
-        let leaves = 1_usize.checked_shl(h).ok_or(Error::internal(DETAIL_RANGE))?;
+        let leaves = 1_usize
+            .checked_shl(h)
+            .ok_or(Error::internal(DETAIL_RANGE))?;
         for level in 0..h {
-            let sibling = usize::try_from(q).unwrap_or(0).checked_shr(level).unwrap_or(0) ^ 1;
+            let sibling = usize::try_from(q)
+                .unwrap_or(0)
+                .checked_shr(level)
+                .unwrap_or(0)
+                ^ 1;
             let node_num = leaves
                 .checked_shr(level)
                 .and_then(|value| value.checked_add(sibling))
@@ -398,8 +413,8 @@ impl TreeCache {
                 .checked_sub(1)
                 .and_then(|value| value.checked_mul(n))
                 .ok_or(Error::internal(DETAIL_RANGE))?;
-            let source = crate::util::slice(&self.nodes, offset, n)
-                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let source =
+                crate::util::slice(&self.nodes, offset, n).ok_or(Error::internal(DETAIL_RANGE))?;
             let target_offset = usize::try_from(level).unwrap_or(0).saturating_mul(n);
             crate::util::put(out, target_offset, source);
         }

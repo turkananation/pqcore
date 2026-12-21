@@ -226,6 +226,7 @@ pub fn store(target: &mut [u8], offset: usize, source: &[u8]) {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{LmsKernel, PortableLmsKernel};
     use crate::params::{LmOtsParams, LmsHash};

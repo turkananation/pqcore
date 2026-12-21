@@ -246,6 +246,7 @@ pub fn sign<K: LmsKernel, R: Rbg>(
 ///
 /// Rejects wrong lengths, an index outside a tree, or hash failures.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines, clippy::indexing_slicing)]
 pub fn sign_with_auth<K: LmsKernel, R: Rbg>(
     kernel: &K,
     spec: &HssSpec,
@@ -438,6 +439,7 @@ pub fn authentication_error() -> Error {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{HssSpec, MAX_LEVELS, levels, parse, public_key, sign, signature_bytes, verify};
     use crate::kernel::PortableLmsKernel;

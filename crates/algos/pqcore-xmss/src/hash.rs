@@ -153,6 +153,7 @@ pub fn prf_keygen(
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{MAX_N, domain_hash, f, h, h_msg, prf, prf_keygen};
     use crate::params::XmssHash;

@@ -91,7 +91,7 @@ impl XmssTraversal {
     /// Rejects wrong lengths and propagates hash failures.
     pub fn auth_path(&self, leaf: u32, s_xmss: &[u8], out: &mut [u8]) -> Result<()> {
         let n = self.spec.hash.n();
-        let height = usize::try_from(self.spec.tree_height()).unwrap_or(0);
+        let height = self.spec.tree_height();
         if out.len() != height.saturating_mul(n) {
             return Err(Error::invalid_length(DETAIL_STATE));
         }

@@ -44,3 +44,20 @@ structure seam, not an optimization claim.
 | Key generation temporary | O(h*n) stack | Treehash stack is 26 nodes (832 B) plus WOTS buffers. |
 
 Heights above 10 use deterministic recomputation (O(2^h) per authentication path) rather than a cache, exactly so that h = 25 cannot allocate 2 GiB silently.
+
+## Traversal before/after (h = 10, w = 4, n = 32)
+
+`verification/bench` cases `lms-sign-h10-naive` (auth path recomputed) and
+`lms-sign-h10-cached` (persisted auth path).
+
+| Metric | Naive | Cached | Ratio |
+| --- | ---: | ---: | ---: |
+| Wall median ns/op | 1 310 935 789 | 635 108 | ~2064x |
+| Callgrind Ir | 7 546 037 249 | 3 858 784 | ~1955x |
+| Callgrind Bc | 381 798 072 | 192 849 | ~1980x |
+| Callgrind Bi | 2 136 072 | 1 102 | ~1939x |
+
+Space: the journal record grows from 119 to 931 bytes (auth leaf 4 + auth
+tree 8 + 800-byte auth path); the in-memory tree cache is 64 KiB at h = 10.
+The cached path is O(h) copies per signature; the naive path is O(2^h)
+WOTS+ leaf computations. Heights above 10 keep the record but recompute.

@@ -11,7 +11,7 @@ use pqcore_secret::SecretBytes;
 use pqcore_types::error::{Error, Result};
 
 use crate::kernel::PortableLmsKernel;
-use crate::lms::{self, TreeCache, MAX_CACHED_HEIGHT};
+use crate::lms::{self, MAX_CACHED_HEIGHT, TreeCache};
 use crate::params::LmsSpec;
 
 /// Maximum persisted authentication-path length (`h = 25`, `n = 32`).
@@ -65,7 +65,10 @@ impl LmsTraversal {
                     &kernel,
                     self.spec,
                     &self.id,
-                    self.seed.as_secret_slice().get(..self.spec.ots.n()).unwrap_or(&[]),
+                    self.seed
+                        .as_secret_slice()
+                        .get(..self.spec.ots.n())
+                        .unwrap_or(&[]),
                 )?;
                 self.cached = true;
             }
@@ -120,9 +123,7 @@ impl LmsTraversal {
             let start = sibling
                 .checked_shl(level)
                 .ok_or(Error::internal(DETAIL_STATE))?;
-            let offset = usize::try_from(level)
-                .unwrap_or(0)
-                .saturating_mul(n);
+            let offset = usize::try_from(level).unwrap_or(0).saturating_mul(n);
             let target = out
                 .get_mut(offset..offset.saturating_add(n))
                 .ok_or(Error::internal(DETAIL_STATE))?;
@@ -150,6 +151,7 @@ fn spec_height(spec: LmsSpec) -> u32 {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::LmsTraversal;
     use crate::params::{LmOtsParams, LmsHash, LmsSpec};
@@ -172,8 +174,16 @@ mod tests {
         let mut left = [0_u8; super::AUTH_BYTES];
         let mut right = [0_u8; super::AUTH_BYTES];
         let length = 3 * 32;
-        assert!(first.auth_path(0, left.get_mut(..length).unwrap_or(&mut [])).is_ok());
-        assert!(second.auth_path(0, right.get_mut(..length).unwrap_or(&mut [])).is_ok());
+        assert!(
+            first
+                .auth_path(0, left.get_mut(..length).unwrap_or(&mut []))
+                .is_ok()
+        );
+        assert!(
+            second
+                .auth_path(0, right.get_mut(..length).unwrap_or(&mut []))
+                .is_ok()
+        );
         assert_eq!(left, right);
     }
 }

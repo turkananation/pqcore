@@ -139,7 +139,8 @@ pub fn pk_gen<K: XmssKernel>(
     let mut base = address;
     for i in 0..len {
         let chain_index = u32::try_from(i).map_err(|_| Error::internal(DETAIL_RANGE))?;
-        let element = slice_mut(out, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
+        let element =
+            slice_mut(out, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
         private_element(kernel, hash, s_xmss, seed, base, chain_index, element)?;
         base.set_chain_address(chain_index);
         chain(kernel, hash, base, element, 0, MAX_CHAIN, seed)?;
@@ -171,12 +172,15 @@ pub fn sign<K: XmssKernel>(
     message_digits(
         wots,
         message,
-        digits.get_mut(..len).ok_or(Error::internal(DETAIL_LENGTH))?,
+        digits
+            .get_mut(..len)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let mut base = address;
     for i in 0..len {
         let chain_index = u32::try_from(i).map_err(|_| Error::internal(DETAIL_RANGE))?;
-        let element = slice_mut(out, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
+        let element =
+            slice_mut(out, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
         private_element(kernel, hash, s_xmss, seed, base, chain_index, element)?;
         base.set_chain_address(chain_index);
         let steps = u32::from(digits.get(i).copied().unwrap_or(0));
@@ -214,14 +218,17 @@ pub fn pk_from_sig<K: XmssKernel>(
     message_digits(
         wots,
         message,
-        digits.get_mut(..len).ok_or(Error::internal(DETAIL_LENGTH))?,
+        digits
+            .get_mut(..len)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let mut base = address;
     for i in 0..len {
         let chain_index = u32::try_from(i).map_err(|_| Error::internal(DETAIL_RANGE))?;
-        let source =
-            crate::util::slice(signature, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
-        let target = slice_mut(out, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
+        let source = crate::util::slice(signature, i.saturating_mul(n), n)
+            .ok_or(Error::internal(DETAIL_LENGTH))?;
+        let target =
+            slice_mut(out, i.saturating_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?;
         target.copy_from_slice(source);
         base.set_chain_address(chain_index);
         let start = u32::from(digits.get(i).copied().unwrap_or(0));
@@ -252,6 +259,7 @@ pub fn copy_node<const N: usize>(source: &[u8; N], n: usize, out: &mut [u8]) -> 
 pub type Node = [u8; MAX_N];
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{MAX_LEN, base_w, chain, message_digits, pk_from_sig, pk_gen, sign};
     use crate::address::{Address, AddressType};
@@ -294,8 +302,15 @@ mod tests {
             address.set_tree(3);
             let mut pk = [0_u8; MAX_LEN * 32];
             assert!(
-                pk_gen(&kernel, wots, &s_xmss[..n], &seed[..n], address, &mut pk[..len * n])
-                    .is_ok()
+                pk_gen(
+                    &kernel,
+                    wots,
+                    &s_xmss[..n],
+                    &seed[..n],
+                    address,
+                    &mut pk[..len * n]
+                )
+                .is_ok()
             );
             let message = [0x5A_u8; 32];
             let mut signature = [0_u8; MAX_LEN * 32];
@@ -333,12 +348,28 @@ mod tests {
         let kernel = PortableXmssKernel::new();
         let mut value = [0_u8; 32];
         assert!(
-            chain(&kernel, XmssHash::Sha2_256, Address::new(), &mut value, 14, 2, &[0_u8; 32])
-                .is_err()
+            chain(
+                &kernel,
+                XmssHash::Sha2_256,
+                Address::new(),
+                &mut value,
+                14,
+                2,
+                &[0_u8; 32]
+            )
+            .is_err()
         );
         assert!(
-            chain(&kernel, XmssHash::Sha2_256, Address::new(), &mut value, 0, 15, &[0_u8; 32])
-                .is_ok()
+            chain(
+                &kernel,
+                XmssHash::Sha2_256,
+                Address::new(),
+                &mut value,
+                0,
+                15,
+                &[0_u8; 32]
+            )
+            .is_ok()
         );
     }
 }

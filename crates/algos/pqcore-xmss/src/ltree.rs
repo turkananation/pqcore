@@ -70,7 +70,8 @@ pub fn rand_hash<K: XmssKernel>(
     let result = kernel.h(
         hash,
         key.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-        pair.get(..n.saturating_mul(2)).ok_or(Error::internal(DETAIL_LENGTH))?,
+        pair.get(..n.saturating_mul(2))
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
         out,
     );
     pqcore_secret::zeroize_volatile(&mut key);
@@ -88,6 +89,7 @@ pub fn rand_hash<K: XmssKernel>(
 ///
 /// Rejects wrong lengths and propagates hash failures.
 #[allow(clippy::too_many_lines)]
+#[allow(clippy::indexing_slicing)]
 pub fn ltree<K: XmssKernel>(
     kernel: &K,
     wots: WotspParams,
@@ -120,7 +122,10 @@ pub fn ltree<K: XmssKernel>(
             }
             {
                 let value = pk
-                    .get(left_offset.saturating_add(n)..left_offset.saturating_add(2 * n))
+                    .get(
+                        left_offset.saturating_add(n)
+                            ..left_offset.saturating_add(2_usize.saturating_mul(n)),
+                    )
                     .ok_or(Error::internal(DETAIL_LENGTH))?;
                 right
                     .get_mut(..n)
@@ -164,6 +169,7 @@ pub fn ltree<K: XmssKernel>(
 pub const MAX_WOTS_KEY: usize = MAX_LEN * MAX_N;
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{ltree, rand_hash};
     use crate::address::{Address, AddressType};
@@ -203,9 +209,7 @@ mod tests {
             }
             let mut address = Address::new();
             address.set_type(AddressType::LTree);
-            assert!(
-                ltree(&kernel, wots, &[4_u8; 32][..n], address, &mut pk[..len * n]).is_ok()
-            );
+            assert!(ltree(&kernel, wots, &[4_u8; 32][..n], address, &mut pk[..len * n]).is_ok());
             assert_ne!(pk[..n], [0_u8; 32][..n]);
         }
     }

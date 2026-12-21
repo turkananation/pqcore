@@ -63,7 +63,7 @@ pub fn encode_public_key<K: XmssKernel>(
 ///
 /// Rejects an out-of-range index or wrong buffers and propagates hash
 /// failures.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::indexing_slicing)]
 pub fn sign<K: XmssKernel>(
     kernel: &K,
     spec: XmssSpec,
@@ -81,7 +81,11 @@ pub fn sign<K: XmssKernel>(
 ///
 /// Rejects an out-of-range index or wrong buffers and propagates hash
 /// failures.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::indexing_slicing
+)]
 pub fn sign_with_auth<K: XmssKernel>(
     kernel: &K,
     spec: XmssSpec,
@@ -98,7 +102,11 @@ pub fn sign_with_auth<K: XmssKernel>(
     if out.len() != spec.signature_bytes() {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
-    if index >= 1_u64.checked_shl(u32::try_from(spec.height).unwrap_or(0)).unwrap_or(0) {
+    if index
+        >= 1_u64
+            .checked_shl(u32::try_from(spec.height).unwrap_or(0))
+            .unwrap_or(0)
+    {
         return Err(Error::out_of_range(DETAIL_INDEX));
     }
     let s_xmss = key
@@ -118,7 +126,9 @@ pub fn sign_with_auth<K: XmssKernel>(
         spec.hash,
         sk_prf,
         &index32,
-        randomizer.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        randomizer
+            .get_mut(..n)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let mut index_n = [0_u8; MAX_N];
     put_be(&mut index_n, 0, index, n);
@@ -160,9 +170,7 @@ pub fn sign_with_auth<K: XmssKernel>(
             .copy_from_slice(digest);
     }
     for layer in 0..u32::try_from(spec.layers).unwrap_or(1) {
-        let reduced_len = len
-            .saturating_add(height)
-            .saturating_mul(n);
+        let reduced_len = len.saturating_add(height).saturating_mul(n);
         let target = out
             .get_mut(offset..offset.saturating_add(reduced_len))
             .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
@@ -217,6 +225,7 @@ pub fn sign_with_auth<K: XmssKernel>(
 ///
 /// Returns an authentication error for an invalid signature and rejects
 /// malformed encodings.
+#[allow(clippy::too_many_lines, clippy::indexing_slicing)]
 pub fn verify<K: XmssKernel>(
     kernel: &K,
     spec: XmssSpec,
@@ -236,10 +245,15 @@ pub fn verify<K: XmssKernel>(
         return Err(Error::invalid_argument(DETAIL_INDEX));
     }
     let index = crate::util::get_be(signature, 0, index_bytes);
-    if index >= 1_u64.checked_shl(u32::try_from(spec.height).unwrap_or(0)).unwrap_or(0) {
+    if index
+        >= 1_u64
+            .checked_shl(u32::try_from(spec.height).unwrap_or(0))
+            .unwrap_or(0)
+    {
         return Err(Error::out_of_range(DETAIL_INDEX));
     }
-    let randomizer = slice(signature, index_bytes, n).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+    let randomizer =
+        slice(signature, index_bytes, n).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
     let mut index_n = [0_u8; MAX_N];
     put_be(&mut index_n, 0, index, n);
     let mut digest = [0_u8; MAX_N];
@@ -341,6 +355,7 @@ pub fn public_key_oid(public_key: &[u8]) -> Result<u32> {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{encode_public_key, keygen, sign, verify};
     use crate::kernel::PortableXmssKernel;
@@ -365,12 +380,16 @@ mod tests {
                 Err(_) => return,
             };
             let mut public_key = [0u8; 68];
-            let pk = public_key.get_mut(..spec.public_key_bytes()).unwrap_or(&mut []);
+            let pk = public_key
+                .get_mut(..spec.public_key_bytes())
+                .unwrap_or(&mut []);
             assert!(encode_public_key(&kernel, spec, &root[..n], &seed[..n], pk).is_ok());
             let key = SecretKey::new(0, &s_xmss, &sk_prf, &root, &seed);
             let mut signature = [0u8; 27688];
             let index = 9_u64;
-            let sig = signature.get_mut(..spec.signature_bytes()).unwrap_or(&mut []);
+            let sig = signature
+                .get_mut(..spec.signature_bytes())
+                .unwrap_or(&mut []);
             assert!(sign(&kernel, spec, &key, index, b"xmssmt", sig).is_ok());
             assert_eq!(
                 super::signature_index(spec, &signature[..spec.signature_bytes()]),

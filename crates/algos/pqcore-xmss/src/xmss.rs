@@ -92,12 +92,16 @@ pub fn tree_root<K: XmssKernel>(
         address,
         0,
         height,
-        root.get_mut(..spec.hash.n()).ok_or(Error::internal(DETAIL_LENGTH))?,
+        root.get_mut(..spec.hash.n())
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let mut out = [0_u8; 32];
     out.get_mut(..spec.hash.n())
         .ok_or(Error::internal(DETAIL_LENGTH))?
-        .copy_from_slice(root.get(..spec.hash.n()).ok_or(Error::internal(DETAIL_LENGTH))?);
+        .copy_from_slice(
+            root.get(..spec.hash.n())
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        );
     Ok(out)
 }
 
@@ -169,6 +173,7 @@ pub fn decode_public_key(public_key: &[u8], n: usize) -> Result<(u32, &[u8], &[u
 ///
 /// Rejects an out-of-range leaf and propagates hash failures.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines, clippy::indexing_slicing)]
 pub fn sign_tree<K: XmssKernel>(
     kernel: &K,
     spec: XmssSpec,
@@ -231,6 +236,7 @@ pub fn sign_tree<K: XmssKernel>(
 ///
 /// Rejects wrong lengths and propagates hash failures.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
 pub fn root_from_sig<K: XmssKernel>(
     kernel: &K,
     spec: XmssSpec,
@@ -247,7 +253,10 @@ pub fn root_from_sig<K: XmssKernel>(
     let height = spec.tree_height();
     if ots_sig.len() != len.saturating_mul(n)
         || auth.len() != height.saturating_mul(n)
-        || u64::from(index_leaf) >= 1_u64.checked_shl(u32::try_from(height).unwrap_or(0)).unwrap_or(0)
+        || u64::from(index_leaf)
+            >= 1_u64
+                .checked_shl(u32::try_from(height).unwrap_or(0))
+                .unwrap_or(0)
     {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
@@ -264,7 +273,8 @@ pub fn root_from_sig<K: XmssKernel>(
         address,
         digest,
         ots_sig,
-        pk.get_mut(..len.saturating_mul(n)).ok_or(Error::internal(DETAIL_LENGTH))?,
+        pk.get_mut(..len.saturating_mul(n))
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     address.set_type(AddressType::LTree);
     address.set_ltree_address(index_leaf);
@@ -273,7 +283,8 @@ pub fn root_from_sig<K: XmssKernel>(
         spec.wots(),
         seed,
         address,
-        pk.get_mut(..len.saturating_mul(n)).ok_or(Error::internal(DETAIL_LENGTH))?,
+        pk.get_mut(..len.saturating_mul(n))
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     address.set_type(AddressType::HashTree);
     address.set_tree_index(index_leaf);
@@ -351,7 +362,11 @@ pub fn sign<K: XmssKernel>(
 /// # Errors
 ///
 /// Rejects an out-of-range index, wrong buffers, or hash failures.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::indexing_slicing
+)]
 pub fn sign_with_auth<K: XmssKernel>(
     kernel: &K,
     spec: XmssSpec,
@@ -365,7 +380,11 @@ pub fn sign_with_auth<K: XmssKernel>(
     if out.len() != spec.signature_bytes() {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
-    if index >= 1_u64.checked_shl(u32::try_from(spec.height).unwrap_or(0)).unwrap_or(0) {
+    if index
+        >= 1_u64
+            .checked_shl(u32::try_from(spec.height).unwrap_or(0))
+            .unwrap_or(0)
+    {
         return Err(Error::out_of_range(DETAIL_INDEX));
     }
     let s_xmss = key
@@ -385,7 +404,9 @@ pub fn sign_with_auth<K: XmssKernel>(
         spec.hash,
         sk_prf,
         &index32,
-        randomizer.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        randomizer
+            .get_mut(..n)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let mut digest = [0_u8; MAX_N];
     kernel.h_msg(
@@ -450,7 +471,11 @@ pub fn verify<K: XmssKernel>(
         return Err(Error::invalid_argument(DETAIL_INDEX));
     }
     let index = u64::from(u32_be(signature, 0));
-    if index >= 1_u64.checked_shl(u32::try_from(spec.height).unwrap_or(0)).unwrap_or(0) {
+    if index
+        >= 1_u64
+            .checked_shl(u32::try_from(spec.height).unwrap_or(0))
+            .unwrap_or(0)
+    {
         return Err(Error::out_of_range(DETAIL_INDEX));
     }
     let randomizer = slice(signature, 4, n).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
@@ -467,7 +492,9 @@ pub fn verify<K: XmssKernel>(
     let height = spec.tree_height();
     let auth = slice(
         signature,
-        4_usize.saturating_add(n).saturating_add(len.saturating_mul(n)),
+        4_usize
+            .saturating_add(n)
+            .saturating_add(len.saturating_mul(n)),
         height.saturating_mul(n),
     )
     .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
@@ -526,6 +553,7 @@ pub fn write_mt_index(out: &mut [u8], index: u64, index_bytes: usize) -> Result<
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{SecretKey, encode_public_key, keygen, sign, verify};
     use crate::kernel::PortableXmssKernel;
@@ -549,13 +577,15 @@ mod tests {
                 Err(_) => return,
             };
             let mut public_key = [0u8; 68];
-            let pk = public_key.get_mut(..spec.public_key_bytes()).unwrap_or(&mut []);
-            assert!(
-                encode_public_key(&kernel, spec, &root[..n], &seed[..n], pk).is_ok()
-            );
+            let pk = public_key
+                .get_mut(..spec.public_key_bytes())
+                .unwrap_or(&mut []);
+            assert!(encode_public_key(&kernel, spec, &root[..n], &seed[..n], pk).is_ok());
             let key = SecretKey::new(0, &s_xmss, &sk_prf, &root, &seed);
             let mut signature = [0u8; 2820];
-            let sig = signature.get_mut(..spec.signature_bytes()).unwrap_or(&mut []);
+            let sig = signature
+                .get_mut(..spec.signature_bytes())
+                .unwrap_or(&mut []);
             let result = sign(&kernel, spec, &key, 5, b"xmss", sig);
             assert!(result.is_ok(), "{hash:?}: {result:?}");
             assert!(
@@ -608,7 +638,9 @@ mod tests {
                 &key,
                 1 << 4,
                 b"m",
-                signature.get_mut(..spec.signature_bytes()).unwrap_or(&mut [])
+                signature
+                    .get_mut(..spec.signature_bytes())
+                    .unwrap_or(&mut [])
             )
             .is_err()
         );

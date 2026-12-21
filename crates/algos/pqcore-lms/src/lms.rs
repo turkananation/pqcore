@@ -693,6 +693,7 @@ pub fn spec_from_typecodes(lms_typecode: u32, ots_typecode: u32) -> Result<LmsSp
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{TreeCache, encode_public_key, sign, spec_from_typecodes, subtree_root, verify};
     use crate::kernel::PortableLmsKernel;

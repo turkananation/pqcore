@@ -406,6 +406,7 @@ pub fn pk_from_signature<K: LmsKernel>(
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{checksum, coef, digit, ots_public_key, pk_from_signature, sign};
     use crate::kernel::{LmsKernel, PortableLmsKernel};

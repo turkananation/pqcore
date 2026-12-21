@@ -97,6 +97,7 @@ pub fn hash_into(hash: LmsHash, parts: &[&[u8]], out: &mut [u8]) -> Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::hash_parts;
     use crate::params::LmsHash;

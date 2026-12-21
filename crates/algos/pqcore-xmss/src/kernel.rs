@@ -290,6 +290,7 @@ fn batch_rand_hash<K: XmssKernel>(
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{PortableXmssKernel, XmssKernel};
     use crate::address::{Address, AddressType};

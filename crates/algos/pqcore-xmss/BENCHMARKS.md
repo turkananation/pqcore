@@ -49,3 +49,17 @@ treehash took 26 minutes 49 seconds in release (dominated by the h=16 record).
 | XMSS^MT state | <= 32 KiB for 60/12 | Journal record 95 B; per-layer work is sequential. |
 
 The BDS/fractal scheduler remains open. The index is journaled; tree state is recomputed because it is derivable, which is safe for index reuse but costs O(2^h') per signature at each layer.
+
+## Traversal before/after (h = 10, d = 1, n = 32)
+
+`verification/bench` cases `xmss-sign-h10-naive` and `xmss-sign-h10-cached`.
+
+| Metric | Naive | Cached |
+| --- | ---: | ---: |
+| Wall median ns/op | 7 670 643 715 | 2 741 103 |
+
+The cached Callgrind run reported an empty collection window (0 instructions
+collected) and is not reported as a number. Space: the journal record grows
+from 95 to 747 bytes (auth leaf 4 + auth tree 8 + 640-byte auth path); the
+in-memory tree cache is 64 KiB per layer at h' = 10. Heights above 10 keep the
+record but recompute.

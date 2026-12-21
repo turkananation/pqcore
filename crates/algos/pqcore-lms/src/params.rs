@@ -609,6 +609,7 @@ impl ParameterSet for LmsSha256M32H10 {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{
         LmOtsParams, LmOtsSet, LmOtsSha256N32W1, LmsHash, LmsSpec, LmsTreeSet, LmsTreeSha256M32H5,

@@ -203,10 +203,10 @@ impl StateRecord {
             .and_then(|value| value.try_into().ok())
             .ok_or(Error::internal(DETAIL_STATE))?;
         let mut auth = [0_u8; crate::traversal::AUTH_BYTES];
-        if let Some(source) = crate::util::slice(bytes, 75, crate::traversal::AUTH_BYTES) {
-            if let Some(target) = auth.get_mut(..source.len()) {
-                target.copy_from_slice(source);
-            }
+        if let Some(source) = crate::util::slice(bytes, 75, crate::traversal::AUTH_BYTES)
+            && let Some(target) = auth.get_mut(..source.len())
+        {
+            target.copy_from_slice(source);
         }
         Ok(Self {
             params: crate::util::u32_be(bytes, 10),
@@ -483,7 +483,10 @@ pub struct XmssSigner<S: StateStore, R: Rbg> {
 impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
     fn shape(&self, index: u64) -> Result<(u64, u32)> {
         if self.spec.layers == 1 {
-            Ok((0, u32::try_from(index).map_err(|_| Error::internal(DETAIL_STATE))?))
+            Ok((
+                0,
+                u32::try_from(index).map_err(|_| Error::internal(DETAIL_STATE))?,
+            ))
         } else {
             let height = u32::try_from(self.spec.tree_height()).unwrap_or(0);
             let mask = 1_u64.checked_shl(height).unwrap_or(0).saturating_sub(1);
@@ -497,14 +500,17 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
         let (tree, leaf) = self.shape(index)?;
         let n = self.spec.hash.n();
         let s_xmss = self.key.s_xmss.as_secret_slice();
-        self.traversal
-            .configure(tree, leaf, s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?)
+        self.traversal.configure(
+            tree,
+            leaf,
+            s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?,
+        )
     }
 
     fn auth_for(&self, index: u64) -> Result<[u8; crate::traversal::AUTH_BYTES]> {
         let (_, leaf) = self.shape(index)?;
         let n = self.spec.hash.n();
-        let height = usize::try_from(self.spec.tree_height()).unwrap_or(0);
+        let height = self.spec.tree_height();
         let s_xmss = self.key.s_xmss.as_secret_slice();
         let mut auth = [0_u8; crate::traversal::AUTH_BYTES];
         self.traversal.auth_path(
@@ -552,7 +558,7 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
             device_key,
             u32::try_from(spec.height).map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
         )?;
-        let traversal = XmssTraversal::new(spec, &key.seed[..spec.hash.n()]);
+        let traversal = XmssTraversal::new(spec, key.seed.get(..spec.hash.n()).unwrap_or(&[]));
         let mut signer = Self {
             journal,
             _rbg: rbg,
@@ -577,15 +583,11 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
         key_id: &[u8; 32],
         device_key: &[u8; 32],
     ) -> Result<Self> {
-        let mut traversal = XmssTraversal::new(spec, &key.seed[..spec.hash.n()]);
+        let mut traversal = XmssTraversal::new(spec, key.seed.get(..spec.hash.n()).unwrap_or(&[]));
         let n = spec.hash.n();
         let s_xmss = key.s_xmss.as_secret_slice();
-        traversal.configure(
-            0,
-            0,
-            s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?,
-        )?;
-        let height = usize::try_from(spec.tree_height()).unwrap_or(0);
+        traversal.configure(0, 0, s_xmss.get(..n).ok_or(Error::internal(DETAIL_STATE))?)?;
+        let height = spec.tree_height();
         let mut auth = [0_u8; crate::traversal::AUTH_BYTES];
         traversal.auth_path(
             0,
@@ -657,7 +659,7 @@ impl<S: StateStore, R: Rbg> StatefulSigner for XmssSigner<S, R> {
     ) -> Result<()> {
         let (tree, leaf) = self.shape(reserved.index())?;
         let n = self.spec.hash.n();
-        let height = usize::try_from(self.spec.tree_height()).unwrap_or(0);
+        let height = self.spec.tree_height();
         let width = height.saturating_mul(n);
         let auth = if reserved.auth_leaf() == leaf && reserved.auth_tree() == tree {
             reserved.auth().get(..width)

@@ -404,6 +404,7 @@ impl<S: StateStore> Journal<S> {
     /// # Errors
     ///
     /// Rejects a non-empty store or a failed write.
+    #[allow(clippy::too_many_arguments)]
     pub fn provision(
         mut store: S,
         params: u32,
@@ -901,6 +902,7 @@ pub fn discard(out: &mut [u8]) {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use super::{LevelCounter, MAX_LEVELS, PARAMS_LMS, RECORD_BYTES, StateRecord};
 
