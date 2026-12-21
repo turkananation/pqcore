@@ -92,7 +92,7 @@ feeds `pqcore-entropy`'s checked adapter, which latches failures.
 
 ### 7. Firmware skeleton
 
-`firmware/pqfirmware` is a C++17 host simulation of the HAL/accelerator
+`pqfirmware (separate repository)` is a C++17 host simulation of the HAL/accelerator
 boundary (descriptor/completion layout, ring, sticky faults, write-only key
 vault, request-only zeroize strobe). It targets MISRA C++:2023 but makes **no
 compliance claim**: no qualified MISRA checker has been run, and clang-tidy

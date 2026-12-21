@@ -17,6 +17,12 @@ use pqcore_drbg::EntropySource;
 use pqcore_module::integrity::{INTEGRITY_DIGEST_BYTES, IntegrityRegion};
 use pqcore_types::{Error, Result};
 
+// The entropy adapter is only constructed on Windows. Keep the dependency
+// referenced on other hosts so the manifest stays unconditional and the
+// unused-crate-dependencies lint stays quiet.
+#[cfg(not(windows))]
+use pqcore_entropy as _;
+
 const DETAIL_IO: u32 = 0x0A02;
 #[cfg(unix)]
 const DETAIL_ENTROPY: u32 = 0x0A01;
