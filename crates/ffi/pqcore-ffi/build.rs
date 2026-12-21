@@ -5,12 +5,38 @@
 //! `cdylib` only; the static archive and rlib are unaffected. Platforms that
 //! cannot be linked here are still given their flags so a runner can verify
 //! them.
+//!
+//! Sanitizer and fuzzing builds are exempt. libFuzzer/ASAN builds compile
+//! `pqcore-ffi` with all crate types, and the sanitizer runtime (which defines
+//! `__asan_*` and `__sanitizer_cov_*`) is linked into the final fuzz binary,
+//! not the intermediate cdylib. Restrictive flags such as `-z defs` would
+//! reject those undefined references, so hardening is only for shippable
+//! artifacts.
+
+/// Returns true when the consumer's RUSTFLAGS request sanitizer or fuzzing
+/// instrumentation (`--cfg fuzzing`, `-Zsanitizer=address`, ...).
+fn instrumented_build() -> bool {
+    if std::env::var_os("CARGO_CFG_FUZZING").is_some() {
+        return true;
+    }
+    let rustflags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    // Cargo encodes individual flags separated by the unit separator.
+    let flags = rustflags.replace('\u{1f}', " ");
+    flags.contains("fuzzing") || flags.contains("sanitizer")
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=pqcore.map");
     println!("cargo:rerun-if-changed=pqcore.symbols");
     println!("cargo:rerun-if-changed=pqcore.def");
+    println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
+
+    if instrumented_build() {
+        // Fuzzing/ASAN artifacts are never shipped; the sanitizer runtime owns
+        // the link. Keep the default link so the sanitizer symbols resolve.
+        return;
+    }
 
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
 
