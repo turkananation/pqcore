@@ -29,6 +29,13 @@ in `pqcore-secret`.
 | Bit-sponge output extraction | `pqcore-hash` (`bits.rs:202`) | Converts a masked bit to `u8` | `BitSponge` is used only by test-vector tooling and tests, not by production algorithms |
 | Generic modular helpers | `pqcore-math` (`modular.rs`, `poly.rs`, `ntt.rs`) | `add_mod`/`sub_mod` branch on the reduction, `mul_mod` uses 64-bit division, `Montgomery::reduce` conditionally subtracts, `poly::negate` branches on zero/range, and `ntt::validate` checks values | No production caller today (tests and Kani only; `pqcore-hw-backend` is test-only), and they are not approved for secret inputs: `mul_mod`'s division is variable-latency if ever fed secrets |
 | ML-KEM pairwise check | `pqcore-mlkem` (`lib.rs`) | Branches on the constant-time shared-secret comparison | Reveals only pass/fail for the key pair, which the API returns as success or `SelfTestFailed` |
+| FN-DSA signing rejection loop and norm check | `pqcore-fndsa` (`sign.rs`) | Retries candidates until the squared norm is below the standard's bound; the attempt count depends on secret sampler output | Inherent to Falcon/FIPS 206 signing; the accepted signature distribution is independent of rejected candidates (argument recorded in `docs/planning/FN_DSA.md` Section 6). Bounded at 2^20 attempts. Not ctgrind-covered |
+| FN-DSA padded-signature retry | `pqcore-fndsa` (`engine.rs`, `sign_padded`) | Re-runs signing with fresh sampler randomness until the compressed signature fits the fixed padded length | Fixed-length API requirement; the attempt count depends on secrets. Not ctgrind-covered |
+| FN-DSA Gaussian sampler and LDL tree | `pqcore-fndsa` (`sampler.rs`, `fft.rs`) | Rejection sampling, secret-dependent table indices, and comparisons in the LDL tree | Secret-dependent by construction; the reference implementation's constant-time aim is an upstream design claim, not a PQCore proof. Not ctgrind-covered |
+| FN-DSA key generation | `pqcore-fndsa` (`keygen.rs`) | The NTRU solve and key rejection iterate a seed-dependent number of times | Key generation is inherently variable-time; the FN-DSA registry rows stay `draft`. Not ctgrind-covered |
+| `fp_div` | `pqcore-fndsa` (`fp.rs`) | Bit-by-bit division performs a conditional subtract per round | Variable latency on secret operands. Used only in signing's LDL tree (already variable-time) and in tests; recorded in `FIXED_POINT.md`. Not ctgrind-covered |
+| FN-DSA `trim_i8`/`modq` codecs | `pqcore-fndsa` (`codec.rs`) | Range and canonicality checks branch on the encoded values | Aggregate validity only: a `fndsa-codec` ctgrind run reports five contexts in `trim_i8_encode`, `trim_i8_decode`, and `modq_encode`, so the scenario is deliberately not gated. The `comp` format is variable-length by construction |
+| LMS/XMSS state and signing | `pqcore-lms`, `pqcore-xmss` (`state.rs`) | Journal index checks, record authentication, and traversal branch on stored state and the secret authentication key | Key generation and signing are non-approved development features (SP 800-208 restricts them to hardware). Verification handles public data only. Not ctgrind-covered beyond the kernel scenarios |
 
 ## Constant-time mechanisms
 
@@ -53,5 +60,5 @@ and is not a proof; ctgrind covers the exercised secret-marked scenarios only,
 and the Callgrind count comparison is equally dynamic evidence for the
 exercised inputs. Disassembly review of hot paths is a review activity, not an
 automated gate; the 2026-12-20 multi-target review is recorded in
-`docs/CT_REVIEW.md` for commit `9c24c30`. Side-channel resistance in hardware
+`docs/CT_REVIEW.md` for commit `8f6e5e0`. Side-channel resistance in hardware
 is out of scope.

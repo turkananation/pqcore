@@ -25,23 +25,28 @@ No third-party crate is inside the boundary.
 | pqcore-math | pqcore-types, pqcore-ct |
 | pqcore-drbg | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
 | pqcore-registry | pqcore-types |
+| pqcore-abi | none |
 | pqcore-module | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-drbg, pqcore-registry, pqcore-mlkem, pqcore-mldsa |
 | pqcore-mlkem | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-math |
 | pqcore-mldsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
 | pqcore-slhdsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
-| pqcore-lms, pqcore-xmss | pqcore-types |
+| pqcore-lms | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
+| pqcore-xmss | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
 | pqcore-fndsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
 | pqcore-hqc | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
-| pqcore-platform-std | pqcore-types, pqcore-drbg, pqcore-module |
+| pqcore-platform-std | pqcore-types, pqcore-drbg, pqcore-module, pqcore-entropy |
 | pqcore-platform-wasm, pqcore-platform-baremetal | pqcore-types, pqcore-drbg, pqcore-module |
-| pqcore-entropy | pqcore-types, pqcore-hash, pqcore-secret |
-| pqcore-hw-backend | pqcore-types, pqcore-hash, pqcore-math, pqcore-mldsa, pqcore-slhdsa, pqcore-hqc |
-| pqcore-mlkem-simd | pqcore-types, pqcore-math |
+| pqcore-entropy | pqcore-types, pqcore-hash, pqcore-secret, pqcore-module |
+| pqcore-hw-backend | pqcore-types, pqcore-hash, pqcore-math, pqcore-secret, pqcore-mlkem, pqcore-mldsa, pqcore-slhdsa, pqcore-hqc, pqcore-fndsa, pqcore-lms, pqcore-xmss |
+| pqcore-mlkem-simd | pqcore-types, pqcore-math, pqcore-mlkem |
 | pqcore-mldsa-simd | pqcore-types, pqcore-mldsa |
-| pqcore-slhdsa-simd | pqcore-types, pqcore-slhdsa |
+| pqcore-slhdsa-simd | pqcore-types, pqcore-secret, pqcore-slhdsa |
 | pqcore-hqc-simd | pqcore-types, pqcore-secret, pqcore-hqc |
+| pqcore-fndsa-simd | pqcore-types, pqcore-fndsa |
+| pqcore-lms-simd | pqcore-types, pqcore-lms |
+| pqcore-xmss-simd | pqcore-types, pqcore-xmss |
 | pqcore-keccak-simd | pqcore-types, pqcore-hash, pqcore-secret |
-| pqcore-ffi | pqcore-types, pqcore-module |
+| pqcore-ffi | pqcore-types, pqcore-abi, pqcore-module, pqcore-entropy, pqcore-secret |
 | pqcore-ref | none |
 | pqcore-vectors | pqcore-types, pqcore-hash, pqcore-ref, pqcore-math, pqcore-mlkem, pqcore-mldsa, pqcore-slhdsa, pqcore-secret |
 

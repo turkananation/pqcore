@@ -13,7 +13,7 @@ signature generation to hardware cryptographic modules.
 | Algorithms | LMS/HSS (RFC 8554), XMSS/XMSS^MT (RFC 8391) |
 | Approval basis | NIST SP 800-208 (October 2020); it supplements FIPS 186-5 |
 | Registry rows | `LMS-SHA256-M32-H10` (id 19), `XMSS-SHA2-256-H10` (id 20), both `draft`, representative only |
-| Crates today | `crates/algos/pqcore-lms`, `crates/algos/pqcore-xmss` (verification-only scaffolds, typed `Unsupported`) |
+| Crates today | `crates/algos/pqcore-lms`, `crates/algos/pqcore-xmss` (implemented; verification is the approved-software-service candidate, software keygen/signing is a non-approved development feature) |
 | Boundary | Verification is an approved software service candidate (PQC-STH-002); signing is hardware-track (PQC-ALG-005) |
 | Plan date | 2026-12-21 |
 

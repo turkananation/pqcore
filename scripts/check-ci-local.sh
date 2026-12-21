@@ -103,7 +103,8 @@ check_hygiene() {
 
 check_kani() {
     local crate
-    for crate in pqcore-math pqcore-hash pqcore-ct pqcore-secret pqcore-mldsa; do
+    for crate in pqcore-math pqcore-hash pqcore-ct pqcore-secret pqcore-mldsa \
+        pqcore-fndsa pqcore-lms pqcore-xmss; do
         echo "-- cargo kani -p $crate"
         cargo kani -p "$crate"
     done

@@ -38,19 +38,45 @@ certification result.
 | Kani (secret) | `cargo kani -p pqcore-secret` | pass: 3/3 harnesses (byte and word volatile zeroization, secret equality) |
 | Kani (ML-DSA) | `cargo kani -p pqcore-mldsa` | pass: 28/28 harnesses (rounding reconstruction/centering, hint and high-bit bounds, packing roundtrips and error paths, eta bounds, mask unpacking bounds, modular arithmetic bounds, codec length rejection) |
 | Kani (HQC) | `cargo kani -p pqcore-hqc -Z stubbing` | pass: 5/5 harnesses (monomial multiply rotates, truncation bounds, rotate involution, exact support weight, length validation never panics) |
+| Kani (FN-DSA) | `cargo kani -p pqcore-fndsa` | pass: 2/2 harnesses (`modq` roundtrip, rounding shift error bound) |
+| Kani (LMS) | `cargo kani -p pqcore-lms` | pass: 4/4 harnesses (LM-OTS digits in range, checksum no overflow, level counter never wraps, HSS signature length never overflows) |
+| Kani (XMSS) | `cargo kani -p pqcore-xmss` | pass: 3/3 harnesses (WOTS length formula, index bytes represent every index, XMSS^MT index split reconstructs) |
 | Miri | `scripts/check-miri.sh` | pass: documented subset (ct/secret/types/DRBG/registry/hash, selected math kernels, entropy, ML-KEM validation, ML-DSA rounding/sampling/packing and metadata, module lifecycle) with strict provenance |
-| ctgrind | `scripts/check-ctgrind.sh` | pass: 38 scenarios x debug/release (76 Valgrind runs, no secret-dependent branches) |
-| CT counts | `scripts/check-ct-counts.sh` | pass: 16 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`); dynamic evidence, not a proof |
+| ctgrind | `scripts/check-ctgrind.sh` | pass: 42 scenarios x debug/release (84 Valgrind runs, no secret-dependent branches) |
+| CT counts | `scripts/check-ct-counts.sh` | pass: 19 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`); dynamic evidence, not a proof |
 | Timing (informational) | `cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked` | run completed; the harness enforces no threshold. Recorded runs observed single-digit `|t|` values (an earlier three-scenario run reported `|t| < 1`) for primitives, SHA3-256, ML-KEM-512 decapsulation, and ML-DSA NTT/rounding/packing; noisy, not a proof |
 | C header | `scripts/check-headers.sh` | pass: cbindgen diff, C11 smoke, C++17 include |
 | C ABI smoke | `scripts/check-ffi-smoke.sh` | pass: link/run |
 | Registry | `cargo run -p xtask -- registry-check` | pass: 40 algorithms, generated table fresh |
-| Dependency edges | `cargo run -p xtask -- deps` | pass: 28 crates |
+| Dependency edges | `cargo run -p xtask -- deps` | pass: 32 crates |
 | Hardware lint | `cargo run -p xtask -- hw-lint` | pass |
 | SBOM | `cargo run -p xtask -- sbom --check` | pass: `sbom/pqcore.spdx` fresh |
 | Reproducible build | `scripts/check-reproducible.sh` | pass: two clean FFI builds hash identically |
 | Supply chain | `cargo-deny check` | pass: advisories, bans, licenses, sources |
 | Fuzz targets | `cargo check --manifest-path verification/fuzz/Cargo.toml --locked` | pass |
+
+## Kani harness tally
+
+Verified with Kani 0.68.0 on 2026-12-21 (HQC with `-Z stubbing`).
+"Intractable" counts harnesses removed or not attempted because a bounded
+model checker cannot finish them; none remain in the tree.
+
+| Crate | Harnesses | Verified | Intractable |
+| --- | ---: | ---: | ---: |
+| `pqcore-math` | 9 | 9 | 0 |
+| `pqcore-hash` | 6 | 6 | 0 |
+| `pqcore-ct` | 8 | 8 | 0 |
+| `pqcore-secret` | 3 | 3 | 0 |
+| `pqcore-mldsa` | 28 | 28 | 0 |
+| `pqcore-hqc` | 5 | 5 | 0 |
+| `pqcore-fndsa` | 2 | 2 | 0 |
+| `pqcore-lms` | 4 | 4 | 0 |
+| `pqcore-xmss` | 3 | 3 | 0 |
+| **Total** | **68** | **68** | **0** |
+
+`pqcore-hqc` previously removed three harnesses as intractable within 300 s
+each (Hadamard self-inverse at 128 points, duplicated-RM roundtrip, 128-way peak
+search); the five that remain verify.
 
 ## Functional evidence
 
@@ -91,11 +117,11 @@ certification result.
   mock QRNG transport (status before/after reads, short/oversize/error reads),
   Android/iOS/Windows callback, mixed-source, and module-boundary DRBG seeding
   tests. No physical entropy source was available.
-- **SIMD**: five lane-structured backends (ML-KEM, ML-DSA, SLH-DSA, Keccak,
-  HQC) are bit-identical to their portable kernels over deterministic edge
-  inputs, corpus-derived polynomials, and sampling paths, with end-to-end
-  tests for ML-KEM, ML-DSA, SLH-DSA, and the HQC-128 KEM entry points. No
-  speed measurement is claimed.
+- **SIMD**: eight lane-structured backends (ML-KEM, ML-DSA, SLH-DSA, Keccak,
+  HQC, FN-DSA, LMS, XMSS) are bit-identical to their portable kernels over
+  deterministic edge inputs, corpus-derived polynomials, and sampling paths,
+  with end-to-end tests for ML-KEM, ML-DSA, SLH-DSA, and the HQC-128 KEM entry
+  points. No speed measurement is claimed.
 - **HQC**: 300 checked-in KAT records (100 per parameter set, release-only
   suites), intermediate-value oracles, roundtrip, tamper/implicit rejection,
   validation, and pairwise consistency tests; the HQC hardware boundary and
@@ -114,9 +140,9 @@ certification result.
 | ID Quantique QRNG / TRNG hardware | Mock transports only; no silicon or vendor driver |
 | NIST ACVP sessions | No ACVP certificate for any algorithm; local corpora are Dart `pqcrypto`, Wycheproof, or NIST ACVP sample files, not a validated session |
 | SLH-DSA behavior | Implemented for all 12 FIPS 205 parameter sets; full NIST ACVP sample corpus passes locally; not validated or certified |
-| LMS/XMSS behavior | Not implemented; typed `Unsupported` stubs |
+| LMS/XMSS behavior | Implemented for all SP 800-208 sets; verification is the approved-software-service candidate, key generation/signing are non-approved development features. Not validated or certified |
 | Full-workspace Miri | Documented subset only; full vector corpora and rejection loops are outside budget |
-| Manual disassembly review | Completed 2026-12-20 for commit `9c24c30`: x86_64 full harness plus aarch64/thumbv7em/riscv32imac cross corpus; static review, not a proof |
+| Manual disassembly review | Completed 2026-12-21 for commit `8f6e5e0`: x86_64 full harness plus host cross corpus, and aarch64/thumbv7em/riscv32imac cross corpus covering the newer crates; one HQC codegen branch found and fixed; static review, not a proof |
 | Timing proof | None; the Welch harness is informational and ctgrind is dynamic evidence for exercised inputs only |
 | SP 800-90B entropy validation | No laboratory measurement |
 | SIMD speedup or side-channel claims | Instruction counts are recorded in `docs/BENCHMARKS.md`, but no speedup is claimed and no leakage analysis exists |

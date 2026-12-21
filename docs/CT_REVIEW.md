@@ -10,8 +10,8 @@ fully replaces.
 | --- | --- | --- |
 | Source rules | `pqcore-ct`, review | Branch-free masks/selects; no secret-dependent indices |
 | Mask identities | Kani (`pqcore-ct/kani`) | Equality, less-than, select, and `eq_bytes` are correct for all inputs |
-| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (38 scenarios x debug/release, 76 Valgrind runs) |
-| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 16 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
+| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (42 scenarios x debug/release, 84 Valgrind runs) |
+| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 19 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
 | UB / provenance | Miri (`scripts/check-miri.sh`) | No undefined behavior in the documented subset |
 | Timing | `verification/ct` timing binary | Informational Welch t statistic; noisy, never a proof |
 | Codegen | This checklist | Human review of the emitted instructions for secret paths |
@@ -48,7 +48,7 @@ challenge, which are published in the signature.
 
 Evidence codes: **C** ctgrind scenario, **N** Callgrind Ir/Bc/Bi count
 comparison, **K** Kani harness, **T** informational timing harness, **D**
-manual disassembly review (recorded below for commit `9c24c30`).
+manual disassembly review (recorded below for commit `8f6e5e0`).
 
 | Operation | Secret class | Claim | Evidence | Known exception or limit |
 | --- | --- | --- | --- | --- |
@@ -74,6 +74,15 @@ manual disassembly review (recorded below for commit `9c24c30`).
 | Generic `pqcore-math` modular helpers | operands | **Not approved for secret inputs** | Source review | No production caller; `mul_mod` division is variable-latency |
 | ML-KEM validation and key/ciphertext import | none (public metadata) | Branches on lengths and encoding validity | C (`mlkem-public-validation`) | Error codes are public |
 | ML-DSA validation and key/signature import | none (public metadata) | Branches on lengths and encoding validity | C (verify scenarios) | Error codes are public |
+| FN-DSA NTT/FFT and fixed-point kernels | NTT coefficients, FFT values | Constant time at fixed public sizes | C (`fndsa-kernel`), N (`fndsa-simd-kernel`, gated), D | Kernel-level only; `fp_div`, the Gaussian sampler, and the LDL tree are excluded and variable-time |
+| FN-DSA hash-to-point | message contents | Constant time in content at a fixed length | C (`fndsa-hash`), D | The rejection count depends on the public hash stream |
+| FN-DSA `trim_i8`/`modq` codecs | secret-key coefficients | **Aggregate validity only**: range and canonicality checks branch | Source review; a `fndsa-codec` ctgrind run reports five contexts and is deliberately not gated | Reveals whether a coefficient is out of range, not which one; the `comp` format is variable-length by construction |
+| FN-DSA signing | signing key, sampler output | **Not constant time**: Gaussian sampling, norm-rejection loop, padded retry | Source review; `verification/ct/VARIABLE-TIME.md` | No count gate; inherent to Falcon/FIPS 206 signing. The accepted signature distribution is independent of rejected candidates |
+| FN-DSA key generation | secret seed | **Not constant time**: NTRU solve and key rejection | Source review; `verification/ct/VARIABLE-TIME.md` | No count gate; registry rows stay `draft` |
+| LMS kernel | LM-OTS chain values, tree nodes | Constant time at fixed public sizes | C (`lms-kernel`), N (`lms-kernel`, gated), D | Kernel-level only; state and signing are outside the claim |
+| XMSS kernel | WOTS+ chain values, tree nodes, seed | Constant time at fixed public sizes | C (`xmss-kernel`), N (`xmss-kernel`, gated), D | Kernel-level only; state and signing are outside the claim |
+| LMS/XMSS verification | none (public data) | Public-data operation; variable time permitted | Source review; fuzz targets; interop harness | Handles only public keys, messages, signatures |
+| LMS/XMSS key generation and signing | secret seeds, state | **Not constant time** and not claimed | Source review; `verification/ct/VARIABLE-TIME.md` | Non-approved development feature; SP 800-208 restricts these to hardware |
 
 ## Producing the disassembly
 
@@ -106,7 +115,7 @@ For each reviewed symbol record: commit, symbol, reviewer, date, findings, and
 whether a ctgrind scenario covers it. A review that finds nothing is still
 recorded; an unrecorded review is treated as not done.
 
-## Review record: 2026-12-20 (multi-target codegen review)
+## Review record: 2026-12-21 (multi-target codegen review)
 
 Status: **completed static review, not a proof.** This records one manual
 review pass of the emitted instructions for the secret paths. It does not
@@ -114,9 +123,9 @@ establish constant time for all inputs, compilers, or targets.
 
 | Field | Value |
 | --- | --- |
-| Reviewed commit | `9c24c30` (tree with the multi-target `ct-disasm.sh`; parent `3d6bc12`) |
+| Reviewed commit | `8f6e5e0` (current HEAD) |
 | Reviewer | SubQ Savant 1.4 Free (AI agent), requested and supervised by the repository owner |
-| Date | 2026-12-20 |
+| Date | 2026-12-21 |
 | Rust toolchain | rustc 1.100.0 (0ef1bc386 2026-11-09) |
 | Disassemblers | GNU objdump 2.42 (x86_64); Ubuntu LLVM 18.1.3 `llvm-objdump` (cross targets) |
 | Command | `scripts/ct-disasm.sh` |
@@ -125,44 +134,60 @@ Targets reviewed (artifacts under `target/ct-disasm/`):
 
 | Target | Material | Functions | Lines |
 | --- | --- | --- | --- |
-| x86_64-unknown-linux-gnu | full ct harness binary | 128 | 49,257 |
-| aarch64-unknown-linux-gnu | no_std cross corpus | 268 | 56,183 |
-| thumbv7em-none-eabihf | no_std cross corpus | 256 | 68,949 |
-| riscv32imac-unknown-none-elf | no_std cross corpus | 256 | 53,668 |
+| x86_64-unknown-linux-gnu | full ct harness binary plus host cross corpus | 2,422 | 407,479 |
+| aarch64-unknown-linux-gnu | no_std cross corpus | 1,111 | 157,479 |
+| thumbv7em-none-eabihf | no_std cross corpus | 1,098 | 205,216 |
+| riscv32imac-unknown-none-elf | no_std cross corpus | 1,097 | 216,427 |
 
 The cross corpus (`verification/ct-cross`) instantiates ML-KEM-512,
-ML-DSA-44, the scalar and SIMD kernels, SHA-3/SHAKE/HMAC, and the secret
-container. The x86_64 binary covers every parameter set.
+ML-DSA-44, the scalar and SIMD kernels, SHA-3/SHAKE/HMAC, the secret
+container, and the SLH-DSA, HQC, FN-DSA, LMS, XMSS, and Keccak lane/kernel
+backends. The x86_64 material is the full harness binary (every parameter set)
+plus the same host cross corpus, because the harness does not link every
+algorithm crate.
+
+Screen totals (hits attributed to functions): x86_64 130 division/remainder,
+3,151 conditional moves, 414 indirect calls/jumps; aarch64 34 divisions, 2,681
+conditional selects, 231 sign/bit test-and-branches, 2 indirect calls;
+thumbv7em 23 divisions, 6,623 IT-predicated instructions; riscv32imac 27
+divisions. Each division was attributed to a length or public-parameter
+computation; each indirect transfer to `memcpy`/`memset` or fixed trait
+dispatch; the remaining bit-test branches to public bounds or documented
+variable-time paths.
 
 ### Method
 
 1. Generated per-target demangled disassembly for the secret-path crates
-   (`pqcore-ct`, `pqcore-math`, `pqcore-mlkem`, `pqcore-mldsa`, `pqcore-hash`,
-   `pqcore-secret`, `pqcore-mlkem-simd`).
+   (`pqcore-ct`, `pqcore-math`, `pqcore-hash`, `pqcore-secret`, `pqcore-mlkem`,
+   `pqcore-mldsa`, `pqcore-slhdsa`, `pqcore-hqc`, `pqcore-fndsa`,
+   `pqcore-lms`, `pqcore-xmss`, and the ML-KEM, ML-DSA, SLH-DSA, HQC, FN-DSA,
+   LMS, XMSS, and Keccak lane/kernel backends).
 2. Screened every target for integer division and remainder instructions,
    conditional moves/predication, indirect branches, and sign-bit test-and-
    branch lowering (`tbnz`/`tbz`).
 3. Attributed each hit to its enclosing function and inspected the operands
-   and surrounding instructions by hand.
-4. Extracted the NTT kernels per target and classified every conditional
-   branch by the values it compares (loop counters and lengths versus
-   coefficient values).
+   and surrounding instructions by hand, using object relocations to resolve
+   calls in unlinked rlib material.
+4. Classified every remaining conditional branch by the values it compares
+   (loop counters, lengths, and public parameters versus coefficient or
+   sampler values), focusing on the newer crates.
 5. Cross-checked the conclusions against the ctgrind scenarios and Callgrind
-   count comparisons.
+   count comparisons, and fixed the one codegen finding that contradicted a
+   source-level branchless claim.
 
 ### Findings
 
 | # | Target | Finding | Disposition |
 | --- | --- | --- | --- |
-| 1 | aarch64 | LLVM lowered the branchless masked add in `caddq`/`csubq` to `tbnz`/`tbz` branches on the sign bit of secret ML-DSA coefficients inside `pqcore_mldsa::ntt::{ntt,inv_ntt,pointwise_mul}`. Source was branchless; codegen was not. | **Fixed.** The mask now passes through `pqcore_ct::optimization_barrier`. Re-disassembly shows `asr`/`and`/`add` sequences and no sign-bit branches in those functions. |
-| 2 | x86_64 | `u16::try_from` range-check branches on secret values in ML-KEM `compress_bounded`/`decompress_bounded` (caught by ctgrind `mlkem-kernel`) and in `add_message`. | **Fixed.** Replaced with infallible branchless narrowing; `mlkem-kernel` now passes ctgrind. |
-| 3 | all | Integer divisions in ML-KEM `encrypt_body`/`decaps` come from `slice::chunks_exact_mut` length computation (slice length divided by public chunk size). Divisions in generic `pqcore-math` come from public moduli/exponents. | Accepted: no secret operand. Recorded in VARIABLE-TIME.md. |
-| 4 | all | Conditional subtraction appears as `cmov` (x86_64), `csel` (aarch64), predicated `addmi` (thumbv7em), or `srai`/`and`/`add` (riscv32imac). | Accepted: all are branchless selects. |
-| 5 | x86_64 | Indirect calls in the filtered set are PLT/GOT calls to `memcpy`/`memset`; there are no indirect jumps or jump tables. | Accepted: no secret-dependent transfer. |
-| 6 | all | NTT branch conditions compare loop counters and slice lengths, not coefficients, after finding 1 was fixed. | Accepted. |
-| 7 | all | No table load indexed by a secret coefficient was found. NTT zeta tables advance by loop counter; Keccak indices are fixed; FORS/`sample_in_ball` indices come from public values or sequential XOF output. | Accepted, bounded by the reviewed targets. |
-| 8 | all | Intentional variable-time paths remain: ML-DSA keygen/signing rejection loops and samplers, ML-KEM `sample_ntt` on public `rho`. Callgrind counts vary across inputs for the recorded ML-DSA scenarios. | Documented in VARIABLE-TIME.md and the claims matrix. |
-| 9 | all | One aggregate validity branch remains in ML-DSA `decode_eta` after the per-index early return was removed. | Documented; not ctgrind-covered. |
+| 1 | aarch64 | LLVM unrolled the branchless mask select in HQC `gf256::mul` and reconstituted a `tbnz`/`tbz` bit-test chain on the secret operand inside `pqcore_hqc::code::rs::{correct_errors,error_locator}`. Source was branchless; codegen was not. The RS decoder is not covered by the HQC ctgrind scenarios. | **Fixed.** The mask now passes through `pqcore_ct::optimization_barrier`. Re-disassembly shows no `tbnz`/`tbz` in `correct_errors` or `gf256::mul`, and only one public length check in `error_locator`. `cargo test -p pqcore-hqc` passes. |
+| 2 | aarch64 | Sign-bit `tbnz`/`tbz` in FN-DSA fixed-point code: `fp_inv`, `Real::{rdiv,scaled_integer}`, `fft::poly_ldl_fft`, `keygen::{solve_ntru,solve_ntru_intermediate,solve_ntru_binary_depth0,make_fg}`, `bigint::zint_rebuild_crt`, plus codec validity checks. | Accepted: every hit is in signing's Gaussian sampler/LDL tree or key generation (both documented variable-time), or in a codec validity check. The FN-DSA NTT/FFT kernel paths themselves contain only branchless `csel`/`cmov` selects; `fndsa-kernel` passes ctgrind. |
+| 3 | all | Integer divisions and remainders in the newer crates (LMS, XMSS, HQC, SLH-DSA, Keccak, FN-DSA) divide lengths or public parameters: `count_of(n, len)`, `position % 255`, HQC rotate by `n`, WOTS checksum by `w`, SLH-DSA `Hashes::t`. ML-KEM's `chunks_exact_mut` divisions are unchanged. | Accepted: no secret operand. Recorded in VARIABLE-TIME.md where the operation is reachable from a secret path. |
+| 4 | aarch64 | Bit-test branches in SLH-DSA `fors::node_inner`, `xmss::node_inner`, and `wots::chain` test public tree heights, indices, and chain positions; HQC `rs::error_locator` keeps one `tbnz` on the sign bit of a public length argument. | Accepted: public parameters and lengths. |
+| 5 | all | Conditional subtraction and selects appear as `cmov` (x86_64), `csel` (aarch64), IT-predicated instructions (thumbv7em), or mask arithmetic (riscv32imac). FN-DSA fixed-point selects are the bulk of the new `cmov`/`csel` material. | Accepted: all are branchless selects. `cmov`/`csel` can still leak on some microarchitectures, which is why they are recorded rather than treated as proof. |
+| 6 | x86_64 | Indirect calls in the filtered set are PLT/GOT calls to `memcpy`/`memset` and trait-object dispatch through fixed kernel/accelerator pointers (`call *%r12` in the HQC hardware adapter, `call *%rbp` in HQC multiply). There are no indirect jumps or jump tables. | Accepted: no secret-indexed transfer. |
+| 7 | all | No table load indexed by a secret coefficient was found in the filtered set. NTT zeta tables advance by loop counter; Keccak indices are fixed; LMS/XMSS address words are derived from public indices; FORS and sampler tables are in paths already documented variable-time. | Accepted, bounded by the reviewed targets. |
+| 8 | all | Intentional variable-time paths remain: ML-DSA keygen/signing rejection loops and samplers, ML-KEM `sample_ntt` on public `rho`, HQC `SampleSupport1`, and the FN-DSA sampler, rejection loop, padded retry, and key generation. Callgrind counts vary across inputs for the recorded ML-DSA scenarios. | Documented in VARIABLE-TIME.md and the claims matrix. |
+| 9 | all | Aggregate validity branches remain in ML-DSA `decode_eta`, the FN-DSA `trim_i8`/`modq` codecs, and LMS/XMSS state-record decoding. | Documented; not ctgrind-gated. A `fndsa-codec` ctgrind run reports five contexts, which is recorded rather than hidden. |
 
 ### ctgrind coverage of the reviewed code
 
@@ -182,10 +207,14 @@ container. The x86_64 binary covers every parameter set.
 | ML-KEM hardware adapter | `mlkem-hw-software` |
 | SLH-DSA kernel | `slhdsa-kernel` |
 | HQC kernels and hardware adapter | `hqc-kernel`, `hqc-simd`, `hqc-hw-software` |
+| FN-DSA NTT/FFT kernel and hash-to-point | `fndsa-kernel`, `fndsa-hash` |
+| LMS kernel | `lms-kernel` |
+| XMSS kernel | `xmss-kernel` |
 
 Not covered: full secret-tainted ML-DSA keygen and signing (intentional
-rejection sampling makes them fail ctgrind by design), `sk_decode`, and the
-aggregate `decode_eta` validity branch.
+rejection sampling makes them fail ctgrind by design), `sk_decode`, the
+aggregate `decode_eta` validity branch, FN-DSA codecs/signing/keygen, and
+LMS/XMSS state handling and signing.
 
 ### Limits of this record
 
@@ -224,7 +253,7 @@ evidence, not a proof.
   valid for the commit and toolchain recorded.
 - Microarchitectural effects (caches, branch predictors, speculative
   execution) are not visible in static disassembly.
-- The multi-target review recorded below covers commit `9c24c30` with rustc
+- The multi-target review recorded above covers commit `8f6e5e0` with rustc
   1.100.0 only; compiler codegen changes with any toolchain upgrade, so the
   review must be repeated for a new toolchain. It is a static review, not a
   proof.

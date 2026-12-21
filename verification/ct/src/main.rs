@@ -22,6 +22,8 @@ use pqcore_hqc::{Hqc128, HqcKernel, HqcParams, PortableHqcKernel};
 use pqcore_hqc_simd::SimdHqcKernel;
 use pqcore_hw_backend::mldsa::{HwMlDsaKernel, SoftwareMlDsaAccelerator};
 use pqcore_hw_backend::mlkem::{HwMlKemKernel, SoftwareMlKemAccelerator};
+use pqcore_lms::kernel::{LmsKernel, PortableLmsKernel};
+use pqcore_lms::params::{LmOtsParams, LmsHash};
 use pqcore_math::mlkem::{
     POLY_BYTES as KEM_POLY_BYTES, Poly as KemPoly, base_mul_add, decode_compressed,
     decode_poly_12_lenient, encode_compressed_unchecked, encode_poly_12, field_add, field_mul,
@@ -51,6 +53,9 @@ use pqcore_slhdsa::kernel::SlhDsaKernel;
 use pqcore_slhdsa_simd::SimdSlhDsaKernel;
 use pqcore_types::Result;
 use pqcore_types::error::Error;
+use pqcore_xmss::address::Address as XmssAddress;
+use pqcore_xmss::kernel::{PortableXmssKernel, XmssKernel};
+use pqcore_xmss::params::XmssHash;
 
 unsafe extern "C" {
     fn pqcore_ct_make_undefined(address: *mut u8, length: usize);
@@ -926,6 +931,66 @@ fn run_fndsa_hash() -> Result<()> {
     Ok(())
 }
 
+/// Runs the LMS hash and chain/tree batch kernels on secret-marked inputs.
+fn run_lms_kernel() -> Result<()> {
+    let kernel = PortableLmsKernel::new();
+    let params = LmOtsParams::new(LmsHash::Sha256, 8);
+    let n = params.n();
+    let id = [0x5A_u8; 16];
+    let chains = [0_u16, 1, 2, 3];
+    let starts = [0_u8; 4];
+    let steps = [5_u8; 4];
+    let mut values = [0_u8; 4 * 32];
+    mark_undefined(&mut values[..4 * n]);
+    kernel.chain_batch(params, &id, 1, &chains, &starts, &steps, &mut values[..4 * n])?;
+    let nodes = [0_u32, 1, 2, 3];
+    let domains = [0_u16, 1, 2, 3];
+    let mut children = [0_u8; 8 * 32];
+    mark_undefined(&mut children[..8 * n]);
+    let mut outputs = [0_u8; 4 * 32];
+    kernel.tree_hash_batch(
+        params,
+        &id,
+        &nodes,
+        &domains,
+        &children[..8 * n],
+        &mut outputs[..4 * n],
+    )?;
+    let mut digest = [0_u8; 32];
+    kernel.hash(params, &[&id, &values[..8]], &mut digest[..n])?;
+    Ok(())
+}
+
+/// Runs the XMSS hashing, chain, and tree-node batch kernels on secret input.
+fn run_xmss_kernel() -> Result<()> {
+    let kernel = PortableXmssKernel::new();
+    let hash = XmssHash::Sha2_256;
+    let n = hash.n();
+    let address = XmssAddress::new();
+    let seed = secret_bytes::<32>(0x42);
+    let mut values = [0_u8; 4 * 32];
+    mark_undefined(&mut values[..4 * n]);
+    let starts = [0_u32; 4];
+    let steps = [5_u32; 4];
+    kernel.chain_batch(hash, address, &seed[..n], &starts, &steps, &mut values[..4 * n])?;
+    let mut left = [0_u8; 4 * 32];
+    let mut right = [0_u8; 4 * 32];
+    mark_undefined(&mut left[..4 * n]);
+    mark_undefined(&mut right[..4 * n]);
+    let mut outputs = [0_u8; 4 * 32];
+    kernel.tree_hash_batch(
+        hash,
+        address,
+        &left[..4 * n],
+        &right[..4 * n],
+        &seed[..n],
+        &mut outputs[..4 * n],
+    )?;
+    let mut out = [0_u8; 32];
+    kernel.f(hash, &seed[..n], &values[..n], &mut out[..n])?;
+    Ok(())
+}
+
 fn run() -> Result<()> {
     let scenario = std::env::args().nth(1).unwrap_or_else(|| "all".to_owned());
     let run_all = scenario == "all";
@@ -1051,6 +1116,12 @@ fn run() -> Result<()> {
     }
     if run_all || scenario == "fndsa-hash" {
         run_fndsa_hash()?;
+    }
+    if run_all || scenario == "lms-kernel" {
+        run_lms_kernel()?;
+    }
+    if run_all || scenario == "xmss-kernel" {
+        run_xmss_kernel()?;
     }
     Ok(())
 }

@@ -15,5 +15,14 @@ pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
 pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
 pqcore-mlkem-simd = { path = "../../crates/simd/pqcore-mlkem-simd" }
 pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
+pqcore-slhdsa = { path = "../../crates/algos/pqcore-slhdsa" }
+pqcore-slhdsa-simd = { path = "../../crates/simd/pqcore-slhdsa-simd" }
+pqcore-hqc = { path = "../../crates/algos/experimental/pqcore-hqc" }
+pqcore-hqc-simd = { path = "../../crates/simd/pqcore-hqc-simd" }
+pqcore-fndsa = { path = "../../crates/algos/experimental/pqcore-fndsa" }
+pqcore-fndsa-simd = { path = "../../crates/simd/pqcore-fndsa-simd" }
+pqcore-lms = { path = "../../crates/algos/pqcore-lms" }
+pqcore-xmss = { path = "../../crates/algos/pqcore-xmss" }
+pqcore-keccak-simd = { path = "../../crates/simd/pqcore-keccak-simd" }
 
 [workspace]

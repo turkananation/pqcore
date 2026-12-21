@@ -19,7 +19,9 @@ pqcore-hqc-simd = { path = "../../crates/simd/pqcore-hqc-simd" }
 pqcore-fndsa = { path = "../../crates/algos/experimental/pqcore-fndsa" }
 pqcore-fndsa-simd = { path = "../../crates/simd/pqcore-fndsa-simd" }
 pqcore-hw-backend = { path = "../../crates/platform/pqcore-hw-backend" }
+pqcore-lms = { path = "../../crates/algos/pqcore-lms" }
 pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
 pqcore-types = { path = "../../crates/core/pqcore-types" }
+pqcore-xmss = { path = "../../crates/algos/pqcore-xmss" }
 
 [workspace]

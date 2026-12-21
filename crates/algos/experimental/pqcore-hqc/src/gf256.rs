@@ -20,7 +20,9 @@ pub(crate) fn mul(left: u8, right: u8) -> u8 {
     let mut b = right;
     let mut product = 0_u8;
     for _ in 0..8 {
-        let mask = 0_u8.wrapping_sub(b & 1);
+        // The barrier stops LLVM from turning the unrolled mask select into a
+        // bit-test branch chain on the secret operand.
+        let mask = pqcore_ct::optimization_barrier(0_u8.wrapping_sub(b & 1));
         product ^= a & mask;
         let high = a >> 7;
         a = a.wrapping_shl(1) ^ (REDUCTION & 0_u8.wrapping_sub(high));

@@ -22,6 +22,8 @@ use pqcore_hash::{Sha3_256, Shake256, hmac_sha256};
 use pqcore_hqc::{Hqc128, HqcKernel, HqcParams, PortableHqcKernel};
 use pqcore_hqc_simd::SimdHqcKernel;
 use pqcore_hw_backend::mlkem::{HwMlKemKernel, SoftwareMlKemAccelerator};
+use pqcore_lms::kernel::{LmsKernel, PortableLmsKernel};
+use pqcore_lms::params::{LmOtsParams, LmsHash};
 use pqcore_math::MlKemKernel;
 use pqcore_math::mlkem::{Poly as KemPoly, inv_ntt as kem_inv_ntt, ntt as kem_ntt, sample_cbd};
 use pqcore_mldsa::MlDsaKernel;
@@ -42,6 +44,9 @@ use pqcore_slhdsa::kernel::{PortableSlhDsaKernel, SlhDsaKernel as _, WotsChainBa
 use pqcore_slhdsa_simd::SimdSlhDsaKernel;
 use pqcore_types::Result;
 use pqcore_types::error::Error;
+use pqcore_xmss::address::Address as XmssAddress;
+use pqcore_xmss::kernel::{PortableXmssKernel, XmssKernel};
+use pqcore_xmss::params::XmssHash;
 
 const DETAIL_SCENARIO: u32 = 0x0CC1;
 
@@ -410,6 +415,71 @@ fn run(scenario: &str, variant: u32) -> Result<()> {
         }
         "hqc-kernel" => hqc_counts(&PortableHqcKernel::new(), variant)?,
         "hqc-simd-kernel" => hqc_counts(&SimdHqcKernel::new(), variant)?,
+        "lms-kernel" => {
+            let kernel = PortableLmsKernel::new();
+            let params = LmOtsParams::new(LmsHash::Sha256, 8);
+            let n = params.n();
+            let id: [u8; 16] = fill(variant.wrapping_add(1), 16)
+                .try_into()
+                .unwrap_or([0_u8; 16]);
+            let chains = [0_u16, 1, 2, 3];
+            let starts = [0_u8; 4];
+            let steps = [5_u8; 4];
+            let mut values = fill(variant.wrapping_add(2), 4_usize.wrapping_mul(n));
+            let children = fill(variant.wrapping_add(3), 8_usize.wrapping_mul(n));
+            let mut outputs = vec![0_u8; 4_usize.wrapping_mul(n)];
+            let nodes = [0_u32, 1, 2, 3];
+            let domains = [0_u16, 1, 2, 3];
+            measure(|| -> Result<()> {
+                kernel.chain_batch(
+                    params,
+                    &id,
+                    1,
+                    &chains,
+                    &starts,
+                    &steps,
+                    &mut values,
+                )?;
+                kernel.tree_hash_batch(
+                    params,
+                    &id,
+                    &nodes,
+                    &domains,
+                    &children,
+                    &mut outputs,
+                )?;
+                let mut digest = [0_u8; 32];
+                kernel.hash(params, &[&id, &values[..8]], &mut digest[..n])
+            })?;
+            black_box(outputs[0]);
+        }
+        "xmss-kernel" => {
+            let kernel = PortableXmssKernel::new();
+            let hash = XmssHash::Sha2_256;
+            let n = hash.n();
+            let address = XmssAddress::new();
+            let seed = fill(variant.wrapping_add(1), n);
+            let starts = [0_u32; 4];
+            let steps = [5_u32; 4];
+            let mut values = fill(variant.wrapping_add(2), 4_usize.wrapping_mul(n));
+            let left = fill(variant.wrapping_add(3), 4_usize.wrapping_mul(n));
+            let right = fill(variant.wrapping_add(4), 4_usize.wrapping_mul(n));
+            let mut outputs = vec![0_u8; 4_usize.wrapping_mul(n)];
+            measure(|| -> Result<()> {
+                kernel.chain_batch(hash, address, &seed, &starts, &steps, &mut values)?;
+                kernel.tree_hash_batch(
+                    hash,
+                    address,
+                    &left,
+                    &right,
+                    &seed,
+                    &mut outputs,
+                )?;
+                let mut out = [0_u8; 32];
+                kernel.f(hash, &seed, &values[..n], &mut out[..n])
+            })?;
+            black_box(outputs[0]);
+        }
         _ => return Err(Error::invalid_argument(DETAIL_SCENARIO)),
     }
     Ok(())

@@ -10,12 +10,39 @@ version = "0.1.0"
 name = "pqcore-ct-cross"
 version = "0.0.0"
 dependencies = [
+ "pqcore-fndsa",
+ "pqcore-fndsa-simd",
  "pqcore-hash",
+ "pqcore-hqc",
+ "pqcore-hqc-simd",
+ "pqcore-keccak-simd",
+ "pqcore-lms",
  "pqcore-math",
  "pqcore-mldsa",
  "pqcore-mlkem",
  "pqcore-mlkem-simd",
  "pqcore-secret",
+ "pqcore-slhdsa",
+ "pqcore-slhdsa-simd",
+ "pqcore-xmss",
+]
+
+[[package]]
+name = "pqcore-fndsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-fndsa-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-fndsa",
+ "pqcore-types",
 ]
 
 [[package]]
@@ -23,6 +50,44 @@ name = "pqcore-hash"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-hqc"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-hqc-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-hqc",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-keccak-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-lms"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
  "pqcore-secret",
  "pqcore-types",
 ]
@@ -72,5 +137,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-slhdsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-slhdsa-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-slhdsa",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-types"
 version = "0.1.0"
+
+[[package]]
+name = "pqcore-xmss"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]

@@ -42,6 +42,9 @@ supports each claim, and which residual risks remain.
 | `pqcore-entropy` | SHAKE256 conditioning state | `Drop` | `tests/health.rs`, Miri |
 | `pqcore-mlkem-simd` | None owned; operates in place on caller buffers | Caller contract | `tests/differential.rs` |
 | `pqcore-slhdsa-simd` | None owned; operates in place on caller buffers | Caller contract | `tests/differential.rs` |
+| `pqcore-fndsa` | Signing/FFT fixed-point scratch, sampler state, decoded secret-key polynomials, and secret-key buffers | `SecretBytes`, volatile `wipe`/`zeroize_volatile` on normal and error exits | `tests/kat.rs`, `tests/api.rs`, ctgrind `fndsa-kernel`/`fndsa-hash` |
+| `pqcore-lms` | LM-OTS chain values, digests, tree nodes, and state authentication material | Volatile `zeroize_volatile` | `tests/`, fuzz `lms_verify`/`hss_verify` |
+| `pqcore-xmss` | WOTS+ chain values, L-tree/tree nodes, and state authentication material | Volatile `zeroize_volatile` | `tests/`, fuzz `xmss_verify`/`xmssmt_verify` |
 
 ## Deliberately not treated as secret
 

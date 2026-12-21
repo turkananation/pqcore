@@ -232,8 +232,8 @@ checked.
 - Audited platform entropy coverage, documented the matrix in
   `docs/ENTROPY.md`, added a Windows `BCryptGenRandom` callback adapter, and
   added an aarch64 workspace cross-check to CI (local aarch64 check passes).
-- ctgrind harness extended to 15 scenarios in that pass (now 40 scenarios x
-  debug/release = 80 Valgrind runs) and passes in debug and release; the
+- ctgrind harness extended to 15 scenarios in that pass (now 42 scenarios x
+  debug/release = 84 Valgrind runs) and passes in debug and release; the
   informational timing harness reported |t| < 1 in that run with no threshold
   enforced; ML-KEM stack measured at <= 40 KiB against a 64 KiB budget.
 - Portability gate builds all 28 `no_std` crates for wasm32 and thumbv7em and
@@ -286,9 +286,9 @@ checked.
   `docs/MCP.md`, confirmed no remote MCP server is configured, and added
   `scripts/check-mcp.sh` (offline config validation; passes).
 - 2026-12-21 measured state: 40 registry algorithm rows (all `draft`), 68 Kani
-  harnesses (9 math, 6 hash, 8 ct, 3 secret, 28 ML-DSA, 5 HQC, 2 FN-DSA, 4 LMS,
-  3 XMSS), 40 ctgrind scenarios x 2 profiles = 80 Valgrind runs plus 17 gated /
-  4 recorded Callgrind scenarios, 28 `no_std` crates in the portability matrix
-  (wasm32 and thumbv7em builds, aarch64 workspace check, s390x checks), and 20
-  fuzz targets defined in `verification/fuzz/Cargo.toml` (14 in the default
-  campaign script). Nothing here is FIPS 140-3 validation.
+  harnesses verified (9 math, 6 hash, 8 ct, 3 secret, 28 ML-DSA, 5 HQC, 2 FN-DSA,
+  4 LMS, 3 XMSS), 42 ctgrind scenarios x 2 profiles = 84 Valgrind runs plus 19
+  gated / 4 recorded Callgrind scenarios, 28 `no_std` crates in the portability
+  matrix (wasm32 and thumbv7em builds, aarch64 workspace check, s390x checks),
+  and 20 fuzz targets defined in `verification/fuzz/Cargo.toml` (14 in the
+  default campaign script). Nothing here is FIPS 140-3 validation.

@@ -79,7 +79,11 @@ the kernel scenarios gated in `scripts/check-ctgrind.sh` (`hqc-kernel`,
 `hqc-simd`, `hqc-hw-software`) and the Callgrind Ir/Bc/Bi comparisons gated in
 `scripts/check-ct-counts.sh` (`hqc-kernel`, `hqc-simd-kernel`); both are
 evidence for exercised inputs, not a proof. Valgrind memcheck over the full
-HQC-128 corpus path (keygen, encaps, decaps) reported no memory errors.
+HQC-128 corpus path (keygen, encaps, decaps) reported no memory errors. The
+2026-12-21 multi-target disassembly review found that LLVM had turned the
+branchless mask in `gf256::mul` into a bit-test branch chain inside the RS
+decoder; the mask now passes through `pqcore_ct::optimization_barrier` and the
+re-disassembly shows no such branch (see `docs/CT_REVIEW.md`).
 
 ## Tests
 
@@ -150,7 +154,6 @@ not claimed as acceptable for embedded targets.
 
 ## Not implemented
 
-- A multi-target disassembly review.
 - An expanded-key cache; decapsulation re-derives the key pair every call, as
   the v5.1 seed format requires.
 - Any FIPS 207-specific encoding, ACVP corpus (none exists for HQC), or
