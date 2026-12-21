@@ -19,8 +19,8 @@ use pqcore_mlkem::MlKem512;
 use pqcore_mlkem_simd::SimdMlKemKernel;
 use pqcore_lms::kernel::{LmsKernel, PortableLmsKernel};
 use pqcore_lms::lms::{
-    encode_public_key as lms_encode_public_key, sign as lms_sign, spec_from_typecodes,
-    subtree_root as lms_subtree_root, verify as lms_verify,
+    encode_public_key as lms_encode_public_key, sign as lms_sign, sign_with_auth as lms_sign_with_auth,
+    spec_from_typecodes, subtree_root as lms_subtree_root, verify as lms_verify, TreeCache,
 };
 use pqcore_lms::params::{LmOtsParams as LmParams, LmsHash};
 use pqcore_lms_simd::SimdLmsKernel;
@@ -42,6 +42,7 @@ pub fn all() -> Vec<Case> {
     mlkem_full_cases(&mut cases);
     hash_cases(&mut cases);
     hbs_cases(&mut cases);
+    lms_traversal_cases(&mut cases);
     cases
 }
 
@@ -737,6 +738,7 @@ fn hbs_cases(cases: &mut Vec<Case>) {
         for _ in 0..reps {
             let mut root = [0_u8; 32];
             if xmss_treehash(
+                &PortableXmssKernel::new(),
                 wots,
                 &[0x11_u8; 32],
                 &[0x22_u8; 32],
@@ -802,10 +804,11 @@ fn hbs_cases(cases: &mut Vec<Case>) {
     let xmss_spec = XmssSpec::new(0x01, XmssHash::Sha2_256, 5, 1);
     let x_id = [0x51_u8; 32];
     let x_seed = [0x52_u8; 32];
-    if let Ok(root) = xmss_engine::keygen(xmss_spec, &x_id, &x_seed) {
+    if let Ok(root) = xmss_engine::keygen(&PortableXmssKernel::new(), xmss_spec, &x_id, &x_seed) {
         let mut x_public = [0_u8; 68];
         let public_len = xmss_spec.public_key_bytes();
         if xmss_engine::encode_public_key(
+            &PortableXmssKernel::new(),
             xmss_spec,
             root.get(..32).unwrap_or(&[]),
             &x_seed,
@@ -821,6 +824,7 @@ fn hbs_cases(cases: &mut Vec<Case>) {
             let mut x_signature = [0_u8; 2500];
             let sig_len = xmss_spec.signature_bytes();
             if xmss_engine::sign(
+                &PortableXmssKernel::new(),
                 xmss_spec,
                 &key,
                 3,
@@ -834,6 +838,7 @@ fn hbs_cases(cases: &mut Vec<Case>) {
                     counts_start();
                     for _ in 0..reps {
                         if xmss_engine::verify(
+                            &PortableXmssKernel::new(),
                             xmss_spec,
                             x_public.get(..public_len).unwrap_or(&[]),
                             b"bench",
@@ -851,4 +856,73 @@ fn hbs_cases(cases: &mut Vec<Case>) {
         }
     }
     let _ = n;
+}
+
+
+fn lms_traversal_cases(cases: &mut Vec<Case>) {
+    // h = 10, w = 4: the authentication path is the dominant cost.
+    let spec = match spec_from_typecodes(0x06, 0x03) {
+        Ok(value) => value,
+        Err(_) => return,
+    };
+    let id = [0x71_u8; 16];
+    let seed = [0x72_u8; 32];
+    let mut cache = TreeCache::new();
+    if cache
+        .build(&PortableLmsKernel::new(), spec, &id, &seed)
+        .is_err()
+    {
+        return;
+    }
+    let mut auth = [0_u8; 10 * 32];
+    if cache.auth_path(spec, 5, &mut auth).is_err() {
+        return;
+    }
+    push(cases, String::from("lms-sign-h10-naive"), 1, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut sig = [0_u8; 2508];
+            if lms_sign(
+                &PortableLmsKernel::new(),
+                spec,
+                &id,
+                &seed,
+                5,
+                &[0x73_u8; 32],
+                b"traversal",
+                &mut sig,
+            )
+            .is_ok()
+            {
+                accumulator ^= checksum_u8(&sig);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+    push(cases, String::from("lms-sign-h10-cached"), 1, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut sig = [0_u8; 2508];
+            if lms_sign_with_auth(
+                &PortableLmsKernel::new(),
+                spec,
+                &id,
+                &seed,
+                5,
+                &[0x73_u8; 32],
+                b"traversal",
+                Some(&auth),
+                &mut sig,
+            )
+            .is_ok()
+            {
+                accumulator ^= checksum_u8(&sig);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
 }

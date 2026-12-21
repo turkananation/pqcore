@@ -839,8 +839,11 @@ impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
         let level = self.bottom_level();
         let leaf = reserved.index().get(level).copied().unwrap_or(0);
         let tree = self.tree_number(reserved.index(), level)?;
+        let bottom = self.spec.level(level)?;
+        let height = usize::try_from(bottom.height).unwrap_or(0);
+        let width = height.saturating_mul(bottom.ots.n());
         let auth = if reserved.auth_leaf() == leaf && reserved.auth_tree() == tree {
-            Some(reserved.auth())
+            reserved.auth().get(..width)
         } else {
             None
         };

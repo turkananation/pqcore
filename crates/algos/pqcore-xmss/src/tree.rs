@@ -217,3 +217,185 @@ mod tests {
         );
     }
 }
+
+/// Highest tree height with a materialized node cache.
+pub const MAX_CACHED_HEIGHT: u32 = 10;
+/// Nodes in a cached tree of height [`MAX_CACHED_HEIGHT`].
+pub const CACHED_NODES: usize = 2047;
+
+/// Full-node cache for a small XMSS tree.
+///
+/// Node `r` (1-based) lives at `(r-1)*n`. At height 10 this is 64 KiB for
+/// `n = 32`.
+#[derive(Clone)]
+pub struct TreeCache {
+    nodes: [u8; CACHED_NODES * MAX_N],
+    height: u32,
+    ready: bool,
+}
+
+impl TreeCache {
+    /// Creates an empty cache.
+    pub const fn new() -> Self {
+        Self {
+            nodes: [0; CACHED_NODES * MAX_N],
+            height: 0,
+            ready: false,
+        }
+    }
+
+    /// Returns `true` when a tree is materialized.
+    pub const fn is_ready(&self) -> bool {
+        self.ready
+    }
+
+    /// Materializes the tree at the address's layer/tree.
+    ///
+    /// # Errors
+    ///
+    /// Rejects heights above [`MAX_CACHED_HEIGHT`] and propagates hash
+    /// failures.
+    #[allow(clippy::too_many_arguments, clippy::arithmetic_side_effects)]
+    pub fn build<K: XmssKernel>(
+        &mut self,
+        kernel: &K,
+        wots: WotspParams,
+        s_xmss: &[u8],
+        seed: &[u8],
+        mut address: Address,
+        height: u32,
+    ) -> Result<()> {
+        if height > MAX_CACHED_HEIGHT {
+            return Err(Error::unsupported(DETAIL_RANGE));
+        }
+        let n = wots.n();
+        let leaves = 1_usize.checked_shl(height).ok_or(Error::internal(DETAIL_RANGE))?;
+        let total = leaves
+            .checked_mul(2)
+            .and_then(|value| value.checked_sub(1))
+            .ok_or(Error::internal(DETAIL_RANGE))?;
+        if total > CACHED_NODES {
+            return Err(Error::internal(DETAIL_RANGE));
+        }
+        for q in 0..leaves {
+            let node_num = leaves.checked_add(q).ok_or(Error::internal(DETAIL_RANGE))?;
+            let q_u32 = u32::try_from(q).map_err(|_| Error::internal(DETAIL_RANGE))?;
+            let offset = node_num
+                .checked_sub(1)
+                .and_then(|value| value.checked_mul(n))
+                .ok_or(Error::internal(DETAIL_RANGE))?;
+            address.set_type(AddressType::Ots);
+            address.set_ots_address(q_u32);
+            let mut pk = [0_u8; MAX_WOTS_KEY];
+            let pk_slice = pk
+                .get_mut(..wots.len().saturating_mul(n))
+                .ok_or(Error::internal(DETAIL_LENGTH))?;
+            pk_gen(kernel, wots, s_xmss, seed, address, pk_slice)?;
+            address.set_type(AddressType::LTree);
+            address.set_ltree_address(q_u32);
+            ltree(kernel, wots, seed, address, pk_slice)?;
+            if let (Some(target), Some(leaf)) = (
+                self.nodes.get_mut(offset..offset.saturating_add(n)),
+                pk_slice.get(..n),
+            ) {
+                target.copy_from_slice(leaf);
+            }
+            pqcore_secret::zeroize_volatile(&mut pk);
+        }
+        address.set_type(AddressType::HashTree);
+        let mut r = leaves.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
+        while r >= 1 {
+            let left_index = r.checked_mul(2).ok_or(Error::internal(DETAIL_RANGE))?;
+            let left_offset = left_index
+                .checked_sub(1)
+                .and_then(|value| value.checked_mul(n))
+                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let mut pair = [0_u8; MAX_N * 2];
+            {
+                let left = crate::util::slice(&self.nodes, left_offset, n)
+                    .ok_or(Error::internal(DETAIL_RANGE))?;
+                crate::util::put(&mut pair, 0, left);
+            }
+            {
+                let right = crate::util::slice(&self.nodes, left_offset.saturating_add(n), n)
+                    .ok_or(Error::internal(DETAIL_RANGE))?;
+                crate::util::put(&mut pair, n, right);
+            }
+            let r_u32 = u32::try_from(r).map_err(|_| Error::internal(DETAIL_RANGE))?;
+            let target_offset = r
+                .checked_sub(1)
+                .and_then(|value| value.checked_mul(n))
+                .ok_or(Error::internal(DETAIL_RANGE))?;
+            address.set_tree_height(0);
+            address.set_tree_index(0);
+            if let Some(target) = self.nodes.get_mut(target_offset..target_offset.saturating_add(n)) {
+                rand_hash(
+                    kernel,
+                    wots.hash(),
+                    address,
+                    pair.get(..n).unwrap_or(&[]),
+                    pair.get(n..).unwrap_or(&[]),
+                    seed,
+                    target,
+                )?;
+            }
+            pqcore_secret::zeroize_volatile(&mut pair);
+            r = r.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
+        }
+        self.height = height;
+        self.ready = true;
+        Ok(())
+    }
+
+    /// Returns the root when ready.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid-state error when the cache is empty.
+    pub fn root(&self, n: usize) -> Result<&[u8]> {
+        if !self.ready {
+            return Err(Error::invalid_state(DETAIL_RANGE));
+        }
+        crate::util::slice(&self.nodes, 0, n).ok_or(Error::internal(DETAIL_RANGE))
+    }
+
+    /// Copies the authentication path for `q` into `out` (`h * n` bytes).
+    ///
+    /// # Errors
+    ///
+    /// Rejects an empty cache, `q >= 2^h`, or a wrong output length.
+    pub fn auth_path(&self, n: usize, q: u32, out: &mut [u8]) -> Result<()> {
+        if !self.ready {
+            return Err(Error::invalid_state(DETAIL_RANGE));
+        }
+        let h = self.height;
+        if u64::from(q) >= 1_u64.checked_shl(h).unwrap_or(0)
+            || out.len() != usize::try_from(h).unwrap_or(0).saturating_mul(n)
+        {
+            return Err(Error::invalid_length(DETAIL_LENGTH));
+        }
+        let leaves = 1_usize.checked_shl(h).ok_or(Error::internal(DETAIL_RANGE))?;
+        for level in 0..h {
+            let sibling = usize::try_from(q).unwrap_or(0).checked_shr(level).unwrap_or(0) ^ 1;
+            let node_num = leaves
+                .checked_shr(level)
+                .and_then(|value| value.checked_add(sibling))
+                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let offset = node_num
+                .checked_sub(1)
+                .and_then(|value| value.checked_mul(n))
+                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let source = crate::util::slice(&self.nodes, offset, n)
+                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let target_offset = usize::try_from(level).unwrap_or(0).saturating_mul(n);
+            crate::util::put(out, target_offset, source);
+        }
+        Ok(())
+    }
+}
+
+impl Default for TreeCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
