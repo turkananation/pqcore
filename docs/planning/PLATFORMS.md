@@ -84,7 +84,7 @@ submitted* for FIPS 140-3 validation.
 | --- | --- | --- |
 | `pqcore-ffi` | C ABI for the module boundary: opaque handles, `repr(C)` results, stable status codes; `crate-type = ["cdylib", "staticlib", "rlib"]` | Implemented; Linux host smoke test only |
 | `pqcore-module` | The boundary: lifecycle, integrity, CASTs, DRBG, services | Implemented; no approved services |
-| `pqcore-platform-std` | Unix host adapter: `/dev/urandom` entropy and file-backed integrity region | Implemented; non-Unix returns `Unsupported` |
+| `pqcore-platform-std` | Host adapter: `/dev/urandom` on Unix, `BCryptGenRandom` on Windows, file-backed integrity region | Implemented; other targets return `Unsupported` |
 | `pqcore-platform-wasm` | Host-supplied entropy and image for wasm | Provided; wasm32 build only |
 | `pqcore-platform-baremetal` | Board-supplied entropy and mapped image | Provided; riscv32imac build only |
 | `pqcore-entropy` | Health tests, SHAKE256 conditioning, QRNG transport, Android/iOS/Windows CSPRNG callbacks, mixed entropy | Mock-tested only; no physical source or device |
@@ -410,9 +410,11 @@ does not change the ABI.
 
 ### Entropy
 
-`pqcore-platform-std` has no Windows entropy source: it is Unix-only and
-returns `Unsupported` on non-Unix hosts. Windows deployments use
-`pqcore_entropy::WindowsCsprng` with a callback implemented in the host layer:
+`pqcore-platform-std` provides OS entropy on Unix (`/dev/urandom`) and on
+Windows (`BCryptGenRandom` through `pqcore_entropy::WindowsCsprng`); other
+targets return `Unsupported`. The Windows CNG call is the crate's only
+inventoried `unsafe` boundary, in a platform adapter outside the PQCore
+cryptographic boundary:
 
 ```c
 /* Host integration layer, outside the forbid(unsafe_code) boundary. */
@@ -1115,8 +1117,9 @@ its row in the evidence plan proves at that milestone.
 2. **Toolchain target changes.** Tiers, target names (for example
    `wasm32-wasi` to `wasm32-wasip1`), and std availability move. Mitigation:
    pin the toolchain, check `rustup target list` at build time, and record it.
-3. **Entropy availability and quality.** `pqcore-platform-std` is Unix-only;
-   Windows needs a callback; mobile needs host glue; a board may have no RNG.
+3. **Entropy availability and quality.** `pqcore-platform-std` covers Unix
+   and Windows hosts; other targets need a callback; mobile needs host glue; a
+   board may have no RNG.
    Mitigation: callback-first design, fail-closed adapters, health tests, and
    no fallback.
 4. **Device and paid infrastructure.** Apple signing, Windows certificates,

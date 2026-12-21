@@ -53,7 +53,7 @@ adapters and actual test evidence are narrower.
 | Environment | Path | Evidence | Gap |
 | --- | --- | --- | --- |
 | Linux/macOS/BSD/Solaris/AIX (Unix-like host) | `pqcore-platform-std::OsEntropy` (`/dev/urandom`) | Host tests on x86_64 Linux | Only Linux executed; std is outside the boundary |
-| Windows | `WindowsCsprng<F>` callback (`BCryptGenRandom` in the host layer) | Mock callback test | No Windows host build or device test; `pqcore-platform-std` has no direct Windows source |
+| Windows | `pqcore-platform-std::OsEntropy` (`BCryptGenRandom` through `WindowsCsprng`) | Mock callback test; x86_64-pc-windows-msvc compile check | No Windows execution in this session; the Windows CI runner executes the adapter test |
 | WASI / wasm32 | `pqcore-platform-wasm::HostEntropy` host callback | wasm32 build | No wasm execution test |
 | Bare metal (Cortex-M, RISC-V, MSP430, ...) | `pqcore-platform-baremetal::BoardEntropy` board callback | riscv32imac build | No hardware RNG test |
 | Android | `AndroidCsprng<F>` callback (`getrandom` or `SecureRandom`) | Mock callback test | No JNI layer or device test |

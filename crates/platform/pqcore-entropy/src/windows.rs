@@ -6,9 +6,8 @@
 //! `forbid(unsafe_code)` boundary. A callback failure is returned unchanged
 //! and never replaced with a weaker fallback.
 //!
-//! `pqcore-platform-std` has no Windows entropy source of its own: its
-//! Unix-like `/dev/urandom` adapter returns `Unsupported` on non-Unix hosts,
-//! so Windows deployments supply this callback instead.
+//! `pqcore-platform-std` on Windows supplies this callback from
+//! `BCryptGenRandom` in its inventoried platform-boundary FFI module.
 
 use pqcore_secret::zeroize_volatile;
 use pqcore_types::error::Result;

@@ -71,8 +71,8 @@ for index in "${!triples[@]}"; do
         -o "$stage/jni/$abi/libpqcore_jni.so"
 
     if [[ -x "$toolchain/bin/llvm-readelf" ]]; then
-        "$toolchain/bin/llvm-readelf" -lW "$stage/jni/$abi/libpqcore_ffi.so" \
-            | grep -qE "LOAD.*${alignment}" \
+        loads="$("$toolchain/bin/llvm-readelf" -lW "$stage/jni/$abi/libpqcore_ffi.so")"
+        grep -qE "LOAD.*${alignment}" <<<"$loads" \
             || fail "$abi is not ${alignment_label} page aligned (expected LOAD alignment ${alignment}; use NDK r28+ for 64-bit ABIs)"
     fi
 done

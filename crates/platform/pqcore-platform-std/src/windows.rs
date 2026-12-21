@@ -20,7 +20,7 @@ unsafe extern "system" {
 }
 
 /// Fills `out` from the Windows system-preferred CSPRNG.
-pub fn fill(out: &mut [u8]) -> Result<()> {
+pub(crate) fn fill(out: &mut [u8]) -> Result<()> {
     let length = u32::try_from(out.len()).map_err(|_| Error::invalid_length(DETAIL_WINDOWS))?;
     // SAFETY: `out` is a valid writable buffer for `length` bytes, the
     // algorithm handle is null because BCRYPT_USE_SYSTEM_PREFERRED_RNG selects

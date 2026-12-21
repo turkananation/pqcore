@@ -8,7 +8,8 @@ use pqcore_secret::zeroize_volatile;
 use pqcore_types::error::{Error, Result};
 
 use crate::address::Address;
-use crate::hash::{MAX_N, h_msg, prf};
+use crate::hash::MAX_N;
+use crate::kernel::XmssKernel;
 use crate::params::XmssSpec;
 use crate::util::{put, put_be, slice, u32_be};
 use crate::xmss::{SecretKey, decode_public_key, root_from_sig, sign_tree, tree_root};
@@ -22,8 +23,14 @@ const DETAIL_AUTH: u32 = 0x0352;
 /// # Errors
 ///
 /// Propagates hash failures.
-pub fn keygen(spec: XmssSpec, s_xmss: &[u8], seed: &[u8]) -> Result<[u8; 32]> {
+pub fn keygen<K: XmssKernel>(
+    kernel: &K,
+    spec: XmssSpec,
+    s_xmss: &[u8],
+    seed: &[u8],
+) -> Result<[u8; 32]> {
     tree_root(
+        kernel,
         spec,
         s_xmss,
         seed,
@@ -38,8 +45,14 @@ pub fn keygen(spec: XmssSpec, s_xmss: &[u8], seed: &[u8]) -> Result<[u8; 32]> {
 /// # Errors
 ///
 /// Rejects wrong lengths.
-pub fn encode_public_key(spec: XmssSpec, root: &[u8], seed: &[u8], out: &mut [u8]) -> Result<()> {
-    crate::xmss::encode_public_key(spec, root, seed, out)
+pub fn encode_public_key<K: XmssKernel>(
+    kernel: &K,
+    spec: XmssSpec,
+    root: &[u8],
+    seed: &[u8],
+    out: &mut [u8],
+) -> Result<()> {
+    crate::xmss::encode_public_key(kernel, spec, root, seed, out)
 }
 
 /// Signs a message at `index`.
@@ -50,8 +63,9 @@ pub fn encode_public_key(spec: XmssSpec, root: &[u8], seed: &[u8], out: &mut [u8
 ///
 /// Rejects an out-of-range index or wrong buffers and propagates hash
 /// failures.
-#[allow(clippy::indexing_slicing, clippy::too_many_lines)]
-pub fn sign(
+#[allow(clippy::too_many_lines)]
+pub fn sign<K: XmssKernel>(
+    kernel: &K,
     spec: XmssSpec,
     key: &SecretKey,
     index: u64,
@@ -65,11 +79,7 @@ pub fn sign(
     if out.len() != spec.signature_bytes() {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
-    if index
-        >= 1_u64
-            .checked_shl(u32::try_from(spec.height).unwrap_or(0))
-            .unwrap_or(0)
-    {
+    if index >= 1_u64.checked_shl(u32::try_from(spec.height).unwrap_or(0)).unwrap_or(0) {
         return Err(Error::out_of_range(DETAIL_INDEX));
     }
     let s_xmss = key
@@ -85,18 +95,16 @@ pub fn sign(
     let mut index32 = [0_u8; 32];
     put_be(&mut index32, 0, index, 32);
     let mut randomizer = [0_u8; MAX_N];
-    prf(
+    kernel.prf(
         spec.hash,
         sk_prf,
         &index32,
-        randomizer
-            .get_mut(..n)
-            .ok_or(Error::internal(DETAIL_LENGTH))?,
+        randomizer.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     let mut index_n = [0_u8; MAX_N];
     put_be(&mut index_n, 0, index, n);
     let mut digest = [0_u8; MAX_N];
-    h_msg(
+    kernel.h_msg(
         spec.hash,
         randomizer.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
         &[
@@ -133,11 +141,14 @@ pub fn sign(
             .copy_from_slice(digest);
     }
     for layer in 0..u32::try_from(spec.layers).unwrap_or(1) {
-        let reduced_len = len.saturating_add(height).saturating_mul(n);
+        let reduced_len = len
+            .saturating_add(height)
+            .saturating_mul(n);
         let target = out
             .get_mut(offset..offset.saturating_add(reduced_len))
             .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
         sign_tree(
+            kernel,
             spec,
             s_xmss,
             &key.seed[..n],
@@ -154,6 +165,7 @@ pub fn sign(
             .get(len.saturating_mul(n)..)
             .ok_or(Error::internal(DETAIL_LENGTH))?;
         let root = root_from_sig(
+            kernel,
             spec,
             current.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
             idx_leaf,
@@ -185,8 +197,13 @@ pub fn sign(
 ///
 /// Returns an authentication error for an invalid signature and rejects
 /// malformed encodings.
-#[allow(clippy::too_many_lines)]
-pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
+pub fn verify<K: XmssKernel>(
+    kernel: &K,
+    spec: XmssSpec,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<()> {
     let n = spec.hash.n();
     let len = spec.wots().len();
     let height = spec.tree_height();
@@ -199,19 +216,14 @@ pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8
         return Err(Error::invalid_argument(DETAIL_INDEX));
     }
     let index = crate::util::get_be(signature, 0, index_bytes);
-    if index
-        >= 1_u64
-            .checked_shl(u32::try_from(spec.height).unwrap_or(0))
-            .unwrap_or(0)
-    {
+    if index >= 1_u64.checked_shl(u32::try_from(spec.height).unwrap_or(0)).unwrap_or(0) {
         return Err(Error::out_of_range(DETAIL_INDEX));
     }
-    let randomizer =
-        slice(signature, index_bytes, n).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+    let randomizer = slice(signature, index_bytes, n).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
     let mut index_n = [0_u8; MAX_N];
     put_be(&mut index_n, 0, index, n);
     let mut digest = [0_u8; MAX_N];
-    h_msg(
+    kernel.h_msg(
         spec.hash,
         randomizer,
         &[
@@ -248,6 +260,7 @@ pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8
         )
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
         let computed = root_from_sig(
+            kernel,
             spec,
             node.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
             idx_leaf,
@@ -310,6 +323,7 @@ pub fn public_key_oid(public_key: &[u8]) -> Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::{encode_public_key, keygen, sign, verify};
+    use crate::kernel::PortableXmssKernel;
     use crate::params::{XmssHash, XmssSpec};
     use crate::xmss::SecretKey;
 
@@ -318,36 +332,33 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::indexing_slicing)]
     fn multi_tree_roundtrip_for_every_hash() {
+        let kernel = PortableXmssKernel::new();
         for hash in XmssHash::ALL {
             let spec = small(hash);
             let n = hash.n();
             let s_xmss = [5_u8; 32];
             let sk_prf = [6_u8; 32];
             let seed = [7_u8; 32];
-            let root = match keygen(spec, &s_xmss[..n], &seed[..n]) {
+            let root = match keygen(&kernel, spec, &s_xmss[..n], &seed[..n]) {
                 Ok(value) => value,
                 Err(_) => return,
             };
             let mut public_key = [0u8; 68];
-            let pk = public_key
-                .get_mut(..spec.public_key_bytes())
-                .unwrap_or(&mut []);
-            assert!(encode_public_key(spec, &root[..n], &seed[..n], pk).is_ok());
+            let pk = public_key.get_mut(..spec.public_key_bytes()).unwrap_or(&mut []);
+            assert!(encode_public_key(&kernel, spec, &root[..n], &seed[..n], pk).is_ok());
             let key = SecretKey::new(0, &s_xmss, &sk_prf, &root, &seed);
             let mut signature = [0u8; 27688];
             let index = 9_u64;
-            let sig = signature
-                .get_mut(..spec.signature_bytes())
-                .unwrap_or(&mut []);
-            assert!(sign(spec, &key, index, b"xmssmt", sig).is_ok());
+            let sig = signature.get_mut(..spec.signature_bytes()).unwrap_or(&mut []);
+            assert!(sign(&kernel, spec, &key, index, b"xmssmt", sig).is_ok());
             assert_eq!(
                 super::signature_index(spec, &signature[..spec.signature_bytes()]),
                 Ok(index)
             );
             assert!(
                 verify(
+                    &kernel,
                     spec,
                     &public_key[..spec.public_key_bytes()],
                     b"xmssmt",
@@ -357,6 +368,7 @@ mod tests {
             );
             assert!(
                 verify(
+                    &kernel,
                     spec,
                     &public_key[..spec.public_key_bytes()],
                     b"xmssmu",

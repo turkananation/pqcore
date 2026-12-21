@@ -12,6 +12,7 @@ use pqcore_secret::{SecretBytes, zeroize_volatile};
 use pqcore_types::error::{Error, Result};
 use pqcore_types::traits::{Rbg, StateStore};
 
+use crate::kernel::PortableXmssKernel;
 use crate::params::XmssSpec;
 use crate::util::{put, u64_be};
 use crate::xmss::{self, SecretKey};
@@ -482,9 +483,23 @@ impl<S: StateStore, R: Rbg> StatefulSigner for XmssSigner<S, R> {
         out: &mut [u8],
     ) -> Result<()> {
         if self.spec.layers == 1 {
-            xmss::sign(self.spec, &self.key, reserved.index(), message, out)
+            xmss::sign(
+                &PortableXmssKernel::new(),
+                self.spec,
+                &self.key,
+                reserved.index(),
+                message,
+                out,
+            )
         } else {
-            xmssmt::sign(self.spec, &self.key, reserved.index(), message, out)
+            xmssmt::sign(
+                &PortableXmssKernel::new(),
+                self.spec,
+                &self.key,
+                reserved.index(),
+                message,
+                out,
+            )
         }
     }
 }

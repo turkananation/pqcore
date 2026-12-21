@@ -78,12 +78,12 @@ for target in \
     build_platform "$target"
 done
 
-# The std adapter's non-Unix branch (Unsupported) must at least compile for a
-# non-Unix target, even though it cannot run here.
+# The std adapter's Windows CNG path and its non-Unix/non-Windows fallback
+# must at least compile for foreign targets, even though they cannot run here.
 for target in x86_64-pc-windows-msvc wasm32-unknown-unknown; do
     if need_target "$target"; then
         cargo check -q -p pqcore-platform-std --target "$target" --locked
-        echo "cross-targets: checked pqcore-platform-std non-Unix path for $target (no run)"
+        echo "cross-targets: checked pqcore-platform-std foreign path for $target (no run)"
     fi
 done
 

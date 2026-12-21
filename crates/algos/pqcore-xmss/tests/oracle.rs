@@ -21,6 +21,7 @@ use std::fs;
 use std::path::Path;
 
 use pqcore_types::Result;
+use pqcore_xmss::kernel::PortableXmssKernel;
 use pqcore_xmss::params::{XmssHash, XmssSpec};
 use pqcore_xmss::xmss::{self, SecretKey};
 use pqcore_xmss::xmssmt;
@@ -106,11 +107,12 @@ fn public_key(record: &Record) -> Vec<u8> {
 }
 
 fn verify(record: &Record) -> Result<()> {
+    let kernel = PortableXmssKernel::new();
     let public_key = public_key(record);
     if record.spec.layers == 1 {
-        xmss::verify(record.spec, &public_key, &record.msg, &record.sig)
+        xmss::verify(&kernel, record.spec, &public_key, &record.msg, &record.sig)
     } else {
-        xmssmt::verify(record.spec, &public_key, &record.msg, &record.sig)
+        xmssmt::verify(&kernel, record.spec, &public_key, &record.msg, &record.sig)
     }
 }
 

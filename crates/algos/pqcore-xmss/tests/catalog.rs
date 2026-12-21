@@ -10,6 +10,7 @@
 )]
 
 use pqcore_xmss::codec::{public_key, signature};
+use pqcore_xmss::kernel::PortableXmssKernel;
 use pqcore_xmss::params::{XmssHash, XmssSpec};
 use pqcore_xmss::xmss::{self, SecretKey};
 use pqcore_xmss::xmssmt;
@@ -28,22 +29,23 @@ fn key(
 }
 
 fn run(spec: XmssSpec) {
+    let kernel = PortableXmssKernel::new();
     let n = spec.hash.n();
     let mut s_xmss = [0_u8; 32];
     let mut seed = [0_u8; 32];
     s_xmss[..n].fill(0x44);
     seed[..n].fill(0x55);
     let root = if spec.layers == 1 {
-        xmss::keygen(spec, &s_xmss[..n], &seed[..n]).expect("keygen")
+        xmss::keygen(&kernel, spec, &s_xmss[..n], &seed[..n]).expect("keygen")
     } else {
-        xmssmt::keygen(spec, &s_xmss[..n], &seed[..n]).expect("keygen")
+        xmssmt::keygen(&kernel, spec, &s_xmss[..n], &seed[..n]).expect("keygen")
     };
     let mut public_key_bytes = vec![0_u8; spec.public_key_bytes()];
     if spec.layers == 1 {
-        xmss::encode_public_key(spec, &root[..n], &seed[..n], &mut public_key_bytes)
+        xmss::encode_public_key(&kernel, spec, &root[..n], &seed[..n], &mut public_key_bytes)
             .expect("encode");
     } else {
-        xmssmt::encode_public_key(spec, &root[..n], &seed[..n], &mut public_key_bytes)
+        xmssmt::encode_public_key(&kernel, spec, &root[..n], &seed[..n], &mut public_key_bytes)
             .expect("encode");
     }
     let parsed = public_key(&public_key_bytes, spec).expect("parse pk");
@@ -53,17 +55,17 @@ fn run(spec: XmssSpec) {
     let key = key(spec, index, &root, &s_xmss, &seed);
     let mut sig = vec![0_u8; spec.signature_bytes()];
     if spec.layers == 1 {
-        xmss::sign(spec, &key, index, b"catalog", &mut sig)
+        xmss::sign(&kernel, spec, &key, index, b"catalog", &mut sig)
             .unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
-        xmss::verify(spec, &public_key_bytes, b"catalog", &sig)
+        xmss::verify(&kernel, spec, &public_key_bytes, b"catalog", &sig)
             .unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
-        xmss::verify(spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
+        xmss::verify(&kernel, spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
     } else {
-        xmssmt::sign(spec, &key, index, b"catalog", &mut sig)
+        xmssmt::sign(&kernel, spec, &key, index, b"catalog", &mut sig)
             .unwrap_or_else(|error| panic!("{spec:?} sign: {error}"));
-        xmssmt::verify(spec, &public_key_bytes, b"catalog", &sig)
+        xmssmt::verify(&kernel, spec, &public_key_bytes, b"catalog", &sig)
             .unwrap_or_else(|error| panic!("{spec:?} verify: {error}"));
-        xmssmt::verify(spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
+        xmssmt::verify(&kernel, spec, &public_key_bytes, b"other", &sig).expect_err("message binding");
     }
     let parsed = signature(&sig, spec).expect("parse sig");
     assert_eq!(parsed.index, index);
@@ -79,9 +81,9 @@ fn run(spec: XmssSpec) {
             *byte ^= 0x01;
         }
         let result = if spec.layers == 1 {
-            xmss::verify(spec, &public_key_bytes, b"catalog", &bad)
+            xmss::verify(&kernel, spec, &public_key_bytes, b"catalog", &bad)
         } else {
-            xmssmt::verify(spec, &public_key_bytes, b"catalog", &bad)
+            xmssmt::verify(&kernel, spec, &public_key_bytes, b"catalog", &bad)
         };
         assert!(result.is_err(), "tamper at {offset}");
     }

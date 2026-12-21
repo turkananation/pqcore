@@ -32,6 +32,7 @@ fn xmss_index_bytes_represent_every_index() {
 
 // REQ: PQC-ALG-004
 #[kani::proof]
+#[kani::unwind(13)]
 fn xmssmt_index_split_reconstructs() {
     let height: usize = kani::any();
     let layers: usize = kani::any();

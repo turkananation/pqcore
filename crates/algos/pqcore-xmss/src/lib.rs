@@ -131,6 +131,7 @@ impl StatefulSignature for XmssSha2_256H10 {
         signature: &Self::Signature,
     ) -> Result<()> {
         xmss::verify(
+            &crate::kernel::PortableXmssKernel::new(),
             XmssSpec::new(0x01, XmssHash::Sha2_256, 10, 1),
             public_key.as_bytes(),
             message,
@@ -146,9 +147,10 @@ impl StatefulSignature for XmssSha2_256H10 {
 /// Returns an authentication error for an invalid signature and rejects
 /// malformed encodings.
 pub fn verify(spec: XmssSpec, public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
+    let kernel = crate::kernel::PortableXmssKernel::new();
     if spec.layers == 1 {
-        xmss::verify(spec, public_key, message, signature)
+        xmss::verify(&kernel, spec, public_key, message, signature)
     } else {
-        xmssmt::verify(spec, public_key, message, signature)
+        xmssmt::verify(&kernel, spec, public_key, message, signature)
     }
 }

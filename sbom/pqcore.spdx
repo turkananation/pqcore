@@ -799,6 +799,7 @@ Relationship: SPDXRef-Package-pqcore-platform-baremetal-0.1.0 DEPENDS_ON SPDXRef
 Relationship: SPDXRef-Package-pqcore-platform-baremetal-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
 Relationship: SPDXRef-Package-pqcore-platform-baremetal-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-platform-std-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-drbg-0.1.0
+Relationship: SPDXRef-Package-pqcore-platform-std-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-entropy-0.1.0
 Relationship: SPDXRef-Package-pqcore-platform-std-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
 Relationship: SPDXRef-Package-pqcore-platform-std-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-platform-wasm-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-drbg-0.1.0

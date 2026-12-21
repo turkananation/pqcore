@@ -69,7 +69,7 @@ ML-KEM key generation are not implemented (open gap).
 | `pqcore-platform-wasm` | wasm32 host with host-supplied entropy and image | Provided; not tested on wasm |
 | `pqcore-platform-baremetal` | Board with firmware-supplied entropy and mapped image | Provided; not tested on hardware |
 | `pqcore-entropy` | Health-tested/conditioned sources over QRNG transport, generic TRNG, Android/iOS/Windows CSPRNG callbacks, and mixed sources | Mock-tested; no physical source or device |
-| `pqcore-platform-std` on Windows | No direct OS entropy source | Use `WindowsCsprng` callback; not built on Windows |
+| `pqcore-platform-std` on Windows | Windows CNG `BCryptGenRandom` through `WindowsCsprng` | Inventoried platform-boundary FFI; compile-checked for x86_64-pc-windows-msvc, executed by Windows CI |
 
 Each environment needs its own assessment. Only the local x86_64 Linux
 environment is exercised in this repository; aarch64 is cross-checked only.

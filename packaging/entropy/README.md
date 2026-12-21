@@ -7,7 +7,7 @@ OS/board CSPRNG bytes or a typed error, and failed output is zeroized.
 | --- | --- | --- | --- |
 | Linux/macOS/BSD | `/dev/urandom` (OS CSPRNG) | `pqcore-platform-std::OsEntropy` | Executed on Linux; macOS compile-checked |
 | Linux `getrandom(2)` | Planned alternative | none | **Not implemented**: the platform crate is `forbid(unsafe_code)` and no safe wrapper exists on the pinned toolchain |
-| Windows | `BCryptGenRandom(NULL, buf, len, BCRYPT_USE_SYSTEM_PREFERRED_RNG)` | `pqcore-entropy::WindowsCsprng` (host callback) | Callback contract + zeroize tested on host; Windows compile-checked; the BCrypt call itself needs Windows |
+| Windows | `BCryptGenRandom(NULL, buf, len, BCRYPT_USE_SYSTEM_PREFERRED_RNG)` | `pqcore-platform-std::OsEntropy` wrapping `pqcore-entropy::WindowsCsprng` | BCrypt call compiles for x86_64-pc-windows-msvc here and runs on the Windows CI runner; callback contract + zeroize tested on host |
 | macOS | `/dev/urandom` or `SecRandomCopyBytes` | `OsEntropy` / `IosCsprng` callback | Compile-checked only |
 | iOS | `SecRandomCopyBytes(kSecRandomDefault, ...)` | `pqcore-entropy::IosCsprng` | Compile-checked only; device needed for the real call |
 | Android | `getrandom(2)` on API 28+, `/dev/urandom` below, or `SecureRandom` via JNI | `pqcore-entropy::AndroidCsprng` | Compile-checked only. Keystore protects keys/state; it is **not** an entropy source |

@@ -66,8 +66,9 @@ impl OsEntropy {
         #[cfg(windows)]
         {
             Ok(Self {
-                source: pqcore_entropy::WindowsCsprng::new(windows::fill
-                    as fn(&mut [u8]) -> Result<()>),
+                source: pqcore_entropy::WindowsCsprng::new(
+                    windows::fill as fn(&mut [u8]) -> Result<()>,
+                ),
             })
         }
         #[cfg(all(not(unix), not(windows)))]

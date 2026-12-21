@@ -168,7 +168,7 @@ pub struct StateRecord {
     pub key_id: [u8; 32],
     /// Monotonic generation.
     pub generation: u64,
-    /// Number of levels (high bit: exhausted).
+    /// Number of levels; the high bit records exhaustion.
     pub levels: u8,
     /// Index vector.
     pub index: [u32; MAX_LEVELS],
@@ -681,4 +681,86 @@ pub fn sign_single_level<K: LmsKernel>(
 /// Zeroizes a reserved signature buffer on failure.
 pub fn discard(out: &mut [u8]) {
     zeroize_volatile(out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LevelCounter, MAX_LEVELS, PARAMS_LMS, RECORD_BYTES, StateRecord};
+
+    fn record() -> StateRecord {
+        let mut index = [0_u32; MAX_LEVELS];
+        index[0] = 1;
+        index[1] = 2;
+        StateRecord {
+            params: PARAMS_LMS,
+            key_id: [7_u8; 32],
+            generation: 9,
+            levels: 2,
+            index,
+            exhausted: false,
+        }
+    }
+
+    #[test]
+    fn state_record_roundtrip() {
+        let key = [0x5A_u8; 32];
+        let record = record();
+        let mut bytes = [0_u8; RECORD_BYTES];
+        assert!(record.encode(&key, &mut bytes).is_ok());
+        assert_eq!(
+            StateRecord::decode(&bytes, &key).map(|decoded| decoded.generation),
+            Ok(9)
+        );
+        let Ok(decoded) = StateRecord::decode(&bytes, &key) else {
+            return;
+        };
+        assert_eq!(decoded, record);
+    }
+
+    #[test]
+    fn tampered_state_record_is_rejected() {
+        let key = [0x5A_u8; 32];
+        let mut bytes = [0_u8; RECORD_BYTES];
+        assert!(record().encode(&key, &mut bytes).is_ok());
+        if let Some(byte) = bytes.get_mut(20) {
+            *byte ^= 1;
+        }
+        assert!(StateRecord::decode(&bytes, &key).is_err());
+        assert!(StateRecord::decode(&bytes, &[0_u8; 32]).is_err());
+    }
+
+    #[test]
+    fn exhaustion_flag_roundtrips() {
+        let key = [0x11_u8; 32];
+        let mut record = record();
+        record.exhausted = true;
+        let mut bytes = [0_u8; RECORD_BYTES];
+        assert!(record.encode(&key, &mut bytes).is_ok());
+        let Ok(decoded) = StateRecord::decode(&bytes, &key) else {
+            return;
+        };
+        assert!(decoded.exhausted);
+    }
+
+    #[test]
+    fn counter_stops_at_capacity() {
+        let Ok(counter) = LevelCounter::new(1, &[2]) else {
+            return;
+        };
+        let Ok(one) = counter.next() else {
+            return;
+        };
+        let Ok(two) = one.next() else {
+            return;
+        };
+        let Ok(three) = two.next() else {
+            return;
+        };
+        assert_eq!(three.index().first().copied(), Some(3));
+        let Ok(last) = three.next() else {
+            return;
+        };
+        assert!(last.is_exhausted());
+        assert!(last.next().is_err());
+    }
 }

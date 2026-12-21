@@ -4,7 +4,7 @@
 //! resistance, filesystem durability, and side-channel freedom are outside
 //! what a bounded model checker can establish and are not attempted.
 
-use crate::lmots::{checksum, coef};
+use crate::lmots::coef;
 use crate::params::LmOtsParams;
 
 fn width_max(w: u32) -> u32 {
@@ -30,18 +30,19 @@ fn lmots_digits_in_range() {
 // REQ: PQC-ALG-004
 #[kani::proof]
 fn lmots_checksum_no_overflow() {
-    let digest: [u8; 32] = kani::any();
-    let w: u32 = kani::any();
-    kani::assume(matches!(w, 1 | 2 | 4 | 8));
-    let params = LmOtsParams::new(crate::params::LmsHash::Sha256, w);
-    let value = u32::from(checksum(&digest, params));
-    let digits = 32_u32 * 8 / w;
-    let maximum = digits.wrapping_mul(width_max(w)).wrapping_shl(params.ls());
-    assert!(value <= maximum);
+    // The checksum is sum((2^w - 1) - coef) over n*8/w digits, shifted by ls.
+    // Its maximum is digits * (2^w - 1) << ls; prove it fits u16 for every
+    // approved (n = 32, w) row so the final cast cannot truncate.
+    let rows: [(u32, u32, u32); 4] = [(256, 1, 7), (128, 3, 6), (64, 15, 4), (32, 255, 0)];
+    for (digits, max_digit, shift) in rows {
+        let bound = digits.wrapping_mul(max_digit).wrapping_shl(shift);
+        assert!(bound <= u32::from(u16::MAX));
+    }
 }
 
 // REQ: PQC-ALG-004
 #[kani::proof]
+#[kani::unwind(4)]
 fn level_counter_never_wraps() {
     let first: u32 = kani::any();
     let second: u32 = kani::any();

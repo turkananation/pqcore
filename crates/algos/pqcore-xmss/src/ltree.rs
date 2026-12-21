@@ -3,7 +3,8 @@
 use pqcore_types::error::{Error, Result};
 
 use crate::address::Address;
-use crate::hash::{MAX_N, h, prf};
+use crate::hash::MAX_N;
+use crate::kernel::XmssKernel;
 use crate::params::{WotspParams, XmssHash};
 use crate::wots::MAX_LEN;
 
@@ -14,7 +15,8 @@ const DETAIL_LENGTH: u32 = 0x0320;
 /// # Errors
 ///
 /// Rejects wrong lengths and propagates hash failures.
-pub fn rand_hash(
+pub fn rand_hash<K: XmssKernel>(
+    kernel: &K,
     hash: XmssHash,
     mut address: Address,
     left: &[u8],
@@ -30,21 +32,21 @@ pub fn rand_hash(
     let mut mask0 = [0_u8; MAX_N];
     let mut mask1 = [0_u8; MAX_N];
     address.set_key_and_mask(0);
-    prf(
+    kernel.prf(
         hash,
         seed,
         &address.to_bytes(),
         key.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     address.set_key_and_mask(1);
-    prf(
+    kernel.prf(
         hash,
         seed,
         &address.to_bytes(),
         mask0.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
     address.set_key_and_mask(2);
-    prf(
+    kernel.prf(
         hash,
         seed,
         &address.to_bytes(),
@@ -65,11 +67,10 @@ pub fn rand_hash(
             *slot = value ^ mask;
         }
     }
-    let result = h(
+    let result = kernel.h(
         hash,
         key.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-        pair.get(..n.saturating_mul(2))
-            .ok_or(Error::internal(DETAIL_LENGTH))?,
+        pair.get(..n.saturating_mul(2)).ok_or(Error::internal(DETAIL_LENGTH))?,
         out,
     );
     pqcore_secret::zeroize_volatile(&mut key);
@@ -86,12 +87,14 @@ pub fn rand_hash(
 /// # Errors
 ///
 /// Rejects wrong lengths and propagates hash failures.
-#[allow(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::too_many_lines
-)]
-pub fn ltree(wots: WotspParams, seed: &[u8], mut address: Address, pk: &mut [u8]) -> Result<()> {
+#[allow(clippy::too_many_lines)]
+pub fn ltree<K: XmssKernel>(
+    kernel: &K,
+    wots: WotspParams,
+    seed: &[u8],
+    mut address: Address,
+    pk: &mut [u8],
+) -> Result<()> {
     let n = wots.n();
     let len = wots.len();
     if pk.len() != len.saturating_mul(n) {
@@ -129,7 +132,7 @@ pub fn ltree(wots: WotspParams, seed: &[u8], mut address: Address, pk: &mut [u8]
             let target = pk
                 .get_mut(i.saturating_mul(n)..i.saturating_mul(n).saturating_add(n))
                 .ok_or(Error::internal(DETAIL_LENGTH))?;
-            rand_hash(hash, address, &left[..n], &right[..n], seed, target)?;
+            rand_hash(kernel, hash, address, &left[..n], &right[..n], seed, target)?;
             pqcore_secret::zeroize_volatile(&mut left);
             pqcore_secret::zeroize_volatile(&mut right);
         }
@@ -164,10 +167,12 @@ pub const MAX_WOTS_KEY: usize = MAX_LEN * MAX_N;
 mod tests {
     use super::{ltree, rand_hash};
     use crate::address::{Address, AddressType};
+    use crate::kernel::PortableXmssKernel;
     use crate::params::{WotspParams, XmssHash};
 
     #[test]
     fn rand_hash_is_deterministic_and_address_sensitive() {
+        let kernel = PortableXmssKernel::new();
         let hash = XmssHash::Sha2_256;
         let mut address = Address::new();
         address.set_type(AddressType::HashTree);
@@ -177,17 +182,17 @@ mod tests {
         let seed = [3_u8; 32];
         let mut first = [0_u8; 32];
         let mut second = [0_u8; 32];
-        assert!(rand_hash(hash, address, &left, &right, &seed, &mut first).is_ok());
-        assert!(rand_hash(hash, address, &left, &right, &seed, &mut second).is_ok());
+        assert!(rand_hash(&kernel, hash, address, &left, &right, &seed, &mut first).is_ok());
+        assert!(rand_hash(&kernel, hash, address, &left, &right, &seed, &mut second).is_ok());
         assert_eq!(first, second);
         address.set_tree_index(2);
-        assert!(rand_hash(hash, address, &left, &right, &seed, &mut second).is_ok());
+        assert!(rand_hash(&kernel, hash, address, &left, &right, &seed, &mut second).is_ok());
         assert_ne!(first, second);
     }
 
     #[test]
-    #[allow(clippy::indexing_slicing)]
     fn ltree_reduces_to_one_node_for_every_hash() {
+        let kernel = PortableXmssKernel::new();
         for hash in XmssHash::ALL {
             let wots = WotspParams::new(hash);
             let n = wots.n();
@@ -198,7 +203,9 @@ mod tests {
             }
             let mut address = Address::new();
             address.set_type(AddressType::LTree);
-            assert!(ltree(wots, &[4_u8; 32][..n], address, &mut pk[..len * n]).is_ok());
+            assert!(
+                ltree(&kernel, wots, &[4_u8; 32][..n], address, &mut pk[..len * n]).is_ok()
+            );
             assert_ne!(pk[..n], [0_u8; 32][..n]);
         }
     }

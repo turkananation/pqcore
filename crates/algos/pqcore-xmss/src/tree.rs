@@ -4,6 +4,7 @@ use pqcore_types::error::{Error, Result};
 
 use crate::address::{Address, AddressType};
 use crate::hash::MAX_N;
+use crate::kernel::XmssKernel;
 use crate::ltree::{MAX_WOTS_KEY, ltree, rand_hash};
 use crate::params::WotspParams;
 use crate::util::slice_mut;
@@ -23,11 +24,12 @@ const DETAIL_RANGE: u32 = 0x0331;
 /// Rejects a misaligned start or out-of-range height and propagates hash
 /// failures.
 #[allow(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::too_many_lines
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::arithmetic_side_effects
 )]
-pub fn treehash(
+pub fn treehash<K: XmssKernel>(
+    kernel: &K,
     wots: WotspParams,
     s_xmss: &[u8],
     seed: &[u8],
@@ -62,10 +64,10 @@ pub fn treehash(
         let pk_slice = pk
             .get_mut(..wots.len().saturating_mul(n))
             .ok_or(Error::internal(DETAIL_LENGTH))?;
-        pk_gen(wots, s_xmss, seed, address, pk_slice)?;
+        pk_gen(kernel, wots, s_xmss, seed, address, pk_slice)?;
         address.set_type(AddressType::LTree);
         address.set_ltree_address(leaf_u32);
-        ltree(wots, seed, address, pk_slice)?;
+        ltree(kernel, wots, seed, address, pk_slice)?;
         let mut node = [0_u8; MAX_N];
         {
             let leaf = pk_slice.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?;
@@ -78,16 +80,14 @@ pub fn treehash(
         let mut node_index = leaf_u32;
         while sp > 0 && heights.get(sp.wrapping_sub(1)).copied() == Some(node_height) {
             sp = sp.checked_sub(1).ok_or(Error::internal(DETAIL_RANGE))?;
-            let left = stack
-                .get(sp)
-                .copied()
-                .ok_or(Error::internal(DETAIL_RANGE))?;
+            let left = stack.get(sp).copied().ok_or(Error::internal(DETAIL_RANGE))?;
             let parent = node_index.wrapping_shr(1);
             address.set_type(AddressType::HashTree);
             address.set_tree_height(node_height);
             address.set_tree_index(parent);
             let mut parent_node = [0_u8; MAX_N];
             rand_hash(
+                kernel,
                 wots.hash(),
                 address,
                 &left[..n],
@@ -95,9 +95,7 @@ pub fn treehash(
                 seed,
                 &mut parent_node[..n],
             )?;
-            node.get_mut(..n)
-                .ok_or(Error::internal(DETAIL_LENGTH))?
-                .copy_from_slice(&parent_node[..n]);
+            node.copy_from_slice(&parent_node[..n]);
             pqcore_secret::zeroize_volatile(&mut parent_node);
             node_index = parent;
             node_height = node_height
@@ -126,7 +124,8 @@ pub fn treehash(
 /// # Errors
 ///
 /// Rejects a wrong output length and propagates hash failures.
-pub fn auth_path(
+pub fn auth_path<K: XmssKernel>(
+    kernel: &K,
     wots: WotspParams,
     s_xmss: &[u8],
     seed: &[u8],
@@ -147,7 +146,7 @@ pub fn auth_path(
             .ok_or(Error::internal(DETAIL_RANGE))?;
         let offset = usize::try_from(level).unwrap_or(0).saturating_mul(n);
         let target = slice_mut(out, offset, n).ok_or(Error::internal(DETAIL_LENGTH))?;
-        treehash(wots, s_xmss, seed, address, start, level, target)?;
+        treehash(kernel, wots, s_xmss, seed, address, start, level, target)?;
     }
     Ok(())
 }
@@ -156,10 +155,12 @@ pub fn auth_path(
 mod tests {
     use super::{auth_path, treehash};
     use crate::address::{Address, AddressType};
+    use crate::kernel::PortableXmssKernel;
     use crate::params::{WotspParams, XmssHash};
 
     #[test]
     fn root_is_independent_of_start_when_height_is_zero() {
+        let kernel = PortableXmssKernel::new();
         let wots = WotspParams::new(XmssHash::Sha2_256);
         let seed = [1_u8; 32];
         let s_xmss = [2_u8; 32];
@@ -167,26 +168,41 @@ mod tests {
         address.set_type(AddressType::Ots);
         let mut first = [0_u8; 32];
         let mut second = [0_u8; 32];
-        assert!(treehash(wots, &s_xmss, &seed, address, 0, 0, &mut first).is_ok());
-        assert!(treehash(wots, &s_xmss, &seed, address, 1, 0, &mut second).is_ok());
+        assert!(treehash(&kernel, wots, &s_xmss, &seed, address, 0, 0, &mut first).is_ok());
+        assert!(treehash(&kernel, wots, &s_xmss, &seed, address, 1, 0, &mut second).is_ok());
         assert_ne!(first, second);
     }
 
     #[test]
     fn auth_path_has_one_node_per_level() {
+        let kernel = PortableXmssKernel::new();
         let wots = WotspParams::new(XmssHash::Sha2_192);
         let mut address = Address::new();
         address.set_type(AddressType::Ots);
         let mut path = [0_u8; 3 * 24];
-        assert!(auth_path(wots, &[3_u8; 24], &[4_u8; 24], address, 5, 3, &mut path).is_ok());
+        assert!(
+            auth_path(
+                &kernel,
+                wots,
+                &[3_u8; 24],
+                &[4_u8; 24],
+                address,
+                5,
+                3,
+                &mut path
+            )
+            .is_ok()
+        );
     }
 
     #[test]
     fn misaligned_subtree_is_rejected() {
+        let kernel = PortableXmssKernel::new();
         let wots = WotspParams::new(XmssHash::Sha2_256);
         let mut out = [0_u8; 32];
         assert!(
             treehash(
+                &kernel,
                 wots,
                 &[0_u8; 32],
                 &[0_u8; 32],
