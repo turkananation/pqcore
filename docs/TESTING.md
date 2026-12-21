@@ -66,7 +66,7 @@ the consuming expectations change in the same review.
 | Wycheproof signing and verification corpus | `testdata/wycheproof/mldsa/` + `crates/tools/pqcore-vectors/tests/mldsa.rs` (1138 cases) |
 | Roundtrip, context binding, HashML-DSA, externalMu | `crates/algos/pqcore-mldsa/tests/metadata.rs` |
 | Module keygen/PCT/sign/verify services and CASTs | `crates/module/pqcore-module/tests/mlkem_services.rs` + `src/self_test.rs` |
-| Bounded scalar proofs | `crates/algos/pqcore-mldsa/kani/proofs.rs` (7 harnesses) |
+| Bounded scalar proofs | `crates/algos/pqcore-mldsa/kani/proofs.rs` (28 harnesses) |
 | Constant-time kernels | ctgrind scenarios + Miri kernel subset |
 
 ## ML-KEM evidence map
@@ -81,6 +81,7 @@ the consuming expectations change in the same review.
 | Roundtrip and tamper behavior | `pqcore-mlkem/tests/kem.rs` |
 | Input validation and implicit rejection | `pqcore-mlkem/tests/validation.rs` |
 | Portable vs SIMD bit-identity | `crates/simd/pqcore-mlkem-simd/tests/differential.rs` (executed) |
+| Hardware-adapter bit-identity | `crates/platform/pqcore-hw-backend/tests/mlkem.rs` (software reference accelerator) |
 | Public boundary services | `crates/module/pqcore-module/tests/` (lifecycle + ML-KEM services) |
 
 ## SLH-DSA evidence map
@@ -95,7 +96,7 @@ the consuming expectations change in the same review.
 | ACVP smoke subset | `testdata/slhdsa/acvp_smoke.txt` + `pqcore-slhdsa/tests/acvp.rs` |
 | Portable vs lane-structured bit-identity | `crates/simd/pqcore-slhdsa-simd/tests/differential.rs` |
 | Kernel instruction counts | `docs/BENCHMARKS.md` (SLH-DSA kernel backends) |
-| CT counts and ctgrind scenarios | `verification/ct` (`slhdsa-kernel`, `slhdsa-simd-kernel`) |
+| CT counts and ctgrind scenarios | `verification/ct` (`slhdsa-kernel`, `slhdsa-simd-kernel`; both gated) |
 
 The full corpus runs once, concurrently, with per-operation sharding:
 
@@ -105,3 +106,24 @@ cargo test --release -p pqcore-vectors --test slhdsa --offline -- --test-threads
 
 No test in this repository constitutes a CMVP certificate or an ACVP
 validation. Registry rows remain `draft` until real evidence exists.
+
+## HQC evidence map
+
+| Claim | Evidence location |
+| --- | --- |
+| Parameter sizes and registry ids | `crates/algos/experimental/pqcore-hqc/src/lib.rs` unit tests |
+| Official KAT corpus (100 records per set) | `testdata/hqc/hqc-{1,3,5}/` + `pqcore-hqc/tests/kat.rs` (release-only) |
+| Intermediate-value oracle | `pqcore-hqc/tests/behavior.rs` |
+| Roundtrip, tamper, implicit rejection, validation | `pqcore-hqc/tests/{kem,validation}.rs` |
+| Portable vs lane bit-identity | `crates/simd/pqcore-hqc-simd/tests/differential.rs` (all kernel ops, all sets, plus HQC-128 KEM entry points) |
+| Hardware-boundary bit-identity | `crates/platform/pqcore-hw-backend/tests/hqc.rs` |
+| CT counts | `scripts/check-ct-counts.sh` (`hqc-kernel`, `hqc-simd-kernel`, gated) |
+| ctgrind | `scripts/check-ctgrind.sh` (`hqc-kernel`, `hqc-simd`, `hqc-hw-software`) |
+| Kani | `crates/algos/experimental/pqcore-hqc/kani/` (5 harnesses; gated locally with `-Z stubbing`) |
+
+## ML-DSA and Keccak SIMD evidence
+
+| Claim | Evidence location |
+| --- | --- |
+| ML-DSA portable vs lane bit-identity | `crates/simd/pqcore-mldsa-simd/tests/differential.rs` + `end_to_end.rs` |
+| Keccak multi-buffer bit-identity | `crates/simd/pqcore-keccak-simd/tests/differential.rs` + `parallelhash.rs` |

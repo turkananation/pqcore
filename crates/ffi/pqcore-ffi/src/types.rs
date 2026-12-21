@@ -45,7 +45,12 @@ const _: () = assert!(PQCORE_STATE_UNINITIALIZED == LifecycleState::Uninitialize
 const _: () = assert!(PQCORE_STATE_SELF_TESTING == LifecycleState::SelfTesting.raw());
 const _: () = assert!(PQCORE_STATE_OPERATIONAL == LifecycleState::Operational.raw());
 const _: () = assert!(PQCORE_STATE_ERROR == LifecycleState::Error.raw());
+// The C ABI is fixed-width and layout-checked at compile time so a Rust
+// layout change can never silently reach the header.
 const _: () = assert!(core::mem::size_of::<PqcoreModule>() == 8);
+const _: () = assert!(core::mem::align_of::<PqcoreModule>() == 8);
 const _: () = assert!(core::mem::size_of::<PqcoreServiceOutput>() == 8);
+const _: () = assert!(core::mem::align_of::<PqcoreServiceOutput>() == 4);
+const _: () = assert!(core::mem::offset_of!(PqcoreServiceOutput, indicator) == 0);
 const _: () = assert!(core::mem::offset_of!(PqcoreServiceOutput, reserved) == 1);
 const _: () = assert!(core::mem::offset_of!(PqcoreServiceOutput, written) == 4);

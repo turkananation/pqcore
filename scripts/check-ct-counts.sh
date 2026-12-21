@@ -44,6 +44,10 @@ gated=(
     "mldsa-packing:0,1,2"
     "mlkem-simd-ntt:0,1,2"
     "mldsa-simd-kernel:0,1,2"
+    "slhdsa-simd-kernel:0,1,2"
+    "mlkem-hw-kernel:0,1,2"
+    "hqc-kernel:0,1,2"
+    "hqc-simd-kernel:0,1,2"
 )
 
 # Recorded: counts are reported for the record but differences are expected.

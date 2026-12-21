@@ -33,6 +33,13 @@ re-encrypts; there is no persistent expanded-key cache.
 - `validate_encapsulation_key`, `validate_decapsulation_key`, `validate_ciphertext`
 - `pairwise_check`
 
+Each marker also exposes `#[doc(hidden)]` backend hooks
+(`keygen_derand_with_kernel`, `encaps_derand_with_kernel`,
+`decaps_with_kernel`) that take an `HqcKernel`. With `PortableHqcKernel` they
+return exactly the bytes of the corresponding public method; they exist so a
+SIMD or hardware backend can be differentially tested through the full
+engine.
+
 They also implement the `Kem` trait (`keygen`, `encaps`, `decaps`). Invalid
 ciphertexts are implicitly rejected: decoding failure or a re-encryption
 mismatch selects `K_bar = J(H(ek) || sigma || cKEM)` with a masked select, never
@@ -54,11 +61,12 @@ byte so every decoded value is an element of `R`.
 
 ### Timing behavior
 
-Branchless and constant-time by construction for a fixed public input length:
+Branchless for a fixed public input length:
 polynomial multiplication and reduction, XOR/rotate/truncate, RM encode,
 ExpandAndSum, the Hadamard transform, the masked peak search, GF(2^8)
 multiplication/inversion, RS syndromes, the masked Berlekamp-Massey/Chien/Forney
-decoder, and the final re-encryption comparison and key select.
+decoder, and the final re-encryption comparison and key select. This is a
+source-level property, not a side-channel proof.
 
 The one intentional variable-time path is `SampleSupport1`, the uniform
 fixed-weight rejection sampler used in key generation and decapsulation key
@@ -66,9 +74,12 @@ expansion: its loop count depends on the secret XOF output. This is the
 sampler the specification requires. The non-rejecting sampler used during
 encapsulation has fixed loop bounds.
 
-No timing evidence (ctgrind, Callgrind counts, disassembly review) is
-recorded for this crate yet. Valgrind memcheck over the full HQC-128 corpus
-path (keygen, encaps, decaps) reported no memory errors.
+No timing proof is recorded for this crate. Dynamic CT evidence is limited to
+the kernel scenarios gated in `scripts/check-ctgrind.sh` (`hqc-kernel`,
+`hqc-simd`, `hqc-hw-software`) and the Callgrind Ir/Bc/Bi comparisons gated in
+`scripts/check-ct-counts.sh` (`hqc-kernel`, `hqc-simd-kernel`); both are
+evidence for exercised inputs, not a proof. Valgrind memcheck over the full
+HQC-128 corpus path (keygen, encaps, decaps) reported no memory errors.
 
 ## Tests
 
@@ -85,7 +96,9 @@ path (keygen, encaps, decaps) reported no memory errors.
 - SIMD and hardware-boundary differential tests: every kernel operation of
   `pqcore-hqc-simd` and of `HwHqcKernel<SoftwareHqcAccelerator>` matches
   `PortableHqcKernel` for all three parameter sets over edge inputs; the
-  masked accelerator representation is rejected.
+  masked accelerator representation is rejected. The HQC-128 KEM entry points
+  are also compared through both kernels (identical `ek`, `dk`, `ct`, and
+  `ss`).
 - `no_std` builds for bare-metal (`riscv32imac`, `thumbv7em`), `wasm32`,
   `aarch64`, and big-endian `s390x` targets.
 - Fuzz targets `hqc_keygen`, `hqc_encaps`, and `hqc_decaps` in
@@ -137,7 +150,7 @@ not claimed as acceptable for embedded targets.
 
 ## Not implemented
 
-- ctgrind, Callgrind counts, and a multi-target disassembly review.
+- A multi-target disassembly review.
 - An expanded-key cache; decapsulation re-derives the key pair every call, as
   the v5.1 seed format requires.
 - Any FIPS 207-specific encoding, ACVP corpus (none exists for HQC), or

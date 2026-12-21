@@ -102,7 +102,8 @@ fn from_words(n: usize, words: &[u64], bytes: &mut [u8]) -> Result<()> {
     for (index, word) in words.iter().enumerate() {
         for offset in 0..8_usize {
             let shift = u32::try_from(offset.wrapping_mul(8)).unwrap_or(0);
-            let byte = u8::try_from(word.wrapping_shr(shift) & 0xFF).unwrap_or(0);
+            // Infallible branchless narrowing: the low byte of a shift.
+            let byte = word.wrapping_shr(shift).to_le_bytes()[0];
             if let Some(slot) = bytes.get_mut(index.wrapping_mul(8).wrapping_add(offset)) {
                 *slot = byte;
             }

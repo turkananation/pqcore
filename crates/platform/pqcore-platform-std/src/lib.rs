@@ -13,8 +13,9 @@ use pqcore_drbg::EntropySource;
 use pqcore_module::integrity::{INTEGRITY_DIGEST_BYTES, IntegrityRegion};
 use pqcore_types::{Error, Result};
 
-const DETAIL_ENTROPY: u32 = 0x0A01;
 const DETAIL_IO: u32 = 0x0A02;
+#[cfg(unix)]
+const DETAIL_ENTROPY: u32 = 0x0A01;
 #[cfg(not(unix))]
 const DETAIL_OS: u32 = 0x0A03;
 

@@ -1,0 +1,11 @@
+prefix=@PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: pqcore
+Description: PQCore post-quantum cryptographic module C ABI
+Version: @VERSION@
+Libs: -L${libdir} -lpqcore_ffi
+Libs.private: @LIBS_PRIVATE@
+Cflags: -I${includedir}

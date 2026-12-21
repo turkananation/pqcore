@@ -704,6 +704,7 @@ Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hqc-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-math-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mldsa-0.1.0
+Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-mlkem-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-slhdsa-0.1.0
 Relationship: SPDXRef-Package-pqcore-hw-backend-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
@@ -712,6 +713,9 @@ Relationship: SPDXRef-Package-pqcore-keccak-simd-0.1.0 DEPENDS_ON SPDXRef-Packag
 Relationship: SPDXRef-Package-pqcore-keccak-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-keccak-simd-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-keccak-simd-0.1.0 DEPENDS_ON SPDXRef-Package-serde-json-1.0.157
+Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
+Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0
 Relationship: SPDXRef-Package-pqcore-lms-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0
 Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-ct-0.1.0
 Relationship: SPDXRef-Package-pqcore-math-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-types-0.1.0

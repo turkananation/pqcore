@@ -14,6 +14,8 @@ pqcore-mlkem-simd = { path = "../../crates/simd/pqcore-mlkem-simd" }
 pqcore-mldsa-simd = { path = "../../crates/simd/pqcore-mldsa-simd" }
 pqcore-slhdsa = { path = "../../crates/algos/pqcore-slhdsa" }
 pqcore-slhdsa-simd = { path = "../../crates/simd/pqcore-slhdsa-simd" }
+pqcore-hqc = { path = "../../crates/algos/experimental/pqcore-hqc" }
+pqcore-hqc-simd = { path = "../../crates/simd/pqcore-hqc-simd" }
 pqcore-hw-backend = { path = "../../crates/platform/pqcore-hw-backend" }
 pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
 pqcore-types = { path = "../../crates/core/pqcore-types" }

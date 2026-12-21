@@ -1,0 +1,27 @@
+# CMake package for the PQCore C ABI.
+#
+# Substitution is done at install time: @PREFIX@, @VERSION@, @ABI_VERSION@,
+# @SHARED_LIBRARY@, @STATIC_LIBRARY@, @SYSTEM_LIBRARIES@.
+set(PQCORE_VERSION "@VERSION@")
+set(PQCORE_ABI_VERSION "@ABI_VERSION@")
+set(PQCORE_PREFIX "@PREFIX@")
+set(PQCORE_INCLUDE_DIR "${PQCORE_PREFIX}/include")
+set(PQCORE_LIB_DIR "${PQCORE_PREFIX}/lib")
+
+if(EXISTS "@SHARED_LIBRARY@")
+    add_library(pqcore::pqcore_ffi SHARED IMPORTED)
+    set_target_properties(pqcore::pqcore_ffi PROPERTIES
+        IMPORTED_LOCATION "@SHARED_LIBRARY@"
+        INTERFACE_INCLUDE_DIRECTORIES "${PQCORE_INCLUDE_DIR}"
+        INTERFACE_LINK_LIBRARIES "@SYSTEM_LIBRARIES@"
+    )
+elseif(EXISTS "@STATIC_LIBRARY@")
+    add_library(pqcore::pqcore_ffi STATIC IMPORTED)
+    set_target_properties(pqcore::pqcore_ffi PROPERTIES
+        IMPORTED_LOCATION "@STATIC_LIBRARY@"
+        INTERFACE_INCLUDE_DIRECTORIES "${PQCORE_INCLUDE_DIR}"
+        INTERFACE_LINK_LIBRARIES "@SYSTEM_LIBRARIES@"
+    )
+else()
+    message(FATAL_ERROR "PQCore library not found in ${PQCORE_LIB_DIR}")
+endif()

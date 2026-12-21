@@ -160,6 +160,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-fndsa-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-fndsa",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-hash"
 version = "0.1.0"
 dependencies = [
@@ -191,10 +199,12 @@ dependencies = [
 name = "pqcore-hw-backend"
 version = "0.1.0"
 dependencies = [
+ "pqcore-fndsa",
  "pqcore-hash",
  "pqcore-hqc",
  "pqcore-math",
  "pqcore-mldsa",
+ "pqcore-mlkem",
  "pqcore-secret",
  "pqcore-slhdsa",
  "pqcore-types",
@@ -215,6 +225,9 @@ dependencies = [
 name = "pqcore-lms"
 version = "0.1.0"
 dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
  "pqcore-types",
 ]
 

@@ -25,6 +25,7 @@ members = [
     "crates/simd/pqcore-mldsa-simd",
     "crates/simd/pqcore-keccak-simd",
     "crates/simd/pqcore-hqc-simd",
+    "crates/simd/pqcore-fndsa-simd",
     "crates/tools/pqcore-ref",
     "crates/tools/pqcore-vectors",
     "crates/ffi/pqcore-ffi",
@@ -57,6 +58,8 @@ pqcore-mlkem = { path = "crates/algos/pqcore-mlkem", version = "=0.1.0" }
 pqcore-mldsa = { path = "crates/algos/pqcore-mldsa", version = "=0.1.0" }
 pqcore-slhdsa = { path = "crates/algos/pqcore-slhdsa", version = "=0.1.0" }
 pqcore-hqc = { path = "crates/algos/experimental/pqcore-hqc", version = "=0.1.0" }
+pqcore-fndsa = { path = "crates/algos/experimental/pqcore-fndsa", version = "=0.1.0" }
+pqcore-fndsa-simd = { path = "crates/simd/pqcore-fndsa-simd", version = "=0.1.0" }
 
 [workspace.lints.rust]
 missing_docs = "deny"

@@ -265,3 +265,54 @@ fn kernel_rejects_wrong_lengths() {
     let mut syndromes = [0_u8; 8];
     assert!(lane.rs_syndromes(&[0_u8; 8], &mut syndromes, 3).is_err());
 }
+
+/// Runs the marker-level kernel entry points through both backends and
+/// requires byte-identical key pairs, ciphertexts, and shared secrets.
+///
+/// HQC-128 is the representative set: the kernel differential tests above
+/// cover the arithmetic of all three sets, and this test covers the public
+/// wiring.
+#[test]
+fn kem_entry_points_match_portable() -> Result<()> {
+    let portable = PortableHqcKernel::new();
+    let lane = SimdHqcKernel::new();
+    let seed = [0x5A_u8; 32];
+    let (public_portable, secret_portable) =
+        pqcore_hqc::Hqc128::keygen_derand_with_kernel(&portable, &seed)?;
+    let (public_lane, secret_lane) = pqcore_hqc::Hqc128::keygen_derand_with_kernel(&lane, &seed)?;
+    assert_eq!(public_portable.as_bytes(), public_lane.as_bytes());
+    assert_eq!(
+        secret_portable.as_secret_slice(),
+        secret_lane.as_secret_slice()
+    );
+
+    let message = [0xA5_u8; 16];
+    let salt = [0x3C_u8; 16];
+    let (ciphertext_portable, shared_portable) = pqcore_hqc::Hqc128::encaps_derand_with_kernel(
+        &portable,
+        &public_portable,
+        &message,
+        &salt,
+    )?;
+    let (ciphertext_lane, shared_lane) =
+        pqcore_hqc::Hqc128::encaps_derand_with_kernel(&lane, &public_lane, &message, &salt)?;
+    assert_eq!(ciphertext_portable.as_bytes(), ciphertext_lane.as_bytes());
+    assert_eq!(
+        shared_portable.as_secret_slice(),
+        shared_lane.as_secret_slice()
+    );
+
+    let decapsulated_portable =
+        pqcore_hqc::Hqc128::decaps_with_kernel(&portable, &secret_portable, &ciphertext_portable)?;
+    let decapsulated_lane =
+        pqcore_hqc::Hqc128::decaps_with_kernel(&lane, &secret_lane, &ciphertext_lane)?;
+    assert_eq!(
+        decapsulated_portable.as_secret_slice(),
+        decapsulated_lane.as_secret_slice()
+    );
+    assert_eq!(
+        decapsulated_portable.as_secret_slice(),
+        shared_portable.as_secret_slice()
+    );
+    Ok(())
+}

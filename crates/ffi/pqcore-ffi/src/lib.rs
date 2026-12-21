@@ -16,6 +16,11 @@
     clippy::multiple_unsafe_ops_per_block
 )]
 
+// A Rust panic must never unwind across the C boundary: release artifacts are
+// built with `panic = "abort"`. The release cfg is verified against the real
+// build by packaging/checks/check-ffi-abi.sh; a compile-time gate here would
+// also fire for `cargo test --release`, whose harness intentionally unwinds.
+
 pub mod error;
 pub mod ffi;
 pub mod handle;

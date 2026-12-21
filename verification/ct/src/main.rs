@@ -12,13 +12,16 @@ use std::process::ExitCode;
 
 use pqcore_ct::{eq_bytes, eq_mask_u8, lt_mask_u32, select_u8, select_u32};
 use pqcore_hash::{Sha3_256, Sha512, Shake256, hmac_sha256, hmac_sha512};
+use pqcore_hqc::{Hqc128, HqcKernel, HqcParams, PortableHqcKernel};
+use pqcore_hqc_simd::SimdHqcKernel;
 use pqcore_hw_backend::mldsa::{HwMlDsaKernel, SoftwareMlDsaAccelerator};
+use pqcore_hw_backend::mlkem::{HwMlKemKernel, SoftwareMlKemAccelerator};
 use pqcore_math::mlkem::{
     POLY_BYTES as KEM_POLY_BYTES, Poly as KemPoly, base_mul_add, decode_compressed,
     decode_poly_12_lenient, encode_compressed_unchecked, encode_poly_12, field_add, field_mul,
     inv_ntt as kem_inv_ntt, ntt as kem_ntt, reduce_poly, sample_cbd,
 };
-use pqcore_math::{MlKemKernel as _, PortableMlKemKernel};
+use pqcore_math::{MlKemKernel, PortableMlKemKernel};
 use pqcore_mldsa::MlDsaKernel;
 use pqcore_mldsa::ntt::{Poly, inv_ntt, ntt, pointwise_mul};
 use pqcore_mldsa::packing::{
@@ -288,15 +291,14 @@ fn run_slhdsa_kernel() -> Result<()> {
     wots_address.set_type_and_clear(SlhDsaAddressType::WotsHash);
     wots_address.set_key_pair(1);
     let mut outputs = vec![0_u8; count.wrapping_mul(n)];
-    kernel.wots_chain_batch::<SlhDsaSha2_128f>(
-        &inputs,
-        &chains,
-        &starts,
-        &steps,
-        &pk_seed,
-        &wots_address,
-        &mut outputs,
-    )?;
+    let mut batch = pqcore_slhdsa::kernel::WotsChainBatch {
+        inputs: &inputs,
+        chains: &chains,
+        starts: &starts,
+        steps: &steps,
+        outputs: &mut outputs,
+    };
+    kernel.wots_chain_batch::<SlhDsaSha2_128f>(&pk_seed, &wots_address, &mut batch)?;
 
     let mut left = vec![0_u8; count.wrapping_mul(n)];
     let mut right = vec![0_u8; count.wrapping_mul(n)];
@@ -308,6 +310,86 @@ fn run_slhdsa_kernel() -> Result<()> {
     let addresses = [tree_address; 4];
     kernel.tree_hash_batch::<SlhDsaSha2_128f>(&left, &right, &pk_seed, &addresses, &mut outputs)?;
     Ok(())
+}
+
+/// The ML-KEM hardware adapter backed by the software reference accelerator.
+fn run_mlkem_hw_kernel_tainted(kernel: &impl MlKemKernel) -> Result<()> {
+    let mut poly = [0_u16; 256];
+    mark_undefined_u16(&mut poly);
+    kernel.ntt(&mut poly)?;
+    kernel.inv_ntt(&mut poly)?;
+    let mut other = [0_u16; 256];
+    mark_undefined_u16(&mut other);
+    let mut accumulator = [0_u16; 256];
+    kernel.base_mul_add(&mut accumulator, &poly, &other)?;
+    kernel.reduce(&mut accumulator)?;
+    kernel.add_assign(&mut accumulator, &other)?;
+    kernel.sub_assign(&mut accumulator, &other)?;
+    let mut cbd_bytes = [0x5A_u8; 128];
+    mark_undefined(&mut cbd_bytes);
+    let mut sampled = [0_u16; 256];
+    kernel.sample_cbd(&cbd_bytes, 2, &mut sampled)?;
+    Ok(())
+}
+
+/// The ML-KEM hardware adapter backed by the software reference accelerator.
+fn run_mlkem_hw_software() -> Result<()> {
+    run_mlkem_hw_kernel_tainted(&HwMlKemKernel::new(SoftwareMlKemAccelerator::new()))
+}
+
+/// HQC arithmetic entry points on secret-marked vectors.
+///
+/// `rotate` is omitted: it is bit-by-bit in the lane backend and would take
+/// hours under Memcheck, and its control flow is a fixed `n`-iteration loop.
+fn run_hqc_kernel_tainted(kernel: &impl HqcKernel) -> Result<()> {
+    let n = Hqc128::N;
+    let vector_bytes = n.div_ceil(8);
+    let mut left = vec![0_u8; vector_bytes];
+    let mut right = vec![0_u8; vector_bytes];
+    mark_undefined(&mut left);
+    mark_undefined(&mut right);
+    let mut product = vec![0_u8; vector_bytes];
+    kernel.mul(n, &mut product, &left, &right)?;
+    kernel.mul_truncate(
+        n,
+        &mut product,
+        &left,
+        &right,
+        Hqc128::N1.wrapping_mul(Hqc128::N2_BITS),
+    )?;
+    kernel.xor_assign(&mut product, &right)?;
+    kernel.rotate(n, &mut product, &left, 1234)?;
+
+    let mut field = [0_i32; 128];
+    mark_undefined_i32(&mut field);
+    kernel.hadamard(&mut field)?;
+    let mut word = vec![0_u8; Hqc128::N2_BYTES];
+    mark_undefined(&mut word);
+    let mut sums = [0_i32; 128];
+    kernel.rm_expand_sum(&word, &mut sums)?;
+
+    let mut received = vec![0_u8; Hqc128::N1];
+    mark_undefined(&mut received);
+    let mut syndromes = [0_u8; 58];
+    let syndrome_length = Hqc128::T1.wrapping_mul(2);
+    kernel.rs_syndromes(
+        &received,
+        syndromes.get_mut(..syndrome_length).unwrap_or_default(),
+        Hqc128::T1,
+    )?;
+    Ok(())
+}
+
+/// The lane-structured HQC kernel on secret vectors.
+fn run_hqc_simd() -> Result<()> {
+    run_hqc_kernel_tainted(&SimdHqcKernel::new())
+}
+
+/// The HQC hardware adapter backed by the software reference accelerator.
+fn run_hqc_hw_software() -> Result<()> {
+    run_hqc_kernel_tainted(&pqcore_hw_backend::hqc::HwHqcKernel::new(
+        pqcore_hw_backend::hqc::SoftwareHqcAccelerator::new(),
+    ))
 }
 
 /// Rounding and hint helpers on a secret coefficient.
@@ -837,6 +919,18 @@ fn run() -> Result<()> {
     }
     if run_all || scenario == "slhdsa-kernel" {
         run_slhdsa_kernel()?;
+    }
+    if run_all || scenario == "mlkem-hw-software" {
+        run_mlkem_hw_software()?;
+    }
+    if run_all || scenario == "hqc-kernel" {
+        run_hqc_kernel_tainted(&PortableHqcKernel::new())?;
+    }
+    if run_all || scenario == "hqc-simd" {
+        run_hqc_simd()?;
+    }
+    if run_all || scenario == "hqc-hw-software" {
+        run_hqc_hw_software()?;
     }
     Ok(())
 }

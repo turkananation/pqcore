@@ -23,6 +23,25 @@ const DETAIL_HEX: u32 = 0x0802;
 type Bytes = Vec<u8>;
 type Record = std::collections::BTreeMap<String, String>;
 
+fn secret_key<const N: usize>(sk: &[u8]) -> Result<SecretBytes<N>> {
+    Ok(SecretBytes::from_array(
+        sk.try_into()
+            .map_err(|_| Error::invalid_length(DETAIL_FIELD))?,
+    ))
+}
+
+fn randomizer<const N: usize>(value: Option<&[u8]>, secret: &[u8]) -> Result<[u8; N]> {
+    match value {
+        Some(value) => value
+            .try_into()
+            .map_err(|_| Error::invalid_length(DETAIL_FIELD)),
+        None => secret
+            .get(N.wrapping_mul(2)..N.wrapping_mul(3))
+            .and_then(|value| value.try_into().ok())
+            .ok_or(Error::invalid_length(DETAIL_FIELD)),
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Interface {
     Internal,
@@ -72,24 +91,11 @@ macro_rules! level {
                 interface: Interface,
                 opt_rand: Option<&[u8]>,
             ) -> Result<Bytes> {
-                let n: usize = $n;
-                let secret = SecretBytes::<$sk>::from_array(
-                    sk.try_into()
-                        .map_err(|_| Error::invalid_length(DETAIL_FIELD))?,
-                );
+                let secret = secret_key::<$sk>(sk)?;
                 let mut signature = SignatureBytes::<$sig>::zeroed();
                 match interface {
                     Interface::Internal => {
-                        let randomizer: [u8; $n] = match opt_rand {
-                            Some(value) => value
-                                .try_into()
-                                .map_err(|_| Error::invalid_length(DETAIL_FIELD))?,
-                            None => secret
-                                .as_secret_slice()
-                                .get(n.wrapping_mul(2)..n.wrapping_mul(3))
-                                .and_then(|value| value.try_into().ok())
-                                .ok_or(Error::invalid_length(DETAIL_FIELD))?,
-                        };
+                        let randomizer = randomizer::<$n>(opt_rand, secret.as_secret_slice())?;
                         <$type>::sign_internal_with_kernel(
                             kernel,
                             &secret,
@@ -104,9 +110,7 @@ macro_rules! level {
                             &secret,
                             message,
                             context,
-                            &value
-                                .try_into()
-                                .map_err(|_| Error::invalid_length(DETAIL_FIELD))?,
+                            &randomizer::<$n>(Some(value), secret.as_secret_slice())?,
                             &mut signature,
                         )?,
                         None => <$type>::sign_deterministic_with_kernel(
@@ -124,9 +128,7 @@ macro_rules! level {
                             message,
                             context,
                             prehash,
-                            &value
-                                .try_into()
-                                .map_err(|_| Error::invalid_length(DETAIL_FIELD))?,
+                            &randomizer::<$n>(Some(value), secret.as_secret_slice())?,
                             &mut signature,
                         )?,
                         None => <$type>::hash_sign_deterministic_with_kernel(
@@ -199,7 +201,7 @@ fn hex_decode(text: &str) -> Result<Bytes> {
         return Err(Error::invalid_argument(DETAIL_HEX));
     }
     let mut out = Bytes::new();
-    for pair in text.as_bytes().chunks_exact(2) {
+    for pair in text.as_bytes().as_chunks::<2>().0 {
         let pair = core::str::from_utf8(pair).map_err(|_| Error::invalid_argument(DETAIL_HEX))?;
         out.push(u8::from_str_radix(pair, 16).map_err(|_| Error::invalid_argument(DETAIL_HEX))?);
     }

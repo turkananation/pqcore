@@ -32,9 +32,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-hqc"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-hw-backend"
 version = "0.1.0"
 dependencies = [
+ "pqcore-hash",
+ "pqcore-hqc",
  "pqcore-math",
  "pqcore-mldsa",
  "pqcore-slhdsa",

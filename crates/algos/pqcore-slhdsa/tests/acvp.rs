@@ -180,7 +180,7 @@ fn hex_decode(text: &str) -> Result<Bytes> {
         return Err(Error::invalid_argument(DETAIL_HEX));
     }
     let mut out = Bytes::new();
-    for pair in text.as_bytes().chunks_exact(2) {
+    for pair in text.as_bytes().as_chunks::<2>().0 {
         let pair = core::str::from_utf8(pair).map_err(|_| Error::invalid_argument(DETAIL_HEX))?;
         out.push(u8::from_str_radix(pair, 16).map_err(|_| Error::invalid_argument(DETAIL_HEX))?);
     }

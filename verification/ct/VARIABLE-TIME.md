@@ -20,6 +20,7 @@ in `pqcore-secret`.
 | ML-DSA sampler rejection | `pqcore-mldsa` | Rejects XOF candidates outside a range | Inherent to FIPS 204 Algorithms 6, 7, 27, 28, and 32 to 34; the loop bound is part of the sampler design and no other operation branches on the sampled values |
 | ML-DSA verification hint path | `pqcore-mldsa` | Branches on the decoded hint and high bits | Verification handles only public data (public key, message, signature) |
 | ML-KEM `sample_ntt` rejection loop | `pqcore-mlkem` (`engine.rs:301-320`) | Rejects XOF candidates at or above `q` until 256 coefficients are accepted | Inherent to FIPS 203 Algorithm 7 (SampleNTT); the XOF input is `rho`, the public matrix seed, so the loop count is public |
+| HQC `SampleSupport1` fixed-weight sampler | `pqcore-hqc` (`poly.rs`, `sample_support1`) | Rejects XOF candidates until the required Hamming weight is reached | Inherent to the HQC specification; the loop count depends on the secret XOF output. The non-rejecting sampler used during encapsulation has fixed loop bounds |
 | ML-DSA secret-key decode validation | `pqcore-mldsa` (`packing.rs`, `decode_eta`) | One final branch on the accumulated range-violation bit after scanning every coefficient | The scan is branchless and index-independent (no early return), so only aggregate key validity is revealed, which the API returns anyway. Not covered by ctgrind (no `sk_decode` scenario) |
 | ML-DSA hint encoding and counting | `pqcore-mldsa` (`packing.rs` `encode_hint`, `engine.rs` `count_hints`) | Branches and iterates on nonzero hint coefficients | Hint bits and their count are published in the signature, so the leak is bounded by public output |
 | ML-KEM message addition narrowing | `pqcore-mlkem` (`engine.rs`, `add_message`) | Previously used `u16::try_from(bit).unwrap_or(0)` | Fixed: the mask now uses infallible branchless narrowing, `u16::from(bit.to_le_bytes()[0])`; no open exception remains |
@@ -37,9 +38,9 @@ in `pqcore-secret`.
   mask identities where Kani harnesses exist.
 - Secret-dependent modular reduction is branchless: Barrett performs two masked
   subtractions; Montgomery performs one masked subtraction.
-- The ML-DSA/ML-KEM SIMD kernels and the ML-DSA hardware adapter (software
-  accelerator) are bit-identical reimplementations of the reviewed scalar
-  kernels; they add no variable-time operation.
+- The ML-KEM, ML-DSA, SLH-DSA, Keccak, and HQC SIMD kernels and the hardware
+  adapters (software accelerators) are bit-identical reimplementations of the
+  reviewed scalar kernels; they add no variable-time operation.
 - Secret types do not implement `Eq`, `Ord`, `Index`, `Copy`, or a
   content-revealing `Debug`.
 - The `Masked` kernel representation is reserved but unsupported.

@@ -99,15 +99,15 @@ whole measured region; `Ir/op` divides by the case's repetition count.
 | `mlkem-kernel-add-assign-simd` | 86928 | 3302 | 1 | 869 |
 | `mlkem-kernel-sub-assign-simd` | 86927 | 3302 | 1 | 869 |
 | `mlkem-kernel-sample-cbd-simd` | 157330 | 3302 | 1 | 1573 |
-| `mldsa-keygen-portable` | 4761893 | 464374 | 617 | 2380946 |
-| `mldsa-sign-portable` | 10090433 | 920801 | 483 | 10090433 |
-| `mldsa-verify-portable` | 61757748 | 6579242 | 4041 | 3087887 |
-| `mldsa-keygen-simd` | 4582223 | 404970 | 585 | 2291111 |
-| `mldsa-sign-simd` | 9375856 | 679449 | 405 | 9375856 |
-| `mldsa-verify-simd` | 58737608 | 5487002 | 3641 | 2936880 |
-| `mldsa-keygen-hw-software` | 4759233 | 464022 | 585 | 2379616 |
-| `mldsa-sign-hw-software` | 10088964 | 919219 | 420 | 10088964 |
-| `mldsa-verify-hw-software` | 61744408 | 6595262 | 3641 | 3087220 |
+| `mldsa-keygen-portable` | 4764061 | 464374 | 617 | 2382030 |
+| `mldsa-sign-portable` | 10090191 | 920801 | 483 | 10090191 |
+| `mldsa-verify-portable` | 61756148 | 6579242 | 4041 | 3087807 |
+| `mldsa-keygen-simd` | 4584391 | 404970 | 585 | 2292195 |
+| `mldsa-sign-simd` | 9375614 | 679449 | 405 | 9375614 |
+| `mldsa-verify-simd` | 58736008 | 5487002 | 3641 | 2936800 |
+| `mldsa-keygen-hw-software` | 4761401 | 464022 | 585 | 2380700 |
+| `mldsa-sign-hw-software` | 10088722 | 919219 | 420 | 10088722 |
+| `mldsa-verify-hw-software` | 61742808 | 6595262 | 3641 | 3087140 |
 | `mlkem-keygen-portable` | 2532222 | 214352 | 176 | 506444 |
 | `mlkem-encaps-portable` | 3015039 | 244867 | 201 | 603007 |
 | `mlkem-decaps-portable` | 4105100 | 345972 | 211 | 821020 |
@@ -120,6 +120,11 @@ whole measured region; `Ir/op` divides by the case's repetition count.
 | `hash-shake256` | 4527578 | 481202 | 151 | 90551 |
 | `hash-hmac-sha256` | 6171540 | 317952 | 1 | 123430 |
 | `hash-hmac-sha512` | 5187933 | 340852 | 101 | 103758 |
+
+Re-measured 2026-12-21: 44 of the 53 rows reproduced the 2026-12-20 values
+exactly; the nine ML-DSA full-operation rows were updated to the new counts
+(their `Bc`/`Bi` are unchanged and the `Ir` deltas are below 0.2%). The
+wall-clock table below was not re-recorded.
 
 ### What the counts show
 
@@ -216,7 +221,7 @@ threads), rustc 1.100.0 (0ef1bc386 2026-11-09), Valgrind 3.22.0 (Callgrind).
 Commands from the repository root:
 
 ```bash
-cargo build --release -p pqcore-slhdsa-simd --bin slhdsa_bench --offline
+cargo build --release -p pqcore-slhdsa-simd --bin slhdsa_bench --features bench --offline
 
 # Wall-clock medians (101 samples per case, median shown).
 ./target/release/slhdsa_bench portable 101
@@ -260,9 +265,10 @@ defaults because they change reproducibility.
 
 - Only the `Plain` kernel representation is benchmarked. The `Masked`
   representation remains reserved and unsupported; no masking is implemented.
-- `hw-software` means the ML-DSA hardware-adapter interface executed by
-  `SoftwareMlDsaAccelerator`. No FPGA/ASIC is involved and no hardware
-  acceleration is claimed.
+- `hw-software` means a hardware-adapter interface executed by its software
+  reference accelerator (ML-DSA in the tables below; the ML-KEM hardware
+  boundary was added later and is not benchmarked here). No FPGA/ASIC is
+  involved and no hardware acceleration is claimed.
 - No benchmark gates CI. If a gate is added later, it should compare
   deterministic Callgrind counts, never wall-clock time.
 - These measurements say nothing about side-channel resistance. Constant-time

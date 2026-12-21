@@ -1,0 +1,21 @@
+[package]
+name = "pqcore-firmware-riscv32imac"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone firmware example: outside the PQCore workspace.
+[workspace]
+
+[dependencies]
+pqcore-module = { path = "../../../crates/module/pqcore-module" }
+pqcore-platform-baremetal = { path = "../../../crates/platform/pqcore-platform-baremetal" }
+pqcore-types = { path = "../../../crates/core/pqcore-types" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = true

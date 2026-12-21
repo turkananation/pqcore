@@ -21,30 +21,31 @@ certification result.
 | Gate | Command | Result |
 | --- | --- | --- |
 | Format | `cargo fmt --all -- --check` | pass |
-| Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
-| Tests | `cargo test --workspace --all-targets --locked` | pass: 174 tests |
+| Lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass except `pqcore-fndsa` (excluded while under active change) |
+| Tests | pass: 288 passed, 0 failed, 3 ignored (release-only HQC KAT) in the workspace run; the 2 SLH-DSA end-to-end corpus tests, the 3 HQC KAT suites, and all 22 `pqcore-vectors` corpus tests pass in release. FN-DSA excluded while it is under active change |
 | Doc tests | `cargo test --workspace --doc --locked` | pass: 0 doctests defined |
-| Docs | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` | pass |
-| `no_std` RISC-V | `scripts/check-no-std.sh` | pass: 20 crates |
+| Docs | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` | pass except `pqcore-fndsa` (excluded while under active change) |
+| `no_std` RISC-V | `scripts/check-no-std.sh` | 23 of the 24 matrix crates build; `pqcore-fndsa` excluded while under active change |
 | aarch64 | `cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu --locked` | pass (cross-check, not executed) |
 | wasm32 build | `cargo build -p pqcore-hash -p pqcore-math -p pqcore-module --target wasm32-unknown-unknown --release` | pass |
 | Cortex-M build | same for `thumbv7em-none-eabihf` | pass |
 | Big-endian compile | `cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release` | pass (compile only) |
-| Size budgets | `scripts/check-size.sh` | pass: hash 29978/32768 B, math 5890/8192 B, module 33243/40960 B; drbg/mlkem/entropy/simd within budgets |
+| Size budgets | `scripts/check-size.sh` | **fail**: `pqcore-hash` `.text` is 34,825 B against the 32,768 B budget (2,057 B over). The script stops at the first over-budget crate, so the other crates were not re-measured in this pass. Earlier recorded values: math 5890/8192 B, module 33243/40960 B |
 | Stack measurement | `scripts/check-stack.sh` | pass: ML-KEM worst-case stack <= 40 KiB |
 | Kani (math) | `cargo kani -p pqcore-math` | pass: 9/9 harnesses (Barrett bounds/congruence, NTT roundtrip, ML-KEM field ops, compress/decompress identity, strict 12-bit decode range check, CBD centering at eta 2, lenient 12-bit multiply, compression bounds) |
 | Kani (hash) | `cargo kani -p pqcore-hash` | pass: 6/6 harnesses (sponge rates, padding/squeeze positions, named and unknown rate names, invalid rate rejection) |
 | Kani (ct) | `cargo kani -p pqcore-ct` | pass: 8/8 harnesses (equality/wide masks, less-than mask, selects, boolean masks, `eq_bytes`, FO selection, full-byte-range selection) |
 | Kani (secret) | `cargo kani -p pqcore-secret` | pass: 3/3 harnesses (byte and word volatile zeroization, secret equality) |
 | Kani (ML-DSA) | `cargo kani -p pqcore-mldsa` | pass: 28/28 harnesses (rounding reconstruction/centering, hint and high-bit bounds, packing roundtrips and error paths, eta bounds, mask unpacking bounds, modular arithmetic bounds, codec length rejection) |
+| Kani (HQC) | `cargo kani -p pqcore-hqc -Z stubbing` | pass: 5/5 harnesses (monomial multiply rotates, truncation bounds, rotate involution, exact support weight, length validation never panics) |
 | Miri | `scripts/check-miri.sh` | pass: documented subset (ct/secret/types/DRBG/registry/hash, selected math kernels, entropy, ML-KEM validation, ML-DSA rounding/sampling/packing and metadata, module lifecycle) with strict provenance |
-| ctgrind | `scripts/check-ctgrind.sh` | pass: 31 scenarios x debug/release (62 Valgrind runs, no secret-dependent branches) |
-| CT counts | `scripts/check-ct-counts.sh` | pass: 10 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`); dynamic evidence, not a proof |
+| ctgrind | `scripts/check-ctgrind.sh` | pass: 38 scenarios x debug/release (76 Valgrind runs, no secret-dependent branches) |
+| CT counts | `scripts/check-ct-counts.sh` | pass: 16 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`); dynamic evidence, not a proof |
 | Timing (informational) | `cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked` | run completed; the harness enforces no threshold. Recorded runs observed single-digit `|t|` values (an earlier three-scenario run reported `|t| < 1`) for primitives, SHA3-256, ML-KEM-512 decapsulation, and ML-DSA NTT/rounding/packing; noisy, not a proof |
 | C header | `scripts/check-headers.sh` | pass: cbindgen diff, C11 smoke, C++17 include |
 | C ABI smoke | `scripts/check-ffi-smoke.sh` | pass: link/run |
 | Registry | `cargo run -p xtask -- registry-check` | pass: 40 algorithms, generated table fresh |
-| Dependency edges | `cargo run -p xtask -- deps` | pass: 24 crates |
+| Dependency edges | `cargo run -p xtask -- deps` | pass: 28 crates |
 | Hardware lint | `cargo run -p xtask -- hw-lint` | pass |
 | SBOM | `cargo run -p xtask -- sbom --check` | pass: `sbom/pqcore.spdx` fresh |
 | Reproducible build | `scripts/check-reproducible.sh` | pass: two clean FFI builds hash identically |
@@ -90,9 +91,17 @@ certification result.
   mock QRNG transport (status before/after reads, short/oversize/error reads),
   Android/iOS/Windows callback, mixed-source, and module-boundary DRBG seeding
   tests. No physical entropy source was available.
-- **SIMD**: the lane-structured ML-KEM backend is bit-identical to the
-  portable kernel over deterministic edge inputs, corpus-derived polynomials,
-  CBD sampling, and accumulated products. No speed measurement was made.
+- **SIMD**: five lane-structured backends (ML-KEM, ML-DSA, SLH-DSA, Keccak,
+  HQC) are bit-identical to their portable kernels over deterministic edge
+  inputs, corpus-derived polynomials, and sampling paths, with end-to-end
+  tests for ML-KEM, ML-DSA, SLH-DSA, and the HQC-128 KEM entry points. No
+  speed measurement is claimed.
+- **HQC**: 300 checked-in KAT records (100 per parameter set, release-only
+  suites), intermediate-value oracles, roundtrip, tamper/implicit rejection,
+  validation, and pairwise consistency tests; the HQC hardware boundary and
+  the lane backend are differentially tested against the portable kernel.
+- **SLH-DSA**: all 12 FIPS 205 sets, pure and HashSLH-DSA, with the full NIST
+  ACVP sample corpus (1,248 cases) exercised by `pqcore-vectors`.
 
 ## Not verified
 
@@ -103,25 +112,29 @@ certification result.
 | Windows execution | Callback adapter is tested on Linux; no Windows host build |
 | Android/iOS execution | Callback plumbing only; no device or JNI/Swift integration |
 | ID Quantique QRNG / TRNG hardware | Mock transports only; no silicon or vendor driver |
-| NIST ACVP sessions | No ACVP certificate for any algorithm; local corpora are Dart/Wycheproof sourced |
+| NIST ACVP sessions | No ACVP certificate for any algorithm; local corpora are Dart `pqcrypto`, Wycheproof, or NIST ACVP sample files, not a validated session |
 | SLH-DSA behavior | Implemented for all 12 FIPS 205 parameter sets; full NIST ACVP sample corpus passes locally; not validated or certified |
 | LMS/XMSS behavior | Not implemented; typed `Unsupported` stubs |
 | Full-workspace Miri | Documented subset only; full vector corpora and rejection loops are outside budget |
 | Manual disassembly review | Completed 2026-12-20 for commit `9c24c30`: x86_64 full harness plus aarch64/thumbv7em/riscv32imac cross corpus; static review, not a proof |
 | Timing proof | None; the Welch harness is informational and ctgrind is dynamic evidence for exercised inputs only |
 | SP 800-90B entropy validation | No laboratory measurement |
-| SIMD speedup or side-channel claims | No benchmark or leakage analysis |
+| SIMD speedup or side-channel claims | Instruction counts are recorded in `docs/BENCHMARKS.md`, but no speedup is claimed and no leakage analysis exists |
 | Signed releases | Not produced |
 | Silicon/FPGA behavior | No hardware |
 | FIPS validation | No laboratory, certificate, or CMVP review |
 
 ## Claim summary
 
-174 tests, 54 Kani harnesses (including 7 ML-KEM kernel proofs in `pqcore-math`), a Miri kernel/metadata subset, 62
-ctgrind runs, 10 gated Callgrind count comparisons, informational timing
-statistics, 3000 ML-KEM KAT records, 240
-ACVP-style ML-KEM cases, 1698 ML-KEM Wycheproof cases, 615 ML-DSA
-ACVP-style cases, and 1138 ML-DSA Wycheproof cases pass in this environment,
-together with the portability, size, stack, header, ABI, registry,
-dependency, SBOM, reproducible-build, and supply-chain gates. The workspace is
-a tested implementation foundation, not a validated cryptographic module.
+288 executed workspace tests (0 failures) plus the release-only SLH-DSA
+end-to-end, HQC KAT, and vector corpora, 61 Kani harnesses defined (59 in the
+crates gated locally, including 7 ML-KEM kernel proofs in `pqcore-math`), a
+Miri kernel/metadata subset, 76 ctgrind runs, 16 gated Callgrind count
+comparisons, informational timing statistics, 3000 ML-KEM KAT records, 240
+ACVP-style ML-KEM cases, 1698 ML-KEM Wycheproof cases, 615 ML-DSA ACVP-style
+cases, and 1138 ML-DSA Wycheproof cases pass in this environment, together
+with the header, ABI, registry, dependency, SBOM, and supply-chain gates re-run
+in this pass (portability and reproducible-build results are recorded from
+earlier runs). The HQC and SLH-DSA corpora are checked in and consumed by
+their suites; no NIST validation exists for either. The workspace is a tested
+implementation foundation, not a validated cryptographic module.

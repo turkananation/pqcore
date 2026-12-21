@@ -477,7 +477,8 @@ fn unpack(words: &[u64], bytes: &mut [u8]) -> Result<()> {
     for (index, word) in words.iter().enumerate() {
         for offset in 0..8_usize {
             let shift = u32::try_from(offset.wrapping_mul(8)).unwrap_or(0);
-            let byte = u8::try_from(word.wrapping_shr(shift) & 0xFF).unwrap_or(0);
+            // Infallible branchless narrowing: the low byte of a shift.
+            let byte = word.wrapping_shr(shift).to_le_bytes()[0];
             if let Some(slot) = bytes.get_mut(index.wrapping_mul(8).wrapping_add(offset)) {
                 *slot = byte;
             }
@@ -493,6 +494,7 @@ fn to_word(value: i32) -> u64 {
 
 /// Reads a signed 32-bit value from the low bits of a word.
 fn from_word(word: u64) -> i32 {
-    let low = u32::try_from(word & u64::from(u32::MAX)).unwrap_or(0);
+    let [first, second, third, fourth, _, _, _, _] = word.to_ne_bytes();
+    let low = u32::from_ne_bytes([first, second, third, fourth]);
     i32::from_ne_bytes(low.to_ne_bytes())
 }

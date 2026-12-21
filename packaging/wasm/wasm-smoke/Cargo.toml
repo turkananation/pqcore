@@ -1,0 +1,20 @@
+[package]
+name = "pqcore-wasm-smoke"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Packaging glue: deliberately outside the PQCore workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pqcore-ffi = { path = "../../../crates/ffi/pqcore-ffi" }
+pqcore-platform-wasm = { path = "../../../crates/platform/pqcore-platform-wasm" }
+pqcore-hash = { path = "../../../crates/core/pqcore-hash" }
+pqcore-types = { path = "../../../crates/core/pqcore-types" }
+
+[profile.release]
+panic = "abort"

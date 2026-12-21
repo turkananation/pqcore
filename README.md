@@ -31,7 +31,7 @@ evidence.
 +--------+------------------+------------------+---------------------+-----------+
          |                  |                  |                     |
    pqcore-mlkem       pqcore-mldsa       pqcore-slhdsa        pqcore-lms/xmss
-   (FIPS 203)         (FIPS 204)         (typed stubs)        (verify-only stubs)
+   (FIPS 203)         (FIPS 204)         (FIPS 205)           (verify-only stubs)
          |                  |                  |                     |
 +--------v------------------v------------------v---------------------v-----------+
 |  pqcore-hash | pqcore-math | pqcore-drbg | pqcore-registry | pqcore-ct          |
@@ -62,13 +62,17 @@ are never reachable from the module.
 | `pqcore-mldsa` | ML-DSA-44/65/87 (FIPS 204), typed API, HashML-DSA with all 12 pre-hash OIDs | implemented; registry rows `draft` |
 | `pqcore-slhdsa` | SLH-DSA (FIPS 205), all 12 sets, pure and HashSLH-DSA | implemented; registry rows `draft` |
 | `pqcore-slhdsa-simd` | Lane-structured SLH-DSA hash/tree backend | implemented, bit-identical differential tests |
+| `pqcore-hqc` | HQC (planned FIPS 207), HQC-128/192/256, experimental | implemented outside the boundary; registry rows `draft` |
+| `pqcore-hqc-simd` | Lane-structured HQC arithmetic backend | implemented, bit-identical differential tests |
 | `pqcore-lms`, `pqcore-xmss` | Stateful verification-only plugins | scaffold, typed `Unsupported` |
-| `pqcore-fndsa`, `pqcore-hqc` | Experimental plugins outside the boundary | scaffold, typed `Unsupported` |
+| `pqcore-fndsa` | Experimental FN-DSA plugin outside the boundary | in progress (see `docs/planning/FN_DSA.md`) |
 | `pqcore-platform-std` | OS entropy and file-backed integrity region | implemented, locally tested |
 | `pqcore-entropy` | Health tests, SHAKE256 conditioning, QRNG/TRNG/mobile adapters | implemented, mock-tested only |
 | `pqcore-mlkem-simd` | Lane-structured ML-KEM polynomial backend | implemented, bit-identical differential tests |
+| `pqcore-mldsa-simd` | Lane-structured ML-DSA polynomial backend | implemented, bit-identical differential tests |
+| `pqcore-keccak-simd` | Lane-structured multi-buffer Keccak backend | implemented, bit-identical differential tests |
 | `pqcore-platform-wasm`, `pqcore-platform-baremetal` | Host/board-supplied entropy and image | provided, not hardware-tested |
-| `pqcore-hw-backend` | NTT kernel offload seam and bit-identical software backend | implemented |
+| `pqcore-hw-backend` | Kernel offload seam for NTT, ML-KEM, ML-DSA, SLH-DSA, Keccak, and HQC with bit-identical software backends | implemented; masked representation reserved and rejected |
 | `pqcore-ffi` | C ABI for the module boundary | implemented |
 | `pqcore-ref` | Literal SHA-256 executable specification | implemented |
 | `pqcore-vectors` | KAT loading and differential harness against independent oracles | implemented |
@@ -86,10 +90,25 @@ are never reachable from the module.
   ACVP-style cases (75 keyGen, 360 sigGen, 180 sigVer) and 1138/1138
   Wycheproof cases pass; module keygen PCTs, sign/verify services, and three
   CASTs are implemented.
-- 54 bounded Kani harnesses across math (including the ML-KEM kernels), hash, `pqcore-ct`, secret handling,
-  and ML-DSA; a Miri kernel/metadata subset; 31 ctgrind scenarios in debug and
-  release (62 Valgrind runs); a Callgrind instruction/branch-count comparison
-  with 10 gated scenarios; and an informational Welch t timing harness.
+- Working SLH-DSA (FIPS 205) for all 12 parameter sets with pure and
+  HashSLH-DSA interfaces; the checked-in NIST ACVP sample corpus has 1,248
+  cases (120 keyGen, 624 sigGen, 504 sigVer). No NIST validation.
+- Working HQC-128/192/256 outside the boundary: 300 checked-in KAT records
+  (100 per set, run in release), intermediate-value oracles, and pairwise
+  consistency tests. HQC has no ACVP corpus.
+- Five lane-structured, safe-Rust, `no_std` SIMD backends (ML-KEM, ML-DSA,
+  SLH-DSA, Keccak, HQC), each bit-identical to its portable reference by
+  differential tests. No intrinsics and no speedup claim.
+- Six hardware-boundary modules in `pqcore-hw-backend` (NTT, ML-KEM, ML-DSA,
+  SLH-DSA, Keccak, HQC) with bit-identical software reference accelerators.
+  Only the `Plain` representation is supported; `Masked` is reserved and
+  always rejected.
+- 61 bounded Kani harnesses defined in the workspace (59 across math,
+  including the ML-KEM kernels, hash, `pqcore-ct`, secret handling, ML-DSA,
+  and HQC; 2 in FN-DSA); a Miri kernel/metadata subset; 38 ctgrind
+  scenarios in debug and release (76 Valgrind runs); a Callgrind
+  instruction/branch-count comparison with 16 gated scenarios; and an
+  informational Welch t timing harness.
 - Working HMAC_DRBG with an independently generated KAT.
 - A working module lifecycle and typestate boundary, streaming integrity check,
   twenty CASTs, DRBG, ML-KEM and ML-DSA services, pairwise consistency tests,
@@ -102,8 +121,8 @@ are never reachable from the module.
 
 ## What is deliberately not implemented
 
-- SLH-DSA, LMS, XMSS, FN-DSA, HQC operations. The plugin contracts
-  exist and return typed `Unsupported`.
+- LMS and XMSS operations. The plugin contracts exist and return typed
+  `Unsupported`; there is no engine, kernel trait, or vector corpus to wire.
 - NIST ACVP sessions or CAVP certificates, approved-mode services, operator
   authentication, and any validation. The checked-in ACVP-style and Wycheproof
   corpora are not a NIST validation.
@@ -117,16 +136,16 @@ are never reachable from the module.
 | Gate | Result |
 | --- | --- |
 | Format / lint | `cargo fmt --check`, clippy `-D warnings`, 60-line functions, no `as` casts, no unchecked arithmetic |
-| Tests | 174 tests across the workspace |
+| Tests | pass: 288 tests executed with 0 failures in the workspace run, plus the release-only SLH-DSA end-to-end, HQC KAT, and full vector corpora |
 | Hash differential | 57 FIPS 202 corpus vectors executed, plus differential oracles against `pqcore-ref` and `sha2`/`sha3` |
-| Kani | pass: 54 harnesses (math 9: 2 generic + 7 ML-KEM kernels, hash 6, ct 8, secret 3, ML-DSA 28) |
+| Kani | 61 harnesses defined: math 9 (2 generic + 7 ML-KEM kernels), hash 6, ct 8, secret 3, ML-DSA 28, HQC 5, FN-DSA 2. The local CI gate runs 59 (all but FN-DSA); HQC needs `-Z stubbing` |
 | Miri | pass: documented kernel/metadata subset with strict provenance |
-| ctgrind | pass: 31 scenarios x debug/release (62 Valgrind runs) |
-| CT counts | pass: 10 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded; dynamic evidence, not a proof |
+| ctgrind | pass: 38 scenarios x debug/release (76 Valgrind runs) |
+| CT counts | pass: 16 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded; dynamic evidence, not a proof |
 | Timing | informational Welch t harness; noisy, not a proof |
 | Wycheproof | pass: ML-KEM 1698/1698, ML-DSA 1138/1138 |
-| `no_std` targets | 20 crates build for `riscv32imac`; workspace checks for `aarch64`; hash/math/module build for `wasm32` and `thumbv7em`; hash/math compile for big-endian `s390x` |
-| Size budgets | hash 29978/32768 B, math 5890/8192 B, module 33243/40960 B `.text`; ML-KEM worst-case stack <= 40 KiB |
+| `no_std` targets | 24 crates in the matrix; 23 build for `riscv32imac` (FN-DSA excluded while under active change); workspace checks for `aarch64`; hash/math/module build for `wasm32` and `thumbv7em`; hash/math compile for big-endian `s390x` |
+| Size budgets | **over budget**: hash .text 34,825 B vs 32,768 B; the script stops at the first failure. ML-KEM worst-case stack <= 40 KiB (earlier measurement) |
 | Registry | 40 algorithms, generated table fresh, no approved row without evidence |
 | C header | cbindgen diff, C11 `_Static_assert`s, C++17 include |
 | C ABI | C link/run smoke over the static library |
@@ -162,6 +181,7 @@ cargo kani -p pqcore-hash
 cargo kani -p pqcore-ct
 cargo kani -p pqcore-secret
 cargo kani -p pqcore-mldsa
+cargo kani -p pqcore-hqc -Z stubbing
 
 scripts/check-miri.sh
 scripts/check-ctgrind.sh
@@ -204,7 +224,9 @@ Phase 0 decisions are recorded in `docs/adr/`. Phase 1 foundations are
 implemented for hashes, DRBG, registry, module boundary, C ABI, and tools.
 Phases 2 (ML-KEM) and 3 (ML-DSA) are implemented for all parameter sets and
 backed by the Dart `pqcrypto` KAT/ACVP-style corpora and Wycheproof vectors.
-Phases 4–5 (SLH-DSA, LMS/XMSS) remain scaffolded plugins. Phase 6 module work
+Phase 4 (SLH-DSA) is implemented for all 12 sets against the NIST ACVP sample
+corpus; Phase 5 (LMS/XMSS) remains scaffolded. HQC is implemented as an
+experimental crate outside the boundary. Phase 6 module work
 is partially done (FSM, 20 CASTs, indicator, DRBG, ML-KEM/ML-DSA services,
 keygen PCTs, policy drafts). Phases 7–9 (platforms, laboratory engagement,
 hardware) are not started beyond adapters, mock entropy tests, and golden

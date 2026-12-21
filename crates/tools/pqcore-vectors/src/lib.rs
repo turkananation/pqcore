@@ -20,8 +20,8 @@ use std::path::Path;
 pub mod fips202;
 pub mod mldsa;
 pub mod mlkem;
-pub mod slhdsa;
 mod oracle;
+pub mod slhdsa;
 pub mod sp800_185;
 
 use pqcore_hash::{Sha3_256, Sha256};

@@ -46,6 +46,11 @@ scenarios=(
     mldsa-verify-44
     mldsa-verify-65
     mldsa-verify-87
+    slhdsa-kernel
+    mlkem-hw-software
+    hqc-kernel
+    hqc-simd
+    hqc-hw-software
 )
 
 for profile in debug release; do

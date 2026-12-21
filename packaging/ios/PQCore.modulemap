@@ -1,0 +1,4 @@
+module PQCore {
+    header "pqcore.h"
+    export *
+}

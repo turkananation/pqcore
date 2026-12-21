@@ -19,6 +19,7 @@ mod common;
 
 use common::{Drbg, parse_records, split_aggregate};
 use pqcore_fndsa::engine::{decode_public_key, encode_compressed_signature, verify_decoded};
+use pqcore_fndsa::{FnDsa512, FnDsa1024};
 use pqcore_secret::SecretBytes;
 
 /// Checks KAT signing for one parameter set: replay the generator DRBG, sign
@@ -151,36 +152,65 @@ kat_sign_test!(
     10
 );
 
+/// Checks KAT key generation for one parameter set, public and secret key.
+macro_rules! kat_keygen_test {
+    ($name:ident, $level:ident, $file:expr) => {
+        #[test]
+        fn $name() {
+            let records = parse_records($file);
+            assert_eq!(records.len(), 100);
+            let mut matched = 0_usize;
+            let mut failures: Vec<String> = Vec::new();
+            for record in &records {
+                let mut drbg_seed = [0_u8; 48];
+                drbg_seed.copy_from_slice(&record.seed);
+                let mut drbg = Drbg::init(&drbg_seed);
+                let mut seed = [0_u8; 48];
+                drbg.fill(&mut seed);
+                match $level::keygen_derand(&seed) {
+                    Ok((public_key, secret_key)) => {
+                        let public_ok = public_key.as_bytes() == record.public_key.as_slice();
+                        let secret_ok =
+                            secret_key.as_secret_slice() == record.secret_key.as_slice();
+                        if public_ok && secret_ok {
+                            matched += 1;
+                        } else {
+                            failures.push(format!(
+                                "record {}: pk match {}, sk match {}",
+                                record.count, public_ok, secret_ok
+                            ));
+                        }
+                    }
+                    Err(error) => failures.push(format!("record {}: {error:?}", record.count)),
+                }
+            }
+            assert_eq!(matched, 100, "KAT keygen mismatches: {failures:?}");
+        }
+    };
+}
+
+kat_keygen_test!(
+    falcon512_kat_all_records_keygen,
+    FnDsa512,
+    "falcon512-KAT.rsp"
+);
+kat_keygen_test!(
+    falcon1024_kat_all_records_keygen,
+    FnDsa1024,
+    "falcon1024-KAT.rsp"
+);
+
 #[test]
-fn dump_full_chain_for_differential_debug() {
+fn ntru_solves_the_kat_key() {
     let records = parse_records("falcon512-KAT.rsp");
     let record = records.first().expect("record");
-    let (f, g, _) =
+    let (f, g, big_f) =
         pqcore_fndsa::engine::decode_secret_key::<512>(&record.secret_key, 9).expect("sk");
     let mut f_ext = [0_i8; 1024];
     let mut g_ext = [0_i8; 1024];
     f_ext[..512].copy_from_slice(&f);
     g_ext[..512].copy_from_slice(&g);
-    let mut text = String::new();
-    for stop in (0..=9_u32).rev() {
-        match pqcore_fndsa::keygen::debug_depth(&f_ext, &g_ext, 9, stop) {
-            Some((big_f, big_g, stride)) => {
-                let n = 512_usize >> stop;
-                text.push_str(&format!("D{stop}:"));
-                for value in big_f.iter().take(n.wrapping_mul(stride)) {
-                    text.push_str(&format!("{value},"));
-                }
-                text.push('\n');
-                if stop == 4 {
-                    text.push_str("K4:");
-                    for value in big_g.iter().skip(256).take(32 * 32) {
-                        text.push_str(&format!("{value},"));
-                    }
-                    text.push('\n');
-                }
-            }
-            None => text.push_str(&format!("D{stop}:FAILED\n")),
-        }
-    }
-    std::fs::write("/tmp/opencode/rust_full.txt", text).expect("write");
+    let (solved_f, _) = pqcore_fndsa::keygen::solve_ntru_reference(&f_ext, &g_ext, 9, 127)
+        .unwrap_or_else(|stage| panic!("NTRU solve failed at stage {stage}"));
+    assert_eq!(solved_f[..512], big_f[..]);
 }

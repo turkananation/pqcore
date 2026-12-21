@@ -1,0 +1,28 @@
+/* Canonical ABI-1 export list for the PQCore C ABI shared library.
+ *
+ * Exactly the functions declared in include/pqcore.h are exported. The
+ * version node is the ABI major: PQCORE_1 for PQCORE_ABI_VERSION = 1.
+ *
+ * Rust's cdylib link already applies an equivalent anonymous version script
+ * that hides every symbol except the #[no_mangle] exports. A second named
+ * script conflicts with it on GNU ld, so this file is the reviewable list
+ * checked against the linked binary by packaging/checks/check-ffi-abi.sh.
+ */
+PQCORE_1 {
+    global:
+        pqcore_abi_version;
+        pqcore_module_create;
+        pqcore_module_destroy;
+        pqcore_module_finalize;
+        pqcore_module_instantiate_drbg;
+        pqcore_module_integrity_check;
+        pqcore_module_last_error;
+        pqcore_module_random_bytes;
+        pqcore_module_reseed;
+        pqcore_module_self_test;
+        pqcore_module_sha256;
+        pqcore_module_state;
+        pqcore_module_zeroize;
+    local:
+        *;
+};

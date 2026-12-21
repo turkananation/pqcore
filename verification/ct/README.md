@@ -19,15 +19,16 @@ HMAC key, hash input) as undefined through a tiny C shim that issues
 `VALGRIND_MAKE_MEM_UNDEFINED`. Under `valgrind --tool=memcheck`, any
 conditional jump or memory address derived from those bytes is an error.
 
-Scenarios (33): `primitives`, `hmac`, `hmac-sha512`, `sha3`, `sha512`,
+Scenarios (39): `primitives`, `hmac`, `hmac-sha512`, `sha3`, `sha512`,
 `shake`, `shake-incremental`, and `simd`; ML-KEM key generation for 512/768/1024,
 encapsulation, decapsulation for 512/768/1024 with valid and invalid
-ciphertexts, the kernel, and public-key validation; and ML-DSA NTT, SIMD kernel,
-hardware adapter over the software accelerator, rounding, packing,
-keygen/sign packing, `w1` encoding, mask expansion, public keygen, and
-verification for 44/65/87, each in debug and release builds (66 Valgrind runs
-total). ML-DSA signing and sampling loops are documented variable-time
-operations and are not marked as secret inputs.
+ciphertexts, the kernel, public-key validation, and the hardware adapter; ML-DSA
+NTT, SIMD kernel, hardware adapter over the software accelerator, rounding,
+packing, keygen/sign packing, `w1` encoding, mask expansion, public keygen, and
+verification for 44/65/87; the SLH-DSA kernel; and the HQC portable kernel, lane
+kernel, and hardware adapter, each in debug and release builds (76 Valgrind runs
+total). ML-DSA signing and sampling loops, and the HQC fixed-weight sampler, are
+documented variable-time operations and are not marked as secret inputs.
 
 Run:
 
@@ -44,9 +45,10 @@ lives outside the workspace and is never linked into the module.
 Valgrind Callgrind with `--branch-sim=yes` and a collection toggle around the
 measured operation, so setup and teardown are excluded. It compares instruction
 (`Ir`), conditional-branch (`Bc`), and indirect-branch (`Bi`) counts across
-secret classes for 12 gated scenarios: `sha3`, `hmac`, `shake`, `mlkem-ntt`,
+secret classes for 16 gated scenarios: `sha3`, `hmac`, `shake`, `mlkem-ntt`,
 `mlkem-cbd`, `mlkem-keygen`, `mlkem-decaps`, `mldsa-ntt`, `mldsa-rounding`,
-`mldsa-packing`, `mlkem-simd-ntt`, and `mldsa-simd-kernel`. Four scenarios are
+`mldsa-packing`, `mlkem-simd-ntt`, `mldsa-simd-kernel`, `slhdsa-simd-kernel`,
+`mlkem-hw-kernel`, `hqc-kernel`, and `hqc-simd-kernel`. Four scenarios are
 recorded but not gated because their variability is intentional or their
 inputs are public: `mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, and
 `mldsa-verify`.

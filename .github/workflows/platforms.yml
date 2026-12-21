@@ -1,0 +1,234 @@
+name: Platforms
+
+# Native platform integration matrix from docs/planning/PLATFORMS.md.
+# Cost classes:
+#   hosted            - runs entirely on a GitHub-hosted runner
+#   hosted build-only - compiles on a hosted runner, no device to execute on
+#   hosted + device   - needs a physical device/emulator, not run here
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # cost: hosted - Linux packaging, ABI checks, shared/static install, musl.
+  linux-packaging:
+    name: Linux packaging (hosted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Install cbindgen
+        run: cargo install cbindgen --version 0.29.4 --locked
+      - name: Add musl target
+        run: rustup target add x86_64-unknown-linux-musl
+      - name: Header contract
+        run: scripts/check-headers.sh
+      - name: FFI C smoke (static)
+        run: scripts/check-ffi-smoke.sh
+      - name: ABI, exports, alignment, panic strategy
+        run: packaging/checks/check-ffi-abi.sh
+      - name: Artifact naming and versions
+        run: packaging/checks/check-artifact-names.sh
+      - name: Installed layout (shared, static, pkg-config, CMake)
+        run: packaging/linux/verify-install.sh
+      - name: Reproducible static and shared artifacts
+        run: packaging/reproducible-build.sh
+      - name: musl build and execution (host-runnable static binary)
+        run: cargo test -p pqcore-ffi --target x86_64-unknown-linux-musl --locked
+
+  # cost: hosted - cross targets compile only; qemu execution is not a gate.
+  linux-cross:
+    name: Linux cross targets (hosted, compile only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Add targets
+        run: |
+          rustup target add \
+            aarch64-unknown-linux-gnu s390x-unknown-linux-gnu \
+            riscv64gc-unknown-linux-gnu aarch64-unknown-linux-musl \
+            x86_64-pc-windows-msvc x86_64-pc-windows-gnu \
+            aarch64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin \
+            aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios \
+            aarch64-linux-android armv7-linux-androideabi x86_64-linux-android \
+            wasm32-unknown-unknown wasm32-wasip1
+      - name: Cross compile every target
+        run: packaging/checks/check-cross-targets.sh --require-all
+      # qemu-aarch64/qemu-s390x/qemu-riscv64 execution needs a foreign sysroot
+      # and is deliberately not claimed here.
+
+  # cost: hosted - MSVC and MinGW builds, tests, export diff.
+  windows:
+    name: Windows x86_64 (hosted)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Add targets
+        run: rustup target add x86_64-pc-windows-msvc x86_64-pc-windows-gnu
+      - name: Tests
+        run: cargo test -p pqcore-ffi -p pqcore-entropy -p pqcore-platform-std -p pqcore-platform-wasm -p pqcore-platform-baremetal --locked
+      - name: Build and stage MSVC
+        shell: pwsh
+        run: packaging/windows/build.ps1 -Target x86_64-pc-windows-msvc -Prefix "$PWD/dist/windows-msvc"
+      - name: Build and stage MinGW
+        shell: pwsh
+        run: packaging/windows/build.ps1 -Target x86_64-pc-windows-gnu -Prefix "$PWD/dist/windows-gnu"
+      - name: C11/C++17 layout asserts (MSVC)
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /W4 /std:c11 /Iinclude packaging\abi\pqcore_abi_asserts.c /Fe:abi_asserts.exe
+          abi_asserts.exe
+          cl /nologo /W4 /std:c++17 /EHsc /Iinclude packaging\abi\pqcore_abi_asserts.cpp /Fe:abi_asserts_cpp.exe
+          abi_asserts_cpp.exe
+      - name: C11/C++17 layout asserts (MinGW)
+        shell: bash
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -Iinclude packaging/abi/pqcore_abi_asserts.c -o abi_asserts_mingw.exe
+          ./abi_asserts_mingw.exe
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude packaging/abi/pqcore_abi_asserts.cpp -o abi_asserts_mingw_cpp.exe
+          ./abi_asserts_mingw_cpp.exe
+
+  # cost: hosted build-only - no ARM64 Windows device.
+  windows-arm64:
+    name: Windows ARM64 (hosted, build only)
+    # Runner label is a plan placeholder; verify it when enabling the job.
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Add target
+        run: rustup target add aarch64-pc-windows-msvc
+      - name: Build (no device to execute on)
+        run: cargo build -p pqcore-ffi --release --locked --target aarch64-pc-windows-msvc
+
+  # cost: hosted - both slices; x86_64 through Rosetta on Apple silicon.
+  macos:
+    name: macOS universal (hosted)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Tests (host slice)
+        run: cargo test -p pqcore-ffi -p pqcore-entropy -p pqcore-platform-std --locked
+      - name: Tests (other slice, best effort under Rosetta)
+        continue-on-error: true
+        run: |
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            softwareupdate --install-rosetta --agree-to-license || true
+            rustup target add x86_64-apple-darwin
+            cargo test -p pqcore-ffi --target x86_64-apple-darwin --locked
+          else
+            rustup target add aarch64-apple-darwin
+            cargo test -p pqcore-ffi --target aarch64-apple-darwin --locked
+          fi
+      - name: Universal archive and dylib
+        run: packaging/macos/build-universal.sh
+
+  # cost: hosted build-only - simulator execution needs an app harness,
+  # device execution needs signing and an Apple Developer Program membership.
+  ios:
+    name: iOS XCFramework (hosted, build only)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Build XCFramework
+        run: packaging/ios/build-xcframework.sh
+      - name: Execution status
+        run: echo "Simulator/device execution requires the Swift app harness and signing; build only here."
+
+  # cost: hosted build-only - x86_64 emulator tests need KVM, arm64 needs a device.
+  android:
+    name: Android AAR (hosted, build only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Add Android targets
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - name: Install NDK r28
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.0.13004108" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+      - name: Build AAR payload
+        run: packaging/android/build-aar.sh
+      - name: Execution status
+        run: echo "JNI facade execution needs an x86_64 emulator; arm64/armv7 need devices."
+
+  # cost: hosted - wasm builds really execute under Node.
+  wasm:
+    name: WebAssembly (hosted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Add wasm targets
+        run: rustup target add wasm32-unknown-unknown wasm32-wasip1
+      - name: Build and execute under Node
+        run: packaging/wasm/build.sh
+
+  # cost: hosted build-only - no board; qemu needs a board-matched layout.
+  embedded:
+    name: Bare metal (hosted, build only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Add embedded targets
+        run: rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf
+      - name: Build firmware examples
+        run: packaging/baremetal/build.sh
+      - name: Execution status
+        run: echo "Board or qemu with a matching linker script is required; no execution claimed."
+
+  # cost: hosting only - the device/lab matrix is listed, never faked.
+  device-required:
+    name: Device and lab matrix (not run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Explain
+        run: |
+          echo "These rows need hardware or paid infrastructure and are not run:"
+          echo "  - iOS device tests, notarization (Apple Developer Program)"
+          echo "  - Windows ARM64 execution (ARM64 Windows device)"
+          echo "  - Android arm64/armv7 and emulator runs (device/emulator)"
+          echo "  - aarch64/riscv64/s390x execution (qemu with sysroot or hardware)"
+          echo "  - board TRNG/QRNG, flash, MPU, power behaviour (board)"
+          echo "  - entropy assessment (SP 800-90B laboratory)"
+          echo "  - 16 KB Android page behaviour (Android 15+ device/emulator)"
+          echo "  - code signing certificates and store submission (paid accounts)"

@@ -1,0 +1,18 @@
+; Canonical export list for pqcore_ffi.dll (ABI 1).
+; Keep in sync with include/pqcore.h. The platform workflow diffs this file
+; against `dumpbin /exports` (MSVC) or `objdump -p` (MinGW).
+LIBRARY pqcore_ffi
+EXPORTS
+    pqcore_abi_version
+    pqcore_module_create
+    pqcore_module_destroy
+    pqcore_module_finalize
+    pqcore_module_instantiate_drbg
+    pqcore_module_integrity_check
+    pqcore_module_last_error
+    pqcore_module_random_bytes
+    pqcore_module_reseed
+    pqcore_module_self_test
+    pqcore_module_sha256
+    pqcore_module_state
+    pqcore_module_zeroize

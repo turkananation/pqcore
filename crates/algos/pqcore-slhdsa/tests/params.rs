@@ -5,13 +5,13 @@ use pqcore_slhdsa::{
     SlhDsaSha2_256f, SlhDsaSha2_256s, SlhDsaShake128f, SlhDsaShake128s, SlhDsaShake192f,
     SlhDsaShake192s, SlhDsaShake256f, SlhDsaShake256s,
 };
-use pqcore_types::ParameterSet;
 use pqcore_types::traits::Signature;
 
 fn ceil_div(value: usize, divisor: usize) -> usize {
     value
         .wrapping_add(divisor.wrapping_sub(1))
-        .wrapping_div(divisor)
+        .checked_div(divisor)
+        .unwrap_or(0)
 }
 
 /// FIPS 205 Algorithm 1.
@@ -23,7 +23,7 @@ fn len2(n: usize, lg_w: usize) -> usize {
     let mut result = 0_usize;
     loop {
         result = result.wrapping_add(1);
-        checksum = checksum.wrapping_div(w);
+        checksum = checksum.checked_div(w).unwrap_or(0);
         if checksum == 0 {
             return result;
         }
@@ -40,7 +40,7 @@ fn check<P: SlhDsaParams + Signature>() {
     let lg_w = P::LG_W;
     assert_eq!(lg_w, 4);
     assert_eq!(h.checked_rem(d), Some(0));
-    assert_eq!(hp, h.wrapping_div(d));
+    assert_eq!(hp, h.checked_div(d).unwrap_or(0));
     assert_eq!(
         P::LEN,
         ceil_div(n.wrapping_mul(8), lg_w).wrapping_add(len2(n, lg_w))

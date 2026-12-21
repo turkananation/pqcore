@@ -24,7 +24,7 @@ fn mul_scalar(left: u8, right: u8) -> u8 {
         a = (a.wrapping_shl(1) & 0xFF) ^ (REDUCTION & 0_u32.wrapping_sub(high));
         b >>= 1;
     }
-    u8::try_from(product & 0xFF).unwrap_or(0)
+    (product & 0xFF).to_le_bytes()[0]
 }
 
 /// Multiplies two lane arrays element-wise.
@@ -60,7 +60,7 @@ fn mul_pairs(left: [u8; LANES], right: [u8; LANES]) -> [u8; LANES] {
     }
     let mut out = [0_u8; LANES];
     for (slot, value) in out.iter_mut().zip(product.iter()) {
-        *slot = u8::try_from(value & 0xFF).unwrap_or(0);
+        *slot = value.to_le_bytes()[0];
     }
     out
 }

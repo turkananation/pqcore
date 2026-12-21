@@ -16,6 +16,15 @@ description = "Lane-structured SLH-DSA backend for PQCore."
 name = "pqcore_slhdsa_simd"
 path = "src/lib.rs"
 
+[[bin]]
+name = "slhdsa_bench"
+path = "src/bin/slhdsa_bench.rs"
+required-features = ["bench"]
+
+[features]
+# Enables the host-only `slhdsa_bench` binary; the library never needs it.
+bench = []
+
 [dependencies]
 pqcore-slhdsa.workspace = true
 pqcore-types.workspace = true

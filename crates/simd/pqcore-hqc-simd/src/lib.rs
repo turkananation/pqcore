@@ -102,9 +102,12 @@ impl HqcKernel for SimdHqcKernel {
         let offset = n.wrapping_sub(shift);
         for position in 0..n {
             let source = position.wrapping_add(offset).checked_rem(n).unwrap_or(0);
-            if get_bit(input, source) == 1 {
-                set_bit(out, position)?;
-            }
+            let bit = get_bit(input, source);
+            // Branchless set: `out` starts zeroed and `bit` is 0 or 1.
+            let byte = out
+                .get_mut(position / 8)
+                .ok_or_else(|| pqcore_types::Error::invalid_length(0x1201))?;
+            *byte |= bit.wrapping_shl(u32::try_from(position % 8).unwrap_or(0));
         }
         Ok(())
     }
@@ -128,14 +131,4 @@ fn get_bit(vector: &[u8], position: usize) -> u8 {
         Some(byte) => (byte >> (position % 8)) & 1,
         None => 0,
     }
-}
-
-/// Sets one bit of a little-endian bit string.
-fn set_bit(vector: &mut [u8], position: usize) -> Result<()> {
-    let shift = u32::try_from(position % 8).unwrap_or(0);
-    let byte = vector
-        .get_mut(position / 8)
-        .ok_or_else(|| pqcore_types::Error::internal(0x1202))?;
-    *byte |= 1_u8.wrapping_shl(shift);
-    Ok(())
 }

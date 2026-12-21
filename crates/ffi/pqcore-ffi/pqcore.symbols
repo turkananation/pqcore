@@ -1,0 +1,13 @@
+_pqcore_abi_version
+_pqcore_module_create
+_pqcore_module_destroy
+_pqcore_module_finalize
+_pqcore_module_instantiate_drbg
+_pqcore_module_integrity_check
+_pqcore_module_last_error
+_pqcore_module_random_bytes
+_pqcore_module_reseed
+_pqcore_module_self_test
+_pqcore_module_sha256
+_pqcore_module_state
+_pqcore_module_zeroize

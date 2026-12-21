@@ -10,8 +10,8 @@ fully replaces.
 | --- | --- | --- |
 | Source rules | `pqcore-ct`, review | Branch-free masks/selects; no secret-dependent indices |
 | Mask identities | Kani (`pqcore-ct/kani`) | Equality, less-than, select, and `eq_bytes` are correct for all inputs |
-| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (33 scenarios x debug/release, 66 Valgrind runs) |
-| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 12 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
+| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (38 scenarios x debug/release, 76 Valgrind runs) |
+| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 16 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
 | UB / provenance | Miri (`scripts/check-miri.sh`) | No undefined behavior in the documented subset |
 | Timing | `verification/ct` timing binary | Informational Welch t statistic; noisy, never a proof |
 | Codegen | This checklist | Human review of the emitted instructions for secret paths |
@@ -59,6 +59,9 @@ manual disassembly review (recorded below for commit `9c24c30`).
 | ML-KEM decapsulation, valid and invalid ciphertext | decapsulation key, ciphertext | Constant time, including implicit rejection | C (`mlkem-decaps-{512,768,1024}`, `mlkem-decaps-invalid-*`), N | N compares one valid and two corrupted ciphertexts |
 | ML-KEM arithmetic kernels | coefficients | Constant time | C (`mlkem-kernel`), N (`mlkem-ntt`, `mlkem-simd-ntt`) | Bounded coefficient ranges are a documented precondition |
 | ML-KEM SIMD kernel | coefficients | Constant time | C (`simd`), N (`mlkem-simd-ntt`) | Safe lane-structured Rust; no intrinsics and no speedup claim |
+| ML-KEM hardware-adapter kernel | coefficients | Constant time | C (`mlkem-hw-software`), N (`mlkem-hw-kernel`) | Kernel-level only; the hardware adapter runs the software reference accelerator, not real hardware |
+| SLH-DSA WOTS+/tree kernels | chain inputs, secret seed | Constant time at fixed public lengths | C (`slhdsa-kernel`), N (`slhdsa-simd-kernel`) | Kernel-level only; full SLH-DSA signing has its own paths |
+| HQC arithmetic kernels | vectors, field elements | Constant time for the kernel operations | C (`hqc-kernel`, `hqc-simd`, `hqc-hw-software`), N (`hqc-kernel`, `hqc-simd-kernel`) | `SampleSupport1` fixed-weight rejection sampling is intentionally variable-time and is not a kernel operation |
 | ML-DSA key generation | `xi` | **Not constant time**: rejection sampling of secret `s1`/`s2` | N (recorded, counts vary), C only for a public-defined run (`mldsa-keygen-public`) | Timing reveals rejection counts, a FIPS 204 property; no ctgrind secret-taint claim |
 | ML-DSA signing | signing key, `rnd`, message | **Not constant time**: rejection loop, samplers, hint encoding | N (recorded, counts vary), C covers the kernels below, not full signing | Timing reveals the number of rejected candidates and hint weight, as the standard allows |
 | ML-DSA verification | none (public data) | Public-data operation; variable time permitted | C (`mldsa-verify-{44,65,87}`), N (recorded) | Handles only public keys, messages, signatures |
@@ -176,6 +179,9 @@ container. The x86_64 binary covers every parameter set.
 | ML-DSA key/signature packing | `mldsa-keygen-pack`, `mldsa-sign-pack`, `mldsa-w1-encode` |
 | ML-DSA masking sampler | `mldsa-expand-mask` (intentional rejection loop) |
 | ML-DSA keygen/verify | `mldsa-keygen-public` (no secret taint), `mldsa-verify-{44,65,87}` |
+| ML-KEM hardware adapter | `mlkem-hw-software` |
+| SLH-DSA kernel | `slhdsa-kernel` |
+| HQC kernels and hardware adapter | `hqc-kernel`, `hqc-simd`, `hqc-hw-software` |
 
 Not covered: full secret-tainted ML-DSA keygen and signing (intentional
 rejection sampling makes them fail ctgrind by design), `sk_decode`, and the
@@ -193,6 +199,24 @@ aggregate `decode_eta` validity branch.
   EM).
 - The cross-target material is a representative no_std corpus, not the full
   parameter-set matrix; the x86_64 binary is the full harness.
+
+## Review addendum: 2026-12-21 (HQC constant-time findings)
+
+Adding HQC to the ctgrind harness (`hqc-kernel`, `hqc-simd`, `hqc-hw-software`)
+found secret-dependent conditional branches on values derived from marked
+secret vectors. Memcheck reported them through Valgrind's `u8::try_from`
+range check in `pqcore_hqc::kernel::from_words` and
+`pqcore_hqc_simd::mul::from_words`, in the GF(2^8) byte conversions of
+`pqcore_hqc_simd::gf`, in the word packing of `pqcore_hw_backend::hqc`, and in
+the bit-test-then-set loop of both `rotate` implementations.
+
+Disposition: **fixed** in this pass. The narrowing conversions now use
+infallible branchless byte extraction, the rotate loop ORs the 0/1 bit
+unconditionally into a zeroed output, and the hardware adapter decomposes words
+through native-endian bytes. Re-running the three HQC scenarios under
+Memcheck in debug and release reports 0 errors, and the HQC Callgrind
+scenarios have identical Ir/Bc/Bi across secret classes. This remains dynamic
+evidence, not a proof.
 
 ## Known limits
 

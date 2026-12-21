@@ -34,7 +34,7 @@ macro_rules! check {
 
 // REQ: PQC-ALG-003
 #[test]
-fn every_parameter_set_reports_fips_205_sizes() {
+fn sha2_parameter_sets_report_fips_205_sizes() {
     check!(
         SlhDsaSha2_128s,
         SlhDsaSha2_128sSignature,
@@ -95,6 +95,11 @@ fn every_parameter_set_reports_fips_205_sizes() {
         128,
         49856
     );
+}
+
+// REQ: PQC-ALG-003
+#[test]
+fn shake_parameter_sets_report_fips_205_sizes() {
     check!(
         SlhDsaShake128s,
         SlhDsaShake128sSignature,

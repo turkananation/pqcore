@@ -26,20 +26,19 @@ impl Lcg {
     }
 }
 
-fn check<P: SlhDsaParams>() -> Result<()> {
-    let portable = PortableSlhDsaKernel::new();
-    let simd = SimdSlhDsaKernel::new();
-    let n = P::N;
-    let count = LANES.wrapping_add(1);
-    let mut lcg = Lcg(0x51D5_A123);
-
+fn address() -> Address {
     let mut address = Address::new();
     address.set_layer(1);
     address.set_tree(0x0102_0304);
     address.set_type_and_clear(AddressType::WotsHash);
     address.set_key_pair(3);
+    address
+}
 
-    // Hash primitives.
+fn check_hash<P: SlhDsaParams>(lcg: &mut Lcg, address: &Address) -> Result<()> {
+    let portable = PortableSlhDsaKernel::new();
+    let simd = SimdSlhDsaKernel::new();
+    let n = P::N;
     let pk_seed = lcg.bytes(n);
     let secret = lcg.bytes(n);
     let message = lcg.bytes(n);
@@ -47,17 +46,17 @@ fn check<P: SlhDsaParams>() -> Result<()> {
     let wide = lcg.bytes(n.wrapping_mul(3));
     let mut left = vec![0_u8; n];
     let mut right = vec![0_u8; n];
-    portable.f::<P>(&pk_seed, &address, &message, &mut left)?;
-    simd.f::<P>(&pk_seed, &address, &message, &mut right)?;
+    portable.f::<P>(&pk_seed, address, &message, &mut left)?;
+    simd.f::<P>(&pk_seed, address, &message, &mut right)?;
     assert_eq!(left, right);
-    portable.h::<P>(&pk_seed, &address, &pair, &mut left)?;
-    simd.h::<P>(&pk_seed, &address, &pair, &mut right)?;
+    portable.h::<P>(&pk_seed, address, &pair, &mut left)?;
+    simd.h::<P>(&pk_seed, address, &pair, &mut right)?;
     assert_eq!(left, right);
-    portable.t::<P>(&pk_seed, &address, &wide, &mut left)?;
-    simd.t::<P>(&pk_seed, &address, &wide, &mut right)?;
+    portable.t::<P>(&pk_seed, address, &wide, &mut left)?;
+    simd.t::<P>(&pk_seed, address, &wide, &mut right)?;
     assert_eq!(left, right);
-    portable.prf::<P>(&pk_seed, &secret, &address, &mut left)?;
-    simd.prf::<P>(&pk_seed, &secret, &address, &mut right)?;
+    portable.prf::<P>(&pk_seed, &secret, address, &mut left)?;
+    simd.prf::<P>(&pk_seed, &secret, address, &mut right)?;
     assert_eq!(left, right);
     portable.prf_msg::<P>(&secret, &pk_seed, &[&message], &mut left)?;
     simd.prf_msg::<P>(&secret, &pk_seed, &[&message], &mut right)?;
@@ -79,22 +78,28 @@ fn check<P: SlhDsaParams>() -> Result<()> {
         &mut digest_right,
     )?;
     assert_eq!(digest_left, digest_right);
+    Ok(())
+}
 
-    // Batched WOTS+ chains.
+fn check_wots<P: SlhDsaParams>(lcg: &mut Lcg, pk_seed: &[u8], address: &Address) -> Result<()> {
+    let portable = PortableSlhDsaKernel::new();
+    let simd = SimdSlhDsaKernel::new();
+    let n = P::N;
+    let count = LANES.wrapping_add(1);
     let inputs = lcg.bytes(count.wrapping_mul(n));
     let mut chains = Vec::new();
     let mut starts = Vec::new();
     let mut steps = Vec::new();
     for index in 0..count {
         chains.push(u32::try_from(index).unwrap_or(0));
-        starts.push(u32::try_from(index % 4).unwrap_or(0));
-        steps.push(u32::try_from(1 + index % 5).unwrap_or(0));
+        starts.push(u32::try_from(index.checked_rem(4).unwrap_or(0)).unwrap_or(0));
+        steps.push(u32::try_from(index.checked_rem(5).unwrap_or(0).wrapping_add(1)).unwrap_or(0));
     }
     let mut batched_portable = vec![0_u8; inputs.len()];
     let mut batched_simd = vec![0_u8; inputs.len()];
     portable.wots_chain_batch::<P>(
-        &pk_seed,
-        &address,
+        pk_seed,
+        address,
         &mut WotsChainBatch {
             inputs: &inputs,
             chains: &chains,
@@ -104,8 +109,8 @@ fn check<P: SlhDsaParams>() -> Result<()> {
         },
     )?;
     simd.wots_chain_batch::<P>(
-        &pk_seed,
-        &address,
+        pk_seed,
+        address,
         &mut WotsChainBatch {
             inputs: &inputs,
             chains: &chains,
@@ -115,8 +120,14 @@ fn check<P: SlhDsaParams>() -> Result<()> {
         },
     )?;
     assert_eq!(batched_portable, batched_simd);
+    Ok(())
+}
 
-    // Batched tree nodes.
+fn check_tree<P: SlhDsaParams>(lcg: &mut Lcg, pk_seed: &[u8]) -> Result<()> {
+    let portable = PortableSlhDsaKernel::new();
+    let simd = SimdSlhDsaKernel::new();
+    let n = P::N;
+    let count = LANES.wrapping_add(1);
     let left_nodes = lcg.bytes(count.wrapping_mul(n));
     let right_nodes = lcg.bytes(count.wrapping_mul(n));
     let mut tree_addresses = Vec::new();
@@ -132,20 +143,26 @@ fn check<P: SlhDsaParams>() -> Result<()> {
     portable.tree_hash_batch::<P>(
         &left_nodes,
         &right_nodes,
-        &pk_seed,
+        pk_seed,
         &tree_addresses,
         &mut nodes_portable,
     )?;
     simd.tree_hash_batch::<P>(
         &left_nodes,
         &right_nodes,
-        &pk_seed,
+        pk_seed,
         &tree_addresses,
         &mut nodes_simd,
     )?;
     assert_eq!(nodes_portable, nodes_simd);
+    Ok(())
+}
 
-    // Batched FORS leaves.
+fn check_fors<P: SlhDsaParams>(lcg: &mut Lcg, pk_seed: &[u8]) -> Result<()> {
+    let portable = PortableSlhDsaKernel::new();
+    let simd = SimdSlhDsaKernel::new();
+    let n = P::N;
+    let count = LANES.wrapping_add(1);
     let secrets = lcg.bytes(count.wrapping_mul(n));
     let mut fors_addresses = Vec::new();
     for index in 0..count {
@@ -158,9 +175,20 @@ fn check<P: SlhDsaParams>() -> Result<()> {
     }
     let mut leaves_portable = vec![0_u8; secrets.len()];
     let mut leaves_simd = vec![0_u8; secrets.len()];
-    portable.fors_leaf_batch::<P>(&secrets, &pk_seed, &fors_addresses, &mut leaves_portable)?;
-    simd.fors_leaf_batch::<P>(&secrets, &pk_seed, &fors_addresses, &mut leaves_simd)?;
+    portable.fors_leaf_batch::<P>(&secrets, pk_seed, &fors_addresses, &mut leaves_portable)?;
+    simd.fors_leaf_batch::<P>(&secrets, pk_seed, &fors_addresses, &mut leaves_simd)?;
     assert_eq!(leaves_portable, leaves_simd);
+    Ok(())
+}
+
+fn check<P: SlhDsaParams>() -> Result<()> {
+    let mut lcg = Lcg(0x51D5_A123);
+    let address = address();
+    let pk_seed = lcg.bytes(P::N);
+    check_hash::<P>(&mut lcg, &address)?;
+    check_wots::<P>(&mut lcg, &pk_seed, &address)?;
+    check_tree::<P>(&mut lcg, &pk_seed)?;
+    check_fors::<P>(&mut lcg, &pk_seed)?;
     Ok(())
 }
 

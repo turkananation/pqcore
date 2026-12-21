@@ -173,8 +173,11 @@ fn from_words(n: usize, words: &[u64], bytes: &mut [u8]) -> Result<()> {
     for (index, word) in words.iter().enumerate() {
         for offset in 0..8_usize {
             let shift = offset.wrapping_mul(8);
-            let byte = u8::try_from(word.wrapping_shr(u32::try_from(shift).unwrap_or(0)) & 0xFF)
-                .unwrap_or(0);
+            // Infallible branchless narrowing: `& 0xFF` fits a byte, and
+            // `u8::try_from` would branch on the secret-derived value.
+            let byte = word
+                .wrapping_shr(u32::try_from(shift).unwrap_or(0))
+                .to_le_bytes()[0];
             if let Some(slot) = bytes.get_mut(index.wrapping_mul(8).wrapping_add(offset)) {
                 *slot = byte;
             }
@@ -227,9 +230,9 @@ impl HqcKernel for PortableHqcKernel {
         for position in 0..n {
             let source = position.wrapping_add(offset).checked_rem(n).unwrap_or(0);
             let bit = crate::poly::get_bit(input, source);
-            if bit == 1 {
-                crate::poly::set_bit(out, position)?;
-            }
+            // Branchless set: `out` starts zeroed and `bit` is 0 or 1.
+            let byte = out.get_mut(position / 8).ok_or_else(length_error)?;
+            *byte |= bit.wrapping_shl(u32::try_from(position % 8).unwrap_or(0));
         }
         Ok(())
     }

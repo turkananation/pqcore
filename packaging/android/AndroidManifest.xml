@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.pqcore">
+    <!-- getrandom(2) is used on API 28+; /dev/urandom below that. -->
+    <uses-sdk android:minSdkVersion="28" />
+    <application android:extractNativeLibs="false" />
+</manifest>

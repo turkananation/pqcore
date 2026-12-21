@@ -16,6 +16,9 @@ use std::hint::black_box;
 use std::process::ExitCode;
 
 use pqcore_hash::{Sha3_256, Shake256, hmac_sha256};
+use pqcore_hqc::{Hqc128, HqcKernel, HqcParams, PortableHqcKernel};
+use pqcore_hqc_simd::SimdHqcKernel;
+use pqcore_hw_backend::mlkem::{HwMlKemKernel, SoftwareMlKemAccelerator};
 use pqcore_math::MlKemKernel;
 use pqcore_math::mlkem::{Poly as KemPoly, inv_ntt as kem_inv_ntt, ntt as kem_ntt, sample_cbd};
 use pqcore_mldsa::MlDsaKernel;
@@ -32,7 +35,7 @@ use pqcore_mlkem::{MlKem512, MlKem512Ciphertext};
 use pqcore_mlkem_simd::SimdMlKemKernel;
 use pqcore_slhdsa::SlhDsaSha2_128f;
 use pqcore_slhdsa::address::{Address as SlhDsaAddress, AddressType as SlhDsaAddressType};
-use pqcore_slhdsa::kernel::{PortableSlhDsaKernel, SlhDsaKernel as _};
+use pqcore_slhdsa::kernel::{PortableSlhDsaKernel, SlhDsaKernel as _, WotsChainBatch};
 use pqcore_slhdsa_simd::SimdSlhDsaKernel;
 use pqcore_types::Result;
 use pqcore_types::error::Error;
@@ -85,6 +88,42 @@ fn dsa_poly(seed: u32) -> Poly {
         *slot = i32::try_from(value % u32::try_from(Q_I32).unwrap_or(1)).unwrap_or(0);
     }
     poly
+}
+
+fn hqc_counts(kernel: &impl HqcKernel, variant: u32) -> Result<()> {
+    let n = Hqc128::N;
+    let vector_bytes = n.div_ceil(8);
+    let left = fill(variant.wrapping_add(1), vector_bytes);
+    let right = fill(variant.wrapping_add(2), vector_bytes);
+    let mut product = vec![0_u8; vector_bytes];
+    let mut field = [0_i32; 128];
+    for (index, slot) in field.iter_mut().enumerate() {
+        *slot = i32::try_from(
+            index
+                .wrapping_mul(31)
+                .wrapping_add(usize::try_from(variant).unwrap_or(0)),
+        )
+        .unwrap_or(0);
+    }
+    let word = fill(variant.wrapping_add(3), Hqc128::N2_BYTES);
+    let received = fill(variant.wrapping_add(4), Hqc128::N1);
+    let mut sums = [0_i32; 128];
+    let mut syndromes = [0_u8; 58];
+    let syndrome_length = Hqc128::T1.wrapping_mul(2);
+    measure(|| -> Result<()> {
+        kernel.mul(n, &mut product, &left, &right)?;
+        kernel.xor_assign(&mut product, &right)?;
+        kernel.rotate(n, &mut product, &left, 1234)?;
+        kernel.hadamard(&mut field)?;
+        kernel.rm_expand_sum(&word, &mut sums)?;
+        kernel.rs_syndromes(
+            &received,
+            syndromes.get_mut(..syndrome_length).unwrap_or_default(),
+            Hqc128::T1,
+        )
+    })?;
+    black_box(product[0]);
+    Ok(())
 }
 
 fn run(scenario: &str, variant: u32) -> Result<()> {
@@ -269,16 +308,16 @@ fn run(scenario: &str, variant: u32) -> Result<()> {
             address.set_type_and_clear(SlhDsaAddressType::WotsHash);
             address.set_key_pair(1);
             let mut outputs = [0_u8; 64];
-            measure(|| -> Result<()> {
-                PortableSlhDsaKernel::new().wots_chain_batch::<SlhDsaSha2_128f>(
-                    &inputs,
-                    &chains,
-                    &starts,
-                    &steps,
-                    &pk_seed,
-                    &address,
-                    &mut outputs,
-                )
+            let mut batch = WotsChainBatch {
+                inputs: &inputs,
+                chains: &chains,
+                starts: &starts,
+                steps: &steps,
+                outputs: &mut outputs,
+            };
+            measure(|| {
+                PortableSlhDsaKernel::new()
+                    .wots_chain_batch::<SlhDsaSha2_128f>(&pk_seed, &address, &mut batch)
             })?;
             black_box(outputs);
         }
@@ -292,19 +331,38 @@ fn run(scenario: &str, variant: u32) -> Result<()> {
             address.set_type_and_clear(SlhDsaAddressType::WotsHash);
             address.set_key_pair(1);
             let mut outputs = [0_u8; 64];
-            measure(|| -> Result<()> {
-                SimdSlhDsaKernel::new().wots_chain_batch::<SlhDsaSha2_128f>(
-                    &inputs,
-                    &chains,
-                    &starts,
-                    &steps,
-                    &pk_seed,
-                    &address,
-                    &mut outputs,
-                )
+            let mut batch = WotsChainBatch {
+                inputs: &inputs,
+                chains: &chains,
+                starts: &starts,
+                steps: &steps,
+                outputs: &mut outputs,
+            };
+            measure(|| {
+                SimdSlhDsaKernel::new()
+                    .wots_chain_batch::<SlhDsaSha2_128f>(&pk_seed, &address, &mut batch)
             })?;
             black_box(outputs);
         }
+        "mlkem-hw-kernel" => {
+            let kernel = HwMlKemKernel::new(SoftwareMlKemAccelerator::new());
+            let mut poly = kem_poly(variant);
+            let other = kem_poly(variant.wrapping_add(5));
+            let mut accumulator = [0_u16; 256];
+            let cbd_bytes = fill(variant.wrapping_add(6), 128);
+            measure(|| -> Result<()> {
+                kernel.ntt(&mut poly)?;
+                kernel.inv_ntt(&mut poly)?;
+                kernel.base_mul_add(&mut accumulator, &poly, &other)?;
+                kernel.reduce(&mut accumulator)?;
+                kernel.add_assign(&mut accumulator, &other)?;
+                kernel.sub_assign(&mut accumulator, &other)?;
+                kernel.sample_cbd(&cbd_bytes, 2, &mut accumulator)
+            })?;
+            black_box(accumulator[0]);
+        }
+        "hqc-kernel" => hqc_counts(&PortableHqcKernel::new(), variant)?,
+        "hqc-simd-kernel" => hqc_counts(&SimdHqcKernel::new(), variant)?,
         _ => return Err(Error::invalid_argument(DETAIL_SCENARIO)),
     }
     Ok(())

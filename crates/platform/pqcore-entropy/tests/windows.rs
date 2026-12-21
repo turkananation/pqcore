@@ -26,10 +26,14 @@ fn windows_callback_fills_and_propagates_errors() -> Result<()> {
     assert_eq!(out.last().copied(), Some(23));
 
     let mut failing = WindowsCsprng::new(failing_callback);
-    let mut blocked = [0_u8; 8];
+    let mut blocked = [0xAA_u8; 8];
     assert_eq!(
         failing.fill(&mut blocked).err().map(|error| error.code()),
         Some(ErrorCode::EntropyFailure)
+    );
+    assert!(
+        blocked.iter().all(|byte| *byte == 0),
+        "failed Windows entropy must zeroize the output"
     );
     Ok(())
 }

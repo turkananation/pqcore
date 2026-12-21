@@ -82,4 +82,6 @@ const _: () = assert!(PQCORE_ENTROPY_FAILURE == ErrorCode::EntropyFailure.status
 const _: () = assert!(PQCORE_AUTHENTICATION_FAILED == ErrorCode::AuthenticationFailed.status());
 const _: () = assert!(PQCORE_INTERNAL == ErrorCode::Internal.status());
 const _: () = assert!(core::mem::size_of::<PqcoreError>() == 8);
+const _: () = assert!(core::mem::align_of::<PqcoreError>() == 4);
+const _: () = assert!(core::mem::offset_of!(PqcoreError, code) == 0);
 const _: () = assert!(core::mem::offset_of!(PqcoreError, detail) == 4);

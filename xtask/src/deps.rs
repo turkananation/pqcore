@@ -131,7 +131,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     ("pqcore-mlkem-simd", &["pqcore-types", "pqcore-math"]),
-    ("pqcore-hqc-simd", &["pqcore-types", "pqcore-secret", "pqcore-hqc"]),
+    (
+        "pqcore-hqc-simd",
+        &["pqcore-types", "pqcore-secret", "pqcore-hqc"],
+    ),
     ("pqcore-mldsa-simd", &["pqcore-types", "pqcore-mldsa"]),
     ("pqcore-slhdsa-simd", &["pqcore-types", "pqcore-slhdsa"]),
     (

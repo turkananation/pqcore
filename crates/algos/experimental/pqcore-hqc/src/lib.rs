@@ -135,13 +135,20 @@ fn keygen_typed<const PK: usize>(
     shape: Shape,
     seed: &[u8; 32],
 ) -> Result<(EncapsulationKey<PK>, SecretBytes<32>)> {
+    keygen_typed_with_kernel(&PortableHqcKernel::new(), shape, seed)
+}
+
+fn keygen_typed_with_kernel<const PK: usize, K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    seed: &[u8; 32],
+) -> Result<(EncapsulationKey<PK>, SecretBytes<32>)> {
     if shape.pk_bytes != PK || shape.sk_bytes != 32 {
         return Err(Error::internal(DETAIL_LENGTH));
     }
     let mut ek = [0_u8; PK];
     let mut dk = [0_u8; 32];
-    let kernel = PortableHqcKernel::new();
-    let result = kem::keygen_derand(&kernel, shape, seed, &mut ek, &mut dk);
+    let result = kem::keygen_derand(kernel, shape, seed, &mut ek, &mut dk);
     let secret = SecretBytes::from_array(dk);
     zeroize_volatile(&mut dk);
     match result {
@@ -159,14 +166,23 @@ fn encaps_typed<const PK: usize, const CT: usize, const MSG: usize>(
     message: &[u8; MSG],
     salt: &[u8; 16],
 ) -> Result<(Ciphertext<CT>, SecretBytes<32>)> {
+    encaps_typed_with_kernel(&PortableHqcKernel::new(), shape, ek, message, salt)
+}
+
+fn encaps_typed_with_kernel<const PK: usize, const CT: usize, const MSG: usize, K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    ek: &EncapsulationKey<PK>,
+    message: &[u8; MSG],
+    salt: &[u8; 16],
+) -> Result<(Ciphertext<CT>, SecretBytes<32>)> {
     if shape.pk_bytes != PK || shape.ct_bytes != CT || shape.k_bytes != MSG {
         return Err(Error::internal(DETAIL_LENGTH));
     }
     let mut ct = [0_u8; CT];
     let mut shared = [0_u8; 32];
-    let kernel = PortableHqcKernel::new();
     let result = kem::encaps_derand(
-        &kernel,
+        kernel,
         shape,
         ek.as_ref(),
         message,
@@ -190,16 +206,24 @@ fn decaps_typed<const CT: usize>(
     dk: &SecretBytes<32>,
     ciphertext: &Ciphertext<CT>,
 ) -> Result<SecretBytes<32>> {
+    decaps_typed_with_kernel(&PortableHqcKernel::new(), shape, dk, ciphertext)
+}
+
+fn decaps_typed_with_kernel<const CT: usize, K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    dk: &SecretBytes<32>,
+    ciphertext: &Ciphertext<CT>,
+) -> Result<SecretBytes<32>> {
     if shape.ct_bytes != CT {
         return Err(Error::internal(DETAIL_LENGTH));
     }
     let mut shared = [0_u8; 32];
-    let kernel = PortableHqcKernel::new();
     let seed: &[u8; 32] = dk
         .as_secret_slice()
         .try_into()
         .map_err(|_| Error::invalid_length(DETAIL_LENGTH))?;
-    let result = kem::decaps(&kernel, shape, seed, ciphertext.as_ref(), &mut shared);
+    let result = kem::decaps(kernel, shape, seed, ciphertext.as_ref(), &mut shared);
     let secret = SecretBytes::from_array(shared);
     zeroize_volatile(&mut shared);
     result.map(|()| secret)
@@ -255,6 +279,54 @@ macro_rules! hqc_parameter_set {
             /// failures.
             pub fn decaps(dk: &SecretBytes<32>, ciphertext: &$ct_alias) -> Result<SecretBytes<32>> {
                 decaps_typed($shape, dk, ciphertext)
+            }
+
+            /// Kernel-parameterized deterministic key generation.
+            ///
+            /// Backend hook: returns exactly the bytes of
+            /// [`keygen_derand`](Self::keygen_derand) when `kernel` is the
+            /// portable reference.
+            ///
+            /// # Errors
+            ///
+            /// Propagates internal hash or kernel failures.
+            #[doc(hidden)]
+            pub fn keygen_derand_with_kernel<K: HqcKernel>(
+                kernel: &K,
+                seed: &[u8; 32],
+            ) -> Result<($ek, SecretBytes<32>)> {
+                keygen_typed_with_kernel::<$pk, K>(kernel, $shape, seed)
+            }
+
+            /// Kernel-parameterized deterministic encapsulation.
+            ///
+            /// # Errors
+            ///
+            /// Rejects a malformed encapsulation key or propagates kernel
+            /// failures.
+            #[doc(hidden)]
+            pub fn encaps_derand_with_kernel<K: HqcKernel>(
+                kernel: &K,
+                ek: &$ek,
+                message: &[u8; $msg],
+                salt: &[u8; 16],
+            ) -> Result<($ct_alias, SecretBytes<32>)> {
+                encaps_typed_with_kernel::<$pk, $ct, $msg, K>(kernel, $shape, ek, message, salt)
+            }
+
+            /// Kernel-parameterized decapsulation.
+            ///
+            /// # Errors
+            ///
+            /// Rejects an invalid decapsulation key or propagates kernel
+            /// failures.
+            #[doc(hidden)]
+            pub fn decaps_with_kernel<K: HqcKernel>(
+                kernel: &K,
+                dk: &SecretBytes<32>,
+                ciphertext: &$ct_alias,
+            ) -> Result<SecretBytes<32>> {
+                decaps_typed_with_kernel::<$ct, K>(kernel, $shape, dk, ciphertext)
             }
 
             /// Validates an encapsulation key encoding.

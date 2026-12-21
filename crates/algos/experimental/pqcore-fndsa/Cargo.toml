@@ -16,6 +16,10 @@ description = "FN-DSA (FIPS 206 draft, Falcon) experimental implementation for P
 name = "pqcore_fndsa"
 path = "src/lib.rs"
 
+[[bench]]
+name = "fndsa"
+harness = false
+
 [dependencies]
 pqcore-types.workspace = true
 pqcore-hash.workspace = true

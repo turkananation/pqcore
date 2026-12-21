@@ -1,0 +1,649 @@
+//! Durable state, reserve-before-sign, and stateful signing for HSS/LMS.
+//!
+//! The irrecoverable state of a stateful HBS key is the index vector. Tree
+//! contents and authentication paths are recomputable from the key seeds, so
+//! this module journals only the authoritative index vector plus a generation
+//! counter. [`Journal::reserve`] writes and syncs the *next* index through
+//! [`StateStore::advance`] before returning a [`ReservedIndex`]; a signature is
+//! only released after that reservation succeeded.
+//!
+//! The typestate makes "sign without reservation" unrepresentable:
+//! [`ReservedIndex`] has private fields, no public constructor, and is neither
+//! `Clone` nor `Copy`.
+
+use pqcore_ct::eq_bytes;
+use pqcore_hash::hmac_sha256;
+use pqcore_secret::{SecretBytes, zeroize_volatile};
+use pqcore_types::error::{Error, Result};
+use pqcore_types::traits::{Rbg, StateStore};
+
+use crate::hss::{self, HssSpec, MAX_LEVELS};
+use crate::kernel::{LmsKernel, PortableLmsKernel};
+use crate::lms;
+use crate::params::LmsSpec;
+use crate::util::{put, slice, u32_be};
+
+/// Journal magic.
+pub const MAGIC: [u8; 8] = *b"PQC-HBS1";
+/// Journal format version.
+pub const VERSION: u16 = 1;
+/// Encoded journal record length.
+pub const RECORD_BYTES: usize = 8 + 2 + 4 + 32 + 8 + 1 + 32 + 32;
+/// Parameter identifier for LMS/HSS records.
+pub const PARAMS_LMS: u32 = 1;
+
+const TAG_OFFSET: usize = RECORD_BYTES - 32;
+const DETAIL_STATE: u32 = 0x0260;
+const DETAIL_EXHAUSTED: u32 = 0x0261;
+const DETAIL_STORE: u32 = 0x0262;
+const DETAIL_TAG: u32 = 0x0263;
+const DETAIL_RESERVATION: u32 = 0x0264;
+
+/// Authoritative HSS index vector with per-level exhaustion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LevelCounter {
+    index: [u32; MAX_LEVELS],
+    heights: [u32; MAX_LEVELS],
+    levels: usize,
+}
+
+impl LevelCounter {
+    /// Creates the zero counter.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an empty or over-long level list and heights outside `1..=25`.
+    pub fn new(levels: usize, heights: &[u32]) -> Result<Self> {
+        if levels == 0 || levels > MAX_LEVELS || heights.len() != levels {
+            return Err(Error::invalid_argument(DETAIL_STATE));
+        }
+        let mut height_array = [0_u32; MAX_LEVELS];
+        for (slot, height) in height_array.iter_mut().zip(heights.iter()) {
+            if !(1..=25).contains(height) {
+                return Err(Error::invalid_argument(DETAIL_STATE));
+            }
+            *slot = *height;
+        }
+        Ok(Self {
+            index: [0; MAX_LEVELS],
+            heights: height_array,
+            levels,
+        })
+    }
+
+    /// Rebuilds a counter from a durable index vector.
+    ///
+    /// # Errors
+    ///
+    /// Rejects any index at or beyond its tree capacity.
+    pub fn from_index(levels: usize, heights: &[u32], index: &[u32; MAX_LEVELS]) -> Result<Self> {
+        let counter = Self::new(levels, heights)?;
+        for level in 0..levels {
+            let value = index.get(level).copied().unwrap_or(0);
+            let height = counter.heights.get(level).copied().unwrap_or(0);
+            if u64::from(value) >= 1_u64.checked_shl(height).unwrap_or(0) {
+                return Err(Error::out_of_range(DETAIL_STATE));
+            }
+        }
+        Ok(Self {
+            index: *index,
+            heights: counter.heights,
+            levels,
+        })
+    }
+
+    /// Current next-unused index vector.
+    pub const fn index(&self) -> &[u32; MAX_LEVELS] {
+        &self.index
+    }
+
+    /// Number of levels.
+    pub const fn levels(&self) -> usize {
+        self.levels
+    }
+
+    /// Returns the next index vector with carry from the bottom level.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::InvalidState`] once the whole hierarchy is
+    /// exhausted; counters never wrap.
+    ///
+    /// [`ErrorCode::InvalidState`]: pqcore_types::ErrorCode::InvalidState
+    pub fn next(&self) -> Result<Self> {
+        let mut next = *self;
+        let mut level = self.levels;
+        loop {
+            if level == 0 {
+                return Err(Error::invalid_state(DETAIL_EXHAUSTED));
+            }
+            let position = level.wrapping_sub(1);
+            let value = next.index.get(position).copied().unwrap_or(0);
+            let capacity = 1_u32
+                .checked_shl(next.heights.get(position).copied().unwrap_or(0))
+                .unwrap_or(0);
+            let incremented = value.checked_add(1).ok_or(Error::overflow(DETAIL_STATE))?;
+            if incremented < capacity {
+                if let Some(slot) = next.index.get_mut(position) {
+                    *slot = incremented;
+                }
+                return Ok(next);
+            }
+            if let Some(slot) = next.index.get_mut(position) {
+                *slot = 0;
+            }
+            level = position;
+        }
+    }
+}
+
+/// HMAC-tagged journal record.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct StateRecord {
+    /// Parameter identifier (1 for LMS/HSS).
+    pub params: u32,
+    /// Key identity.
+    pub key_id: [u8; 32],
+    /// Monotonic generation.
+    pub generation: u64,
+    /// Number of levels.
+    pub levels: u8,
+    /// Index vector.
+    pub index: [u32; MAX_LEVELS],
+}
+
+impl StateRecord {
+    /// Encodes the record and appends an HMAC-SHA-256 tag with `device_key`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates HMAC failures.
+    pub fn encode(&self, device_key: &[u8], out: &mut [u8; RECORD_BYTES]) -> Result<()> {
+        put(out, 0, &MAGIC);
+        put(out, 8, &VERSION.to_be_bytes());
+        put(out, 10, &self.params.to_be_bytes());
+        put(out, 14, &self.key_id);
+        put(out, 46, &self.generation.to_be_bytes());
+        put(out, 54, &[self.levels]);
+        for (level, value) in self.index.iter().enumerate() {
+            let offset = 55_usize.saturating_add(level.saturating_mul(4));
+            put(out, offset, &value.to_be_bytes());
+        }
+        let header = out
+            .get(..TAG_OFFSET)
+            .ok_or(Error::internal(DETAIL_STATE))?;
+        let tag = hmac_sha256(device_key, header)?;
+        put(out, TAG_OFFSET, &tag);
+        Ok(())
+    }
+
+    /// Decodes and authenticates a record.
+    ///
+    /// # Errors
+    ///
+    /// Rejects wrong lengths, magic, version, level counts, and tags.
+    pub fn decode(bytes: &[u8], device_key: &[u8]) -> Result<Self> {
+        if bytes.len() != RECORD_BYTES {
+            return Err(Error::invalid_length(DETAIL_STATE));
+        }
+        if slice(bytes, 0, 8) != Some(&MAGIC[..]) {
+            return Err(Error::invalid_argument(DETAIL_STATE));
+        }
+        let version = crate::util::u16_be(bytes, 8);
+        if version != VERSION {
+            return Err(Error::unsupported(DETAIL_STATE));
+        }
+        let header = slice(bytes, 0, TAG_OFFSET).ok_or(Error::internal(DETAIL_STATE))?;
+        let tag = hmac_sha256(device_key, header)?;
+        let stored = slice(bytes, TAG_OFFSET, 32).ok_or(Error::internal(DETAIL_STATE))?;
+        if !eq_bytes(&tag, stored) {
+            return Err(Error::new(
+                pqcore_types::ErrorCode::IntegrityFailed,
+                DETAIL_TAG,
+            ));
+        }
+        let key_slice = slice(bytes, 14, 32).ok_or(Error::internal(DETAIL_STATE))?;
+        let key_id: [u8; 32] = key_slice
+            .try_into()
+            .map_err(|_| Error::internal(DETAIL_STATE))?;
+        let generation = slice(bytes, 46, 8)
+            .and_then(|value| <[u8; 8]>::try_from(value).ok())
+            .map(u64::from_be_bytes)
+            .ok_or(Error::internal(DETAIL_STATE))?;
+        let levels = bytes.get(54).copied().unwrap_or(0);
+        let mut index = [0_u32; MAX_LEVELS];
+        for (level, slot) in index.iter_mut().enumerate() {
+            *slot = u32_be(bytes, 55_usize.saturating_add(level.saturating_mul(4)));
+        }
+        Ok(Self {
+            params: u32_be(bytes, 10),
+            key_id,
+            generation,
+            levels,
+            index,
+        })
+    }
+}
+
+impl core::fmt::Debug for StateRecord {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("StateRecord")
+            .field("params", &self.params)
+            .field("generation", &self.generation)
+            .field("levels", &self.levels)
+            .field("index", &self.index)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A reservation that has already been made durable.
+///
+/// No public constructor, not `Clone`, not `Copy`: the only way to obtain one
+/// is [`Journal::reserve`], and consuming it is the only way to sign.
+#[must_use]
+pub struct ReservedIndex {
+    index: [u32; MAX_LEVELS],
+    levels: usize,
+    generation: u64,
+    params: u32,
+}
+
+impl ReservedIndex {
+    /// Reserved index vector (the value the signature must use).
+    pub const fn index(&self) -> &[u32; MAX_LEVELS] {
+        &self.index
+    }
+
+    /// Number of levels.
+    pub const fn levels(&self) -> usize {
+        self.levels
+    }
+
+    /// Durable generation this reservation belongs to.
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Parameter identifier.
+    pub const fn params(&self) -> u32 {
+        self.params
+    }
+}
+
+impl core::fmt::Debug for ReservedIndex {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ReservedIndex")
+            .field("index", &self.index)
+            .field("generation", &self.generation)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Two-slot-style journal over any [`StateStore`].
+///
+/// The store owns the physical slots; this type owns the compare-and-swap
+/// discipline: it only advances from the exact bytes it last observed, and it
+/// never accepts a record with a lower generation.
+pub struct Journal<S: StateStore> {
+    store: S,
+    device_key: SecretBytes<32>,
+    durable: StateRecord,
+    expected: [u8; RECORD_BYTES],
+    counter: LevelCounter,
+}
+
+impl<S: StateStore> Journal<S> {
+    /// Opens an existing journal.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unreadable, unauthenticated, or mismatched record.
+    pub fn open(
+        mut store: S,
+        params: u32,
+        key_id: &[u8; 32],
+        device_key: &[u8; 32],
+        heights: &[u32],
+    ) -> Result<Self> {
+        let mut bytes = [0_u8; RECORD_BYTES];
+        let length = store.read(&mut bytes)?;
+        if length != RECORD_BYTES {
+            return Err(Error::not_initialized(DETAIL_STORE));
+        }
+        let record = StateRecord::decode(&bytes, device_key)?;
+        if record.params != params || &record.key_id != key_id {
+            return Err(Error::invalid_state(DETAIL_STATE));
+        }
+        let levels = usize::from(record.levels);
+        let counter = LevelCounter::from_index(levels, heights, &record.index)?;
+        Ok(Self {
+            store,
+            device_key: SecretBytes::from_array(*device_key),
+            durable: record,
+            expected: bytes,
+            counter,
+        })
+    }
+
+    /// Provisions a fresh journal into an empty store.
+    ///
+    /// The store must report zero bytes for an empty state and accept an empty
+    /// `expected` slice as "no prior record".
+    ///
+    /// # Errors
+    ///
+    /// Rejects a non-empty store or a failed write.
+    pub fn provision(
+        mut store: S,
+        params: u32,
+        key_id: &[u8; 32],
+        device_key: &[u8; 32],
+        heights: &[u32],
+    ) -> Result<Self> {
+        let counter = LevelCounter::new(heights.len(), heights)?;
+        let record = StateRecord {
+            params,
+            key_id: *key_id,
+            generation: 0,
+            levels: u8::try_from(heights.len()).map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
+            index: *counter.index(),
+        };
+        let mut encoded = [0_u8; RECORD_BYTES];
+        record.encode(device_key, &mut encoded)?;
+        let mut probe = [0_u8; RECORD_BYTES];
+        let length = store.read(&mut probe)?;
+        if length != 0 {
+            return Err(Error::invalid_state(DETAIL_STORE));
+        }
+        store.advance(&[], &encoded)?;
+        Ok(Self {
+            store,
+            device_key: SecretBytes::from_array(*device_key),
+            durable: record,
+            expected: encoded,
+            counter,
+        })
+    }
+
+    /// Current durable generation.
+    pub const fn generation(&self) -> u64 {
+        self.durable.generation
+    }
+
+    /// Current durable next-unused index.
+    pub const fn index(&self) -> &[u32; MAX_LEVELS] {
+        self.counter.index()
+    }
+
+    /// Number of levels.
+    pub const fn levels(&self) -> usize {
+        self.counter.levels()
+    }
+
+    /// Returns the store.
+    pub fn into_store(self) -> S {
+        self.store
+    }
+
+    /// Durably advances the index and returns the reserved value.
+    ///
+    /// The returned index is the value that was durable *before* this call;
+    /// the store now holds its successor. If the store fails, no reservation
+    /// exists and the caller must not sign.
+    ///
+    /// # Errors
+    ///
+    /// Returns an exhaustion error at the end of the hierarchy or the store's
+    /// error when the write is not durable.
+    pub fn reserve(&mut self) -> Result<ReservedIndex> {
+        let reserved = self.counter;
+        let next = self.counter.next()?;
+        let generation = self
+            .durable
+            .generation
+            .checked_add(1)
+            .ok_or(Error::overflow(DETAIL_STATE))?;
+        let record = StateRecord {
+            params: self.durable.params,
+            key_id: self.durable.key_id,
+            generation,
+            levels: self.durable.levels,
+            index: *next.index(),
+        };
+        let mut encoded = [0_u8; RECORD_BYTES];
+        record.encode(self.device_key.as_secret_slice(), &mut encoded)?;
+        self.store.advance(&self.expected, &encoded)?;
+        self.expected = encoded;
+        self.durable = record;
+        self.counter = next;
+        Ok(ReservedIndex {
+            index: *reserved.index(),
+            levels: reserved.levels(),
+            generation,
+            params: self.durable.params,
+        })
+    }
+
+    /// Rejects an expected record that is not the durable one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::InvalidState`] on any mismatch.
+    ///
+    /// [`ErrorCode::InvalidState`]: pqcore_types::ErrorCode::InvalidState
+    pub fn check_expected(&self, expected: &[u8]) -> Result<()> {
+        if eq_bytes(expected, &self.expected) {
+            Ok(())
+        } else {
+            Err(Error::invalid_state(DETAIL_STATE))
+        }
+    }
+}
+
+/// Signer whose every signature consumes a durable reservation.
+pub trait StatefulSigner {
+    /// Signature output, usually `[u8]`.
+    type Signature: ?Sized;
+
+    /// Durably reserves the next index.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed when the state cannot be made durable.
+    fn reserve(&mut self) -> Result<ReservedIndex>;
+
+    /// Signs with a reservation and releases the signature.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a reservation from another journal or parameter set.
+    fn sign_reserved(
+        &mut self,
+        reserved: ReservedIndex,
+        message: &[u8],
+        out: &mut Self::Signature,
+    ) -> Result<()>;
+}
+
+/// Software HSS signer: durable journal plus per-level seeds and identifiers.
+pub struct HssSigner<S: StateStore, R: Rbg> {
+    journal: Journal<S>,
+    rbg: R,
+    spec: HssSpec,
+    ids: [[u8; 16]; MAX_LEVELS],
+    seeds: [SecretBytes<32>; MAX_LEVELS],
+}
+
+impl<S: StateStore, R: Rbg> HssSigner<S, R> {
+    /// Opens a signer over an existing journal.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a journal whose level count does not match `spec`.
+    pub fn open(
+        store: S,
+        rbg: R,
+        spec: HssSpec,
+        ids: [[u8; 16]; MAX_LEVELS],
+        seeds: [SecretBytes<32>; MAX_LEVELS],
+        key_id: &[u8; 32],
+        device_key: &[u8; 32],
+    ) -> Result<Self> {
+        let mut heights = [0_u32; MAX_LEVELS];
+        for level in 0..spec.levels() {
+            if let Some(slot) = heights.get_mut(level) {
+                *slot = spec.level(level)?.height;
+            }
+        }
+        let journal = Journal::open(
+            store,
+            PARAMS_LMS,
+            key_id,
+            device_key,
+            heights.get(..spec.levels()).ok_or(Error::invalid_argument(DETAIL_STATE))?,
+        )?;
+        if journal.levels() != spec.levels() {
+            return Err(Error::invalid_state(DETAIL_STATE));
+        }
+        Ok(Self {
+            journal,
+            rbg,
+            spec,
+            ids,
+            seeds,
+        })
+    }
+
+    /// Provisions a fresh signer into an empty store.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid specification or failed write.
+    pub fn provision(
+        store: S,
+        rbg: R,
+        spec: HssSpec,
+        ids: [[u8; 16]; MAX_LEVELS],
+        seeds: [SecretBytes<32>; MAX_LEVELS],
+        key_id: &[u8; 32],
+        device_key: &[u8; 32],
+    ) -> Result<Self> {
+        let mut heights = [0_u32; MAX_LEVELS];
+        for level in 0..spec.levels() {
+            if let Some(slot) = heights.get_mut(level) {
+                *slot = spec.level(level)?.height;
+            }
+        }
+        let journal = Journal::provision(
+            store,
+            PARAMS_LMS,
+            key_id,
+            device_key,
+            heights.get(..spec.levels()).ok_or(Error::invalid_argument(DETAIL_STATE))?,
+        )?;
+        Ok(Self {
+            journal,
+            rbg,
+            spec,
+            ids,
+            seeds,
+        })
+    }
+
+    /// Returns the journal generation.
+    pub const fn generation(&self) -> u64 {
+        self.journal.generation()
+    }
+
+    /// Returns the durable next-unused index.
+    pub const fn index(&self) -> &[u32; MAX_LEVELS] {
+        self.journal.index()
+    }
+
+    /// Returns the store.
+    pub fn into_store(self) -> S {
+        self.journal.into_store()
+    }
+
+    /// Signs one message and returns the encoded length.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed when the reservation cannot be made durable.
+    pub fn sign(&mut self, message: &[u8], out: &mut [u8]) -> Result<usize> {
+        let reserved = self.reserve()?;
+        self.sign_reserved(reserved, message, out)?;
+        hss::signature_bytes(&self.spec)
+    }
+}
+
+impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
+    type Signature = [u8];
+
+    fn reserve(&mut self) -> Result<ReservedIndex> {
+        self.journal.reserve()
+    }
+
+    fn sign_reserved(
+        &mut self,
+        reserved: ReservedIndex,
+        message: &[u8],
+        out: &mut [u8],
+    ) -> Result<()> {
+        if reserved.params() != PARAMS_LMS || reserved.levels() != self.spec.levels() {
+            return Err(Error::invalid_argument(DETAIL_RESERVATION));
+        }
+        let mut seed_refs: [&[u8]; MAX_LEVELS] = [&[]; MAX_LEVELS];
+        for level in 0..MAX_LEVELS {
+            if let Some(secret) = self.seeds.get(level) {
+                if let Some(slot) = seed_refs.get_mut(level) {
+                    *slot = secret.as_secret_slice();
+                }
+            }
+        }
+        let kernel = PortableLmsKernel::new();
+        let written = hss::sign(
+            &kernel,
+            &self.spec,
+            &self.ids,
+            &seed_refs,
+            reserved.index(),
+            &mut self.rbg,
+            message,
+            out,
+        )?;
+        if written > out.len() {
+            return Err(Error::internal(DETAIL_RESERVATION));
+        }
+        Ok(())
+    }
+}
+
+/// Signs one LMS-level message with a reservation.
+///
+/// # Errors
+///
+/// Rejects a multi-level reservation and propagates signing failures.
+pub fn sign_single_level<K: LmsKernel>(
+    kernel: &K,
+    spec: LmsSpec,
+    id: &[u8; 16],
+    seed: &[u8],
+    reserved: &ReservedIndex,
+    randomizer: &[u8],
+    message: &[u8],
+    out: &mut [u8],
+) -> Result<()> {
+    if reserved.levels() != 1 {
+        return Err(Error::invalid_argument(DETAIL_RESERVATION));
+    }
+    let index = reserved.index().first().copied().unwrap_or(0);
+    lms::sign(kernel, spec, id, seed, index, randomizer, message, out)
+}
+
+/// Zeroizes a reserved signature buffer on failure.
+pub fn discard(out: &mut [u8]) {
+    zeroize_volatile(out);
+}

@@ -8,7 +8,8 @@
 //! claiming a masked implementation. The [`mldsa`] module provides the
 //! analogous ML-DSA polynomial boundary, [`slhdsa`] provides the SLH-DSA
 //! hash/tree boundary, [`keccak`] provides the Keccak-f\[1600\] permutation
-//! boundary, and [`hqc`] provides the HQC vector/code boundary.
+//! boundary, [`hqc`] provides the HQC vector/code boundary, and [`mlkem`]
+//! provides the ML-KEM polynomial boundary.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -22,9 +23,11 @@
     clippy::indexing_slicing
 )]
 
+pub mod fndsa;
 pub mod hqc;
 pub mod keccak;
 pub mod mldsa;
+pub mod mlkem;
 pub mod slhdsa;
 
 use core::marker::PhantomData;

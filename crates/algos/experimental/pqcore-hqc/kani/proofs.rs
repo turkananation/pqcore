@@ -31,10 +31,10 @@ fn mul_by_monomial_rotates() {
     let mut left = [0_u8; 1];
     let mut right = [0_u8; 1];
     let mut out = [0_u8; 1];
-    set_bit(&mut left, position).expect("set");
-    set_bit(&mut right, amount).expect("set");
+    assert!(set_bit(&mut left, position).is_ok());
+    assert!(set_bit(&mut right, amount).is_ok());
     let kernel = PortableHqcKernel::new();
-    kernel.mul(N, &mut out, &left, &right).expect("mul");
+    assert!(kernel.mul(N, &mut out, &left, &right).is_ok());
     let expected = position.wrapping_add(amount).checked_rem(N).unwrap_or(0);
     for index in 0..N {
         assert_eq!(get_bit(&out, index), u8::from(index == expected));
@@ -47,7 +47,7 @@ fn truncate_bounds() {
     const BITS: usize = 5;
     let value: u8 = kani::any();
     let mut vector = [value; 1];
-    truncate_bits(&mut vector, BITS).expect("truncate");
+    assert!(truncate_bits(&mut vector, BITS).is_ok());
     for index in BITS..8 {
         assert_eq!(get_bit(&vector, index), 0);
     }
@@ -63,12 +63,12 @@ fn rotate_is_involution() {
     kani::assume(amount < N);
     let mut forward = [0_u8; 2];
     let mut backward = [0_u8; 2];
-    kernel
-        .rotate(N, &mut forward, &input, amount)
-        .expect("rotate");
-    kernel
-        .rotate(N, &mut backward, &forward, N.wrapping_sub(amount))
-        .expect("rotate");
+    assert!(kernel.rotate(N, &mut forward, &input, amount).is_ok());
+    assert!(
+        kernel
+            .rotate(N, &mut backward, &forward, N.wrapping_sub(amount))
+            .is_ok()
+    );
     // Bits at or beyond N are outside the vector and are not preserved.
     for index in 0..N {
         assert_eq!(get_bit(&backward, index), get_bit(&input, index));
@@ -80,7 +80,7 @@ fn rotate_is_involution() {
 fn write_support_exact_weight() {
     let mut vector = [0_u8; 2];
     let support = [3_u32, 9_u32];
-    crate::poly::write_support(&mut vector, &support, support.len()).expect("support");
+    assert!(crate::poly::write_support(&mut vector, &support, support.len()).is_ok());
     let weight: u32 = vector.iter().map(|byte| u32::from(byte.count_ones())).sum();
     assert_eq!(weight, 2);
 }

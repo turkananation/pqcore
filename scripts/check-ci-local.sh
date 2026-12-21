@@ -107,6 +107,8 @@ check_kani() {
         echo "-- cargo kani -p $crate"
         cargo kani -p "$crate"
     done
+    echo "-- cargo kani -p pqcore-hqc -Z stubbing"
+    cargo kani -p pqcore-hqc -Z stubbing
 }
 
 preflight

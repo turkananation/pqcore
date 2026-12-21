@@ -57,10 +57,14 @@ fn android_and_ios_callbacks_fill_and_propagate_errors() -> Result<()> {
     assert!(second.iter().all(|byte| *byte == 0xA5));
 
     let mut failing = AndroidCsprng::new(failing_callback);
-    let mut out = [0_u8; 16];
+    let mut out = [0xAA_u8; 16];
     assert_eq!(
         failing.fill(&mut out).err().map(|error| error.code()),
         Some(ErrorCode::EntropyFailure)
+    );
+    assert!(
+        out.iter().all(|byte| *byte == 0),
+        "failed Android entropy must zeroize the output"
     );
     Ok(())
 }
@@ -100,10 +104,14 @@ fn mixed_entropy_requires_both_sources_and_produces_output() -> Result<()> {
             fail: true,
         },
     );
-    let mut out = [0_u8; 32];
+    let mut out = [0xAA_u8; 32];
     assert_eq!(
         broken.fill(&mut out).err().map(|error| error.code()),
         Some(ErrorCode::EntropyFailure)
+    );
+    assert!(
+        out.iter().all(|byte| *byte == 0),
+        "failed mixed entropy must zeroize the output"
     );
     let mut empty = [];
     assert!(broken.fill(&mut empty).is_ok());

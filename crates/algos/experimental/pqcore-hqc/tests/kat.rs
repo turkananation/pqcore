@@ -235,14 +235,9 @@ fn parser_rejects_malformed_records() {
 /// Test-only port of the NIST AES-256-CTR DRBG used by the KAT generator.
 ///
 /// This mirrors `lib/nist-rng/rng.c` of the HQC reference implementation. Its
-/// inputs are public KAT seeds, so the style lints that the library forbids do
-/// not apply to this table-driven test scaffolding.
-#[allow(
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects,
-    clippy::unwrap_used,
-    clippy::expect_used
-)]
+/// inputs are public KAT seeds and it is written with the workspace's
+/// defensive style: no indexing, no unchecked arithmetic, no panicking
+/// conversions.
 mod drbg {
     const S_BOX: [u8; 256] = [
         0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab,
@@ -277,11 +272,11 @@ mod drbg {
     ];
 
     fn substitute(byte: u8) -> u8 {
-        S_BOX[usize::from(byte)]
+        S_BOX.get(usize::from(byte)).copied().unwrap_or(0)
     }
 
     fn xtime(byte: u8) -> u8 {
-        (byte << 1) ^ (0x1B & 0u8.wrapping_sub(byte >> 7))
+        byte.wrapping_shl(1) ^ (0x1B & 0u8.wrapping_sub(byte.wrapping_shr(7)))
     }
 
     fn mix_column(column: [u8; 4]) -> [u8; 4] {
@@ -298,20 +293,57 @@ mod drbg {
     fn expand_key(key: &[u8; 32]) -> [u32; 60] {
         let mut words = [0_u32; 60];
         for (slot, chunk) in words.iter_mut().zip(key.as_chunks::<4>().0.iter()) {
-            *slot = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            *slot = u32::from_be_bytes(*chunk);
         }
-        for index in 8..60 {
-            let mut temp = words[index - 1];
-            if index % 8 == 0 {
+        for index in 8_usize..60 {
+            let mut temp = words
+                .get(index.wrapping_sub(1))
+                .copied()
+                .unwrap_or_default();
+            let position = index.checked_rem(8).unwrap_or(0);
+            if position == 0 {
                 temp = temp.rotate_left(8);
                 temp = u32::from_be_bytes(temp.to_be_bytes().map(substitute));
-                temp ^= RCON[index / 8];
-            } else if index % 8 == 4 {
+                temp ^= RCON
+                    .get(index.checked_div(8).unwrap_or(0))
+                    .copied()
+                    .unwrap_or_default();
+            } else if position == 4 {
                 temp = u32::from_be_bytes(temp.to_be_bytes().map(substitute));
             }
-            words[index] = words[index - 8] ^ temp;
+            let earlier = words
+                .get(index.wrapping_sub(8))
+                .copied()
+                .unwrap_or_default();
+            if let Some(slot) = words.get_mut(index) {
+                *slot = earlier ^ temp;
+            }
         }
         words
+    }
+
+    fn shift_rows(state: [u8; 16]) -> [u8; 16] {
+        let [
+            a0,
+            a1,
+            a2,
+            a3,
+            a4,
+            a5,
+            a6,
+            a7,
+            a8,
+            a9,
+            a10,
+            a11,
+            a12,
+            a13,
+            a14,
+            a15,
+        ] = state;
+        [
+            a0, a5, a10, a15, a4, a9, a14, a3, a8, a13, a2, a7, a12, a1, a6, a11,
+        ]
     }
 
     fn encrypt_block(key: &[u8; 32], block: &[u8; 16]) -> [u8; 16] {
@@ -319,30 +351,30 @@ mod drbg {
         let mut state = *block;
         let add_round_key = |state: &mut [u8; 16], round: usize| {
             for (index, byte) in state.iter_mut().enumerate() {
-                let word = round_keys[round * 4 + index / 4];
-                *byte ^= word.to_be_bytes()[index % 4];
+                let word = round_keys
+                    .get(round.wrapping_mul(4).wrapping_add(index.wrapping_div(4)))
+                    .copied()
+                    .unwrap_or_default();
+                let position = index.checked_rem(4).unwrap_or(0);
+                *byte ^= word
+                    .to_be_bytes()
+                    .get(position)
+                    .copied()
+                    .unwrap_or_default();
             }
         };
         add_round_key(&mut state, 0);
         for round in 1..14 {
             state = state.map(substitute);
-            let shifted = [
-                state[0], state[5], state[10], state[15], state[4], state[9], state[14], state[3],
-                state[8], state[13], state[2], state[7], state[12], state[1], state[6], state[11],
-            ];
-            state = shifted;
+            state = shift_rows(state);
             for column in state.as_chunks_mut::<4>().0.iter_mut() {
-                let mixed = mix_column([column[0], column[1], column[2], column[3]]);
+                let mixed = mix_column(*column);
                 column.copy_from_slice(&mixed);
             }
             add_round_key(&mut state, round);
         }
         state = state.map(substitute);
-        let shifted = [
-            state[0], state[5], state[10], state[15], state[4], state[9], state[14], state[3],
-            state[8], state[13], state[2], state[7], state[12], state[1], state[6], state[11],
-        ];
-        state = shifted;
+        state = shift_rows(state);
         add_round_key(&mut state, 14);
         state
     }
@@ -419,7 +451,7 @@ mod drbg {
         fn aes256_matches_the_fips_197_vector() {
             let mut key = [0_u8; 32];
             for (index, byte) in key.iter_mut().enumerate() {
-                *byte = u8::try_from(index).unwrap();
+                *byte = u8::try_from(index).unwrap_or(0);
             }
             let block = [
                 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD,
