@@ -19,6 +19,10 @@ pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
 pqcore-mlkem-simd = { path = "../../crates/simd/pqcore-mlkem-simd" }
 pqcore-mldsa-simd = { path = "../../crates/simd/pqcore-mldsa-simd" }
 pqcore-hw-backend = { path = "../../crates/platform/pqcore-hw-backend" }
+pqcore-lms = { path = "../../crates/algos/pqcore-lms" }
+pqcore-xmss = { path = "../../crates/algos/pqcore-xmss" }
+pqcore-lms-simd = { path = "../../crates/simd/pqcore-lms-simd" }
+pqcore-xmss-simd = { path = "../../crates/simd/pqcore-xmss-simd" }
 
 [profile.release]
 opt-level = 3

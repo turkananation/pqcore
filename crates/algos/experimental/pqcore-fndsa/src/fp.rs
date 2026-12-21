@@ -110,18 +110,35 @@ fn i128_to_i64_saturating(value: i128) -> i64 {
 }
 
 /// Addition (`x + y`), saturating on overflow.
+///
+/// Branchless: the overflow mask and the saturated value are selected with
+/// bitwise operations so the result never depends on a conditional jump.
 pub fn fp_add(x: Fp, y: Fp) -> Fp {
-    x.saturating_add(y)
+    let sum = x.wrapping_add(y);
+    let overflow = ((x ^ sum) & (y ^ sum)) >> 127;
+    let saturation = i128::MAX.wrapping_add(x >> 127);
+    (sum & !overflow) | (saturation & overflow)
 }
 
 /// Subtraction (`x - y`), saturating on overflow.
 pub fn fp_sub(x: Fp, y: Fp) -> Fp {
-    x.saturating_sub(y)
+    let difference = x.wrapping_sub(y);
+    let overflow = ((x ^ y) & (x ^ difference)) >> 127;
+    let saturation = i128::MAX.wrapping_add(x >> 127);
+    (difference & !overflow) | (saturation & overflow)
 }
 
-/// Negation.
+/// Negation, saturating `i128::MIN` to `i128::MAX`.
 pub fn fp_neg(x: Fp) -> Fp {
-    x.saturating_neg()
+    let negated = x.wrapping_neg();
+    let minimum = 0_i128.wrapping_sub(i128::from(x == i128::MIN));
+    (negated & !minimum) | (i128::MAX & minimum)
+}
+
+/// Absolute value as an unsigned integer, branchless (including `MIN`).
+fn magnitude(x: Fp) -> u128 {
+    let mask = x >> 127;
+    u128::from_ne_bytes((x ^ mask).wrapping_sub(mask).to_ne_bytes())
 }
 
 /// Halves `x` (exact: one extra bit of precision is dropped with truncation
@@ -136,30 +153,28 @@ pub fn fp_double(x: Fp) -> Fp {
 }
 
 /// Multiplication with one round-to-nearest-even step at 64 fractional bits.
+///
+/// Branchless: rounding, overflow saturation and the final sign application
+/// are all mask selections.
 pub fn fp_mul(x: Fp, y: Fp) -> Fp {
-    let negative = (x < 0) ^ (y < 0);
-    let ux = x.unsigned_abs();
-    let uy = y.unsigned_abs();
-    let product = mul_u128(ux, uy);
+    let sign = (x ^ y) >> 127;
+    let product = mul_u128(magnitude(x), magnitude(y));
     let dropped = product.first().copied().unwrap_or(0);
-    let mut magnitude = u128::from(product.get(1).copied().unwrap_or(0))
+    let mut value = u128::from(product.get(1).copied().unwrap_or(0))
         | (u128::from(product.get(2).copied().unwrap_or(0)) << LIMB_BITS);
     let high = product.get(3).copied().unwrap_or(0);
-    let round_bit = dropped >> 63;
-    let sticky = (dropped & DROPPED_MASK) != 0;
-    let odd = magnitude & 1;
-    if round_bit == 1 && (sticky || odd == 1) {
-        magnitude = magnitude.wrapping_add(1);
-    }
-    if high != 0 || magnitude > i128::MAX as u128 {
-        return if negative { i128::MIN } else { i128::MAX };
-    }
-    let signed = i128::try_from(magnitude).unwrap_or(i128::MAX);
-    if negative {
-        signed.saturating_neg()
-    } else {
-        signed
-    }
+    let round_bit = u128::from(dropped >> 63);
+    let sticky = u128::from((dropped & DROPPED_MASK) != 0);
+    let odd = value & 1;
+    value = value.wrapping_add(round_bit & (sticky | odd));
+    let overflow = i128::from(high != 0) | i128::from(value > i128::MAX as u128);
+    let positive = i128::from_ne_bytes(value.to_ne_bytes());
+    let signed = (positive ^ sign).wrapping_sub(sign);
+    let saturated = i128::MAX.wrapping_add(sign & 1);
+    // The barrier stops the optimizer from turning the mask blend back into
+    // a conditional branch.
+    let overflow_mask = pqcore_ct::optimization_barrier(0_i128.wrapping_sub(overflow));
+    signed.wrapping_add(saturated.wrapping_sub(signed) & overflow_mask)
 }
 
 /// Squaring, same rounding as [`fp_mul`].

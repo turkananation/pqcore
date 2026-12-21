@@ -22,3 +22,6 @@ pqcore-mldsa-simd
 pqcore-slhdsa-simd
 pqcore-keccak-simd
 pqcore-hqc-simd
+pqcore-lms-simd
+pqcore-xmss-simd
+pqcore-fndsa-simd

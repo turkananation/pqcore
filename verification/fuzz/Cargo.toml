@@ -12,10 +12,12 @@ libfuzzer-sys = "=0.4.13"
 pqcore-ffi = { path = "../../crates/ffi/pqcore-ffi" }
 pqcore-hash = { path = "../../crates/core/pqcore-hash" }
 pqcore-hqc = { path = "../../crates/algos/experimental/pqcore-hqc" }
+pqcore-lms = { path = "../../crates/algos/pqcore-lms" }
 pqcore-math = { path = "../../crates/core/pqcore-math" }
 pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
 pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
 pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
+pqcore-xmss = { path = "../../crates/algos/pqcore-xmss" }
 
 [[bin]]
 name = "hash_sponge"
@@ -111,6 +113,41 @@ bench = false
 [[bin]]
 name = "ffi_pointers"
 path = "fuzz_targets/ffi_pointers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lms_verify"
+path = "fuzz_targets/lms_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hss_verify"
+path = "fuzz_targets/hss_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xmss_verify"
+path = "fuzz_targets/xmss_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xmssmt_verify"
+path = "fuzz_targets/xmssmt_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hbs_state_decode"
+path = "fuzz_targets/hbs_state_decode.rs"
 test = false
 doc = false
 bench = false

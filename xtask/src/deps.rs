@@ -128,6 +128,9 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "pqcore-mldsa",
             "pqcore-slhdsa",
             "pqcore-hqc",
+            "pqcore-fndsa",
+            "pqcore-lms",
+            "pqcore-xmss",
         ],
     ),
     ("pqcore-mlkem-simd", &["pqcore-types", "pqcore-math"]),
@@ -136,7 +139,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
         &["pqcore-types", "pqcore-secret", "pqcore-hqc"],
     ),
     ("pqcore-mldsa-simd", &["pqcore-types", "pqcore-mldsa"]),
+    ("pqcore-fndsa-simd", &["pqcore-types", "pqcore-fndsa"]),
     ("pqcore-slhdsa-simd", &["pqcore-types", "pqcore-slhdsa"]),
+    ("pqcore-lms-simd", &["pqcore-types", "pqcore-lms"]),
+    ("pqcore-xmss-simd", &["pqcore-types", "pqcore-xmss"]),
     (
         "pqcore-keccak-simd",
         &["pqcore-types", "pqcore-hash", "pqcore-secret"],
@@ -171,7 +177,9 @@ fn manifest_path(name: &str) -> String {
         "pqcore-ffi" => format!("crates/ffi/{name}/Cargo.toml"),
         "pqcore-ref" | "pqcore-vectors" => format!("crates/tools/{name}/Cargo.toml"),
         "pqcore-mlkem-simd" | "pqcore-mldsa-simd" | "pqcore-slhdsa-simd" | "pqcore-keccak-simd"
-        | "pqcore-hqc-simd" => format!("crates/simd/{name}/Cargo.toml"),
+        | "pqcore-hqc-simd" | "pqcore-fndsa-simd" | "pqcore-lms-simd" | "pqcore-xmss-simd" => {
+            format!("crates/simd/{name}/Cargo.toml")
+        }
         _ => format!("crates/platform/{name}/Cargo.toml"),
     }
 }

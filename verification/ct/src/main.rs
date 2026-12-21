@@ -12,6 +12,12 @@ use std::process::ExitCode;
 
 use pqcore_ct::{eq_bytes, eq_mask_u8, lt_mask_u32, select_u8, select_u32};
 use pqcore_hash::{Sha3_256, Sha512, Shake256, hmac_sha256, hmac_sha512};
+use pqcore_fndsa::codec::{
+    comp_decode, comp_encode, modq_decode, modq_encode, trim_i8_decode, trim_i8_encode,
+};
+use pqcore_fndsa::fp::{Fp, fp_of};
+use pqcore_fndsa::hash::hash_to_point_ct;
+use pqcore_fndsa::kernel::{FnDsaKernel, PortableFnDsaKernel};
 use pqcore_hqc::{Hqc128, HqcKernel, HqcParams, PortableHqcKernel};
 use pqcore_hqc_simd::SimdHqcKernel;
 use pqcore_hw_backend::mldsa::{HwMlDsaKernel, SoftwareMlDsaAccelerator};
@@ -815,6 +821,111 @@ fn run_shake() -> Result<()> {
     Ok(())
 }
 
+
+/// Marks every byte of a word array as undefined while preserving its value.
+fn taint_words<T: Copy>(values: &mut [T]) {
+    let width = core::mem::size_of::<T>();
+    for value in values.iter_mut() {
+        let pointer = value as *mut T;
+        // SAFETY: `pointer` points to `width` writable bytes of the live
+        // element; the shim only issues a Valgrind client request.
+        unsafe { pqcore_ct_make_undefined(pointer.cast::<u8>(), width) };
+    }
+}
+
+/// Runs the FN-DSA kernel scenarios on secret-marked coefficients.
+fn run_fndsa_kernel() -> Result<()> {
+    let kernel = PortableFnDsaKernel;
+    let logn = 5_u32;
+    let n = 1_usize << logn;
+    let mut coefficients = [0_u16; 32];
+    let mut other_coefficients = [0_u16; 32];
+    for index in 0..n {
+        coefficients[index] = u16::try_from(index.wrapping_mul(7).wrapping_add(3) % 12_289).unwrap_or(0);
+        other_coefficients[index] = u16::try_from(index.wrapping_mul(11).wrapping_add(5) % 12_289).unwrap_or(0);
+    }
+    taint_words(coefficients.get_mut(..n).unwrap_or(&mut []));
+    taint_words(other_coefficients.get_mut(..n).unwrap_or(&mut []));
+    kernel.ntt(coefficients.get_mut(..n).unwrap_or(&mut []), logn)?;
+    kernel.inv_ntt(coefficients.get_mut(..n).unwrap_or(&mut []), logn)?;
+    kernel.poly_mul_ntt(
+        coefficients.get_mut(..n).unwrap_or(&mut []),
+        other_coefficients.get(..n).unwrap_or(&[]),
+        logn,
+    )?;
+
+    let mut values = [0 as Fp; 32];
+    let mut other_values = [0 as Fp; 32];
+    for index in 0..n {
+        values[index] = fp_of(i64::try_from(index).unwrap_or(0).wrapping_mul(11).wrapping_sub(5));
+        other_values[index] = fp_of(i64::try_from(index).unwrap_or(0).wrapping_mul(3).wrapping_add(1));
+    }
+    taint_words(values.get_mut(..n).unwrap_or(&mut []));
+    taint_words(other_values.get_mut(..n).unwrap_or(&mut []));
+    kernel.fft(values.get_mut(..n).unwrap_or(&mut []), logn)?;
+    kernel.ifft(values.get_mut(..n).unwrap_or(&mut []), logn)?;
+    kernel.poly_mul_fft(
+        values.get_mut(..n).unwrap_or(&mut []),
+        other_values.get(..n).unwrap_or(&[]),
+        logn,
+    )?;
+    kernel.add_assign(values.get_mut(..n).unwrap_or(&mut []), other_values.get(..n).unwrap_or(&[]))?;
+    kernel.sub_assign(values.get_mut(..n).unwrap_or(&mut []), other_values.get(..n).unwrap_or(&[]))?;
+
+    Ok(())
+}
+
+/// Runs the FN-DSA codec scenarios on secret-marked key material.
+fn run_fndsa_codec() -> Result<()> {
+    let mut f = [0_i8; 512];
+    for (index, slot) in f.iter_mut().enumerate() {
+        *slot = i8::try_from(i64::try_from(index).unwrap_or(0) % 40 - 20).unwrap_or(0);
+    }
+    taint_words(&mut f);
+    let mut f_encoded = [0_u8; 384];
+    let mut f_decoded = [0_i8; 512];
+    let encoded = trim_i8_encode(&mut f_encoded, &f, 6)?;
+    let _ = trim_i8_decode(&mut f_decoded, 6, f_encoded.get(..encoded).unwrap_or(&[]))?;
+
+    let mut h = [0_u16; 512];
+    for (index, slot) in h.iter_mut().enumerate() {
+        *slot = u16::try_from(index.wrapping_mul(17).wrapping_add(1) % 12_289).unwrap_or(0);
+    }
+    taint_words(&mut h);
+    let mut h_encoded = [0_u8; 896];
+    let mut h_decoded = [0_u16; 512];
+    let encoded = modq_encode(&mut h_encoded, &h)?;
+    let _ = modq_decode(&mut h_decoded, h_encoded.get(..encoded).unwrap_or(&[]))?;
+
+    // `comp` encoding is variable-length by construction (the byte count
+    // depends on coefficient magnitudes), so it is not claimed constant time
+    // on secret material. Public signature decoding stays untainted.
+    let mut signature = [0_i16; 64];
+    for (index, slot) in signature.iter_mut().enumerate() {
+        *slot = i16::try_from(i64::try_from(index).unwrap_or(0) * 13 - 400).unwrap_or(0);
+    }
+    let mut signature_encoded = [0_u8; 128];
+    let encoded = comp_encode(&mut signature_encoded, &signature)?;
+    let mut signature_decoded = [0_i16; 64];
+    let _ = comp_decode(
+        &mut signature_decoded,
+        signature_encoded.get(..encoded).unwrap_or(&[]),
+    )?;
+    Ok(())
+}
+
+/// Runs the constant-time SHAKE256 hash-to-point scenario.
+fn run_fndsa_hash() -> Result<()> {
+    let message = secret_bytes::<64>(0x42);
+    let mut hasher = Shake256::new()?;
+    hasher.update(&message)?;
+    let mut reader = hasher.finalize()?;
+    let mut point = [0_u16; 64];
+    let mut tmp = [0_u16; 128];
+    hash_to_point_ct(&mut reader, &mut point, &mut tmp)?;
+    Ok(())
+}
+
 fn run() -> Result<()> {
     let scenario = std::env::args().nth(1).unwrap_or_else(|| "all".to_owned());
     let run_all = scenario == "all";
@@ -931,6 +1042,15 @@ fn run() -> Result<()> {
     }
     if run_all || scenario == "hqc-hw-software" {
         run_hqc_hw_software()?;
+    }
+    if run_all || scenario == "fndsa-kernel" {
+        run_fndsa_kernel()?;
+    }
+    if run_all || scenario == "fndsa-codec" {
+        run_fndsa_codec()?;
+    }
+    if run_all || scenario == "fndsa-hash" {
+        run_fndsa_hash()?;
     }
     Ok(())
 }

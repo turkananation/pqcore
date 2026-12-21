@@ -99,10 +99,12 @@ dependencies = [
  "pqcore-ffi",
  "pqcore-hash",
  "pqcore-hqc",
+ "pqcore-lms",
  "pqcore-math",
  "pqcore-mldsa",
  "pqcore-mlkem",
  "pqcore-secret",
+ "pqcore-xmss",
 ]
 
 [[package]]
@@ -116,6 +118,16 @@ dependencies = [
 
 [[package]]
 name = "pqcore-hqc"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-lms"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
@@ -184,6 +196,16 @@ dependencies = [
 [[package]]
 name = "pqcore-types"
 version = "0.1.0"
+
+[[package]]
+name = "pqcore-xmss"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
 
 [[package]]
 name = "r-efi"

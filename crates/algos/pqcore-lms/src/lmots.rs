@@ -36,14 +36,14 @@ pub fn coef(s: &[u8], i: usize, w: u32) -> u8 {
         return 0;
     }
     let per_byte = 8_usize
-        .checked_div(w as usize)
+        .checked_div(usize::try_from(w).unwrap_or(1))
         .unwrap_or(1)
         .max(1);
     let byte_index = i.checked_div(per_byte).unwrap_or(0);
     let position = i.checked_rem(per_byte).unwrap_or(0);
     let shift = 8_usize
         .saturating_sub(
-            (w as usize)
+            usize::try_from(w).unwrap_or(1)
                 .saturating_mul(position.saturating_add(1)),
         );
     let mask = max_chain(w);
@@ -57,7 +57,7 @@ pub fn checksum(q: &[u8], params: LmOtsParams) -> u16 {
     let digits = params
         .n()
         .saturating_mul(8)
-        .checked_div(w as usize)
+        .checked_div(usize::try_from(w).unwrap_or(1))
         .unwrap_or(0);
     let max = u32::from(max_chain(w));
     let mut sum = 0_u32;
@@ -73,10 +73,14 @@ pub fn checksum(q: &[u8], params: LmOtsParams) -> u16 {
 /// concatenation.
 pub fn digit(q: &[u8], cksm: u16, i: usize, w: u32) -> u8 {
     let n = q.len();
-    let per_byte = 8_usize.checked_div(w as usize).unwrap_or(1).max(1);
+    let per_byte = 8_usize.checked_div(usize::try_from(w).unwrap_or(1)).unwrap_or(1).max(1);
     let byte_index = i.checked_div(per_byte).unwrap_or(0);
     let position = i.checked_rem(per_byte).unwrap_or(0);
-    let shift = 8_usize.saturating_sub((w as usize).saturating_mul(position.saturating_add(1)));
+    let shift = 8_usize.saturating_sub(
+        usize::try_from(w)
+            .unwrap_or(1)
+            .saturating_mul(position.saturating_add(1)),
+    );
     let mask = max_chain(w);
     let byte = if byte_index < n {
         q.get(byte_index).copied().unwrap_or(0)

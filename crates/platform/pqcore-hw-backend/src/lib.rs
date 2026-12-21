@@ -25,10 +25,12 @@
 
 pub mod fndsa;
 pub mod hqc;
+pub mod lms;
 pub mod keccak;
 pub mod mldsa;
 pub mod mlkem;
 pub mod slhdsa;
+pub mod xmss;
 
 use core::marker::PhantomData;
 

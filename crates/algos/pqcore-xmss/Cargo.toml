@@ -17,6 +17,9 @@ name = "pqcore_xmss"
 path = "src/lib.rs"
 
 [dependencies]
+pqcore-ct.workspace = true
+pqcore-hash.workspace = true
+pqcore-secret.workspace = true
 pqcore-types.workspace = true
 
 [lints]

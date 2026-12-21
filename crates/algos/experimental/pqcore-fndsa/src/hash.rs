@@ -85,7 +85,7 @@ pub fn hash_to_point_ct(reader: &mut ShakeReader, x: &mut [u16], tmp: &mut [u16]
         wr = wr.wrapping_sub(24_578 & ((wr.wrapping_sub(24_578) >> 31).wrapping_sub(1)));
         wr = wr.wrapping_sub(12_289 & ((wr.wrapping_sub(12_289) >> 31).wrapping_sub(1)));
         wr |= (w.wrapping_sub(61_445) >> 31).wrapping_sub(1);
-        *slot = u16::try_from(wr & 0xFFFF).unwrap_or(0xFFFF);
+        *slot = (wr & 0xFFFF) as u16;
     }
     let mut p = 1_usize;
     while p <= over {
@@ -100,8 +100,7 @@ pub fn hash_to_point_ct(reader: &mut ShakeReader, x: &mut [u16], tmp: &mut [u16]
             }
             let destination = u.wrapping_sub(p);
             let dv = staging.get(destination).copied().unwrap_or(0);
-            let jump_mask =
-                0_u16.wrapping_sub(u16::try_from((j & p).wrapping_add(0x1FF) >> 9).unwrap_or(0));
+            let jump_mask = 0_u16.wrapping_sub(((j & p).wrapping_add(0x1FF) >> 9) as u16);
             let mask = mask_valid & jump_mask;
             let difference = sv ^ dv;
             if let Some(slot) = staging.get_mut(u) {

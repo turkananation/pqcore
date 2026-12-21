@@ -51,6 +51,8 @@ scenarios=(
     hqc-kernel
     hqc-simd
     hqc-hw-software
+    fndsa-kernel
+    fndsa-hash
 )
 
 for profile in debug release; do

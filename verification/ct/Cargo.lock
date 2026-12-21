@@ -11,6 +11,8 @@ name = "pqcore-ct-harness"
 version = "0.0.0"
 dependencies = [
  "pqcore-ct",
+ "pqcore-fndsa",
+ "pqcore-fndsa-simd",
  "pqcore-hash",
  "pqcore-hqc",
  "pqcore-hqc-simd",
@@ -23,6 +25,24 @@ dependencies = [
  "pqcore-secret",
  "pqcore-slhdsa",
  "pqcore-slhdsa-simd",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-fndsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-fndsa-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-fndsa",
  "pqcore-types",
 ]
 
@@ -58,11 +78,24 @@ dependencies = [
 name = "pqcore-hw-backend"
 version = "0.1.0"
 dependencies = [
+ "pqcore-fndsa",
  "pqcore-hash",
  "pqcore-hqc",
+ "pqcore-lms",
  "pqcore-math",
  "pqcore-mldsa",
  "pqcore-slhdsa",
+ "pqcore-types",
+ "pqcore-xmss",
+]
+
+[[package]]
+name = "pqcore-lms"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
  "pqcore-types",
 ]
 
@@ -139,3 +172,13 @@ dependencies = [
 [[package]]
 name = "pqcore-types"
 version = "0.1.0"
+
+[[package]]
+name = "pqcore-xmss"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]

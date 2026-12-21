@@ -17,6 +17,19 @@ use pqcore_mldsa::reduce::Q_I32;
 use pqcore_mldsa_simd::SimdMlDsaKernel;
 use pqcore_mlkem::MlKem512;
 use pqcore_mlkem_simd::SimdMlKemKernel;
+use pqcore_lms::kernel::{LmsKernel, PortableLmsKernel};
+use pqcore_lms::lms::{
+    encode_public_key as lms_encode_public_key, sign as lms_sign, spec_from_typecodes,
+    subtree_root as lms_subtree_root, verify as lms_verify,
+};
+use pqcore_lms::params::{LmOtsParams as LmParams, LmsHash};
+use pqcore_lms_simd::SimdLmsKernel;
+use pqcore_xmss::address::{Address as XAddress, AddressType};
+use pqcore_xmss::kernel::{PortableXmssKernel, XmssKernel};
+use pqcore_xmss::params::{WotspParams, XmssHash, XmssSpec};
+use pqcore_xmss::tree::treehash as xmss_treehash;
+use pqcore_xmss::xmss::{self as xmss_engine, SecretKey as XmssSecretKey};
+use pqcore_xmss_simd::SimdXmssKernel;
 
 use crate::{Case, counts_start, counts_stop};
 
@@ -28,6 +41,7 @@ pub fn all() -> Vec<Case> {
     mldsa_full_cases(&mut cases);
     mlkem_full_cases(&mut cases);
     hash_cases(&mut cases);
+    hbs_cases(&mut cases);
     cases
 }
 
@@ -599,4 +613,242 @@ fn hash_cases(cases: &mut Vec<Case>) {
         counts_stop();
         accumulator
     });
+}
+
+
+fn hbs_cases(cases: &mut Vec<Case>) {
+    let n = 32_usize;
+    let count = 32_usize;
+    let mut chains = [0_u16; 32];
+    let mut starts = [0_u8; 32];
+    let mut steps = [0_u8; 32];
+    for index in 0..count {
+        chains[index] = u16::try_from(index).unwrap_or(0);
+        starts[index] = u8::try_from(index % 8).unwrap_or(0);
+        steps[index] = 3;
+    }
+    let id = [0x5A_u8; 16];
+    let lmots = LmParams::new(LmsHash::Sha256, 4);
+    push(cases, String::from("lms-lmots-chain-portable"), 20, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut values = [0x11_u8; 32 * 32];
+            if PortableLmsKernel::new()
+                .chain_batch(lmots, &id, 7, &chains, &starts, &steps, &mut values)
+                .is_ok()
+            {
+                accumulator ^= checksum_u8(&values);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+    push(cases, String::from("lms-lmots-chain-simd"), 20, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut values = [0x11_u8; 32 * 32];
+            if SimdLmsKernel::new()
+                .chain_batch(lmots, &id, 7, &chains, &starts, &steps, &mut values)
+                .is_ok()
+            {
+                accumulator ^= checksum_u8(&values);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+
+    let mut address = XAddress::new();
+    address.set_type(AddressType::Ots);
+    address.set_ots_address(3);
+    let seed = [0x33_u8; 32];
+    let x_starts = [0_u32; 32];
+    let x_steps = [3_u32; 32];
+    push(cases, String::from("xmss-wots-chain-portable"), 20, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut values = [0x22_u8; 32 * 32];
+            if PortableXmssKernel::new()
+                .chain_batch(XmssHash::Sha2_256, address, &seed, &x_starts, &x_steps, &mut values)
+                .is_ok()
+            {
+                accumulator ^= checksum_u8(&values);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+    push(cases, String::from("xmss-wots-chain-simd"), 20, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut values = [0x22_u8; 32 * 32];
+            if SimdXmssKernel::new()
+                .chain_batch(XmssHash::Sha2_256, address, &seed, &x_starts, &x_steps, &mut values)
+                .is_ok()
+            {
+                accumulator ^= checksum_u8(&values);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+
+    let spec = spec_from_typecodes(0x05, 0x04).unwrap_or(pqcore_lms::params::LmsSpec {
+        ots: lmots,
+        ots_typecode: 4,
+        lms_typecode: 5,
+        height: 5,
+    });
+    let tree_id = [0x10_u8; 16];
+    let tree_seed = [0x20_u8; 32];
+    push(cases, String::from("lms-treehash-h5"), 4, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut root = [0_u8; 32];
+            if lms_subtree_root(
+                &PortableLmsKernel::new(),
+                spec,
+                &tree_id,
+                &tree_seed,
+                0,
+                5,
+                &mut root,
+            )
+            .is_ok()
+            {
+                accumulator ^= checksum_u8(&root);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+
+    let wots = WotspParams::new(XmssHash::Sha2_256);
+    let mut x_address = XAddress::new();
+    x_address.set_type(AddressType::Ots);
+    push(cases, String::from("xmss-treehash-h5"), 4, move |reps| {
+        let mut accumulator = 0_u64;
+        counts_start();
+        for _ in 0..reps {
+            let mut root = [0_u8; 32];
+            if xmss_treehash(
+                wots,
+                &[0x11_u8; 32],
+                &[0x22_u8; 32],
+                x_address,
+                0,
+                5,
+                &mut root,
+            )
+            .is_ok()
+            {
+                accumulator ^= checksum_u8(&root);
+            }
+        }
+        counts_stop();
+        accumulator
+    });
+
+    let verify_spec = spec;
+    let verify_id = [0x31_u8; 16];
+    let verify_seed = [0x32_u8; 32];
+    let mut lms_public = [0_u8; 56];
+    let mut lms_signature = [0_u8; 1292];
+    if lms_encode_public_key(
+        &PortableLmsKernel::new(),
+        verify_spec,
+        &verify_id,
+        &verify_seed,
+        &mut lms_public,
+    )
+    .is_ok()
+        && lms_sign(
+            &PortableLmsKernel::new(),
+            verify_spec,
+            &verify_id,
+            &verify_seed,
+            3,
+            &[0x44_u8; 32],
+            b"bench",
+            &mut lms_signature,
+        )
+        .is_ok()
+    {
+        push(cases, String::from("lms-verify-h5"), 20, move |reps| {
+            let mut accumulator = 0_u64;
+            counts_start();
+            for _ in 0..reps {
+                if lms_verify(
+                    &PortableLmsKernel::new(),
+                    &lms_public,
+                    b"bench",
+                    &lms_signature,
+                )
+                .is_ok()
+                {
+                    accumulator ^= 1;
+                }
+            }
+            counts_stop();
+            accumulator
+        });
+    }
+
+    let xmss_spec = XmssSpec::new(0x01, XmssHash::Sha2_256, 5, 1);
+    let x_id = [0x51_u8; 32];
+    let x_seed = [0x52_u8; 32];
+    if let Ok(root) = xmss_engine::keygen(xmss_spec, &x_id, &x_seed) {
+        let mut x_public = [0_u8; 68];
+        let public_len = xmss_spec.public_key_bytes();
+        if xmss_engine::encode_public_key(
+            xmss_spec,
+            root.get(..32).unwrap_or(&[]),
+            &x_seed,
+            x_public.get_mut(..public_len).unwrap_or(&mut []),
+        )
+        .is_ok()
+        {
+            let mut s_xmss = [0_u8; 32];
+            s_xmss[..32].copy_from_slice(&x_id);
+            let mut sk_prf = [0_u8; 32];
+            sk_prf[..32].fill(0x53);
+            let key = XmssSecretKey::new(3, &s_xmss, &sk_prf, &root, &x_seed);
+            let mut x_signature = [0_u8; 2500];
+            let sig_len = xmss_spec.signature_bytes();
+            if xmss_engine::sign(
+                xmss_spec,
+                &key,
+                3,
+                b"bench",
+                x_signature.get_mut(..sig_len).unwrap_or(&mut []),
+            )
+            .is_ok()
+            {
+                push(cases, String::from("xmss-verify-h5"), 20, move |reps| {
+                    let mut accumulator = 0_u64;
+                    counts_start();
+                    for _ in 0..reps {
+                        if xmss_engine::verify(
+                            xmss_spec,
+                            x_public.get(..public_len).unwrap_or(&[]),
+                            b"bench",
+                            x_signature.get(..sig_len).unwrap_or(&[]),
+                        )
+                        .is_ok()
+                        {
+                            accumulator ^= 1;
+                        }
+                    }
+                    counts_stop();
+                    accumulator
+                });
+            }
+        }
+    }
+    let _ = n;
 }

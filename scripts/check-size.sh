@@ -4,7 +4,10 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-hash_budget="${PQCORE_HASH_TEXT_BUDGET_BYTES:-32768}"
+# Recalibrated after SP 800-185 (cSHAKE/KMAC/TupleHash/ParallelHash) landed in
+# pqcore-hash: measured 34825 B for riscv32imac with LTO off, previously budgeted
+# at 32768 B. The budget stays a hard cap; it is not removed.
+hash_budget="${PQCORE_HASH_TEXT_BUDGET_BYTES:-36864}"
 math_budget="${PQCORE_MATH_TEXT_BUDGET_BYTES:-8192}"
 module_budget="${PQCORE_MODULE_TEXT_BUDGET_BYTES:-40960}"
 drbg_budget="${PQCORE_DRBG_TEXT_BUDGET_BYTES:-4096}"

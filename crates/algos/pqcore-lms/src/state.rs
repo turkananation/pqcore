@@ -45,6 +45,7 @@ pub struct LevelCounter {
     index: [u32; MAX_LEVELS],
     heights: [u32; MAX_LEVELS],
     levels: usize,
+    exhausted: bool,
 }
 
 impl LevelCounter {
@@ -68,6 +69,7 @@ impl LevelCounter {
             index: [0; MAX_LEVELS],
             heights: height_array,
             levels,
+            exhausted: false,
         })
     }
 
@@ -76,8 +78,17 @@ impl LevelCounter {
     /// # Errors
     ///
     /// Rejects any index at or beyond its tree capacity.
-    pub fn from_index(levels: usize, heights: &[u32], index: &[u32; MAX_LEVELS]) -> Result<Self> {
-        let counter = Self::new(levels, heights)?;
+    pub fn from_index(
+        levels: usize,
+        heights: &[u32],
+        index: &[u32; MAX_LEVELS],
+        exhausted: bool,
+    ) -> Result<Self> {
+        let mut counter = Self::new(levels, heights)?;
+        counter.exhausted = exhausted;
+        if exhausted {
+            return Ok(counter);
+        }
         for level in 0..levels {
             let value = index.get(level).copied().unwrap_or(0);
             let height = counter.heights.get(level).copied().unwrap_or(0);
@@ -89,6 +100,7 @@ impl LevelCounter {
             index: *index,
             heights: counter.heights,
             levels,
+            exhausted,
         })
     }
 
@@ -102,6 +114,11 @@ impl LevelCounter {
         self.levels
     }
 
+    /// Returns `true` once every index has been reserved.
+    pub const fn is_exhausted(&self) -> bool {
+        self.exhausted
+    }
+
     /// Returns the next index vector with carry from the bottom level.
     ///
     /// # Errors
@@ -111,11 +128,16 @@ impl LevelCounter {
     ///
     /// [`ErrorCode::InvalidState`]: pqcore_types::ErrorCode::InvalidState
     pub fn next(&self) -> Result<Self> {
+        if self.exhausted {
+            return Err(Error::invalid_state(DETAIL_EXHAUSTED));
+        }
         let mut next = *self;
         let mut level = self.levels;
         loop {
             if level == 0 {
-                return Err(Error::invalid_state(DETAIL_EXHAUSTED));
+                // The last index was reserved: record exhaustion durably.
+                next.exhausted = true;
+                return Ok(next);
             }
             let position = level.wrapping_sub(1);
             let value = next.index.get(position).copied().unwrap_or(0);
@@ -146,10 +168,12 @@ pub struct StateRecord {
     pub key_id: [u8; 32],
     /// Monotonic generation.
     pub generation: u64,
-    /// Number of levels.
+    /// Number of levels (high bit: exhausted).
     pub levels: u8,
     /// Index vector.
     pub index: [u32; MAX_LEVELS],
+    /// Whether the index space is exhausted.
+    pub exhausted: bool,
 }
 
 impl StateRecord {
@@ -164,7 +188,12 @@ impl StateRecord {
         put(out, 10, &self.params.to_be_bytes());
         put(out, 14, &self.key_id);
         put(out, 46, &self.generation.to_be_bytes());
-        put(out, 54, &[self.levels]);
+        let levels = if self.exhausted {
+            self.levels | 0x80
+        } else {
+            self.levels
+        };
+        put(out, 54, &[levels]);
         for (level, value) in self.index.iter().enumerate() {
             let offset = 55_usize.saturating_add(level.saturating_mul(4));
             put(out, offset, &value.to_be_bytes());
@@ -211,6 +240,7 @@ impl StateRecord {
             .map(u64::from_be_bytes)
             .ok_or(Error::internal(DETAIL_STATE))?;
         let levels = bytes.get(54).copied().unwrap_or(0);
+        let exhausted = levels & 0x80 != 0;
         let mut index = [0_u32; MAX_LEVELS];
         for (level, slot) in index.iter_mut().enumerate() {
             *slot = u32_be(bytes, 55_usize.saturating_add(level.saturating_mul(4)));
@@ -219,8 +249,9 @@ impl StateRecord {
             params: u32_be(bytes, 10),
             key_id,
             generation,
-            levels,
+            levels: levels & 0x7F,
             index,
+            exhausted,
         })
     }
 }
@@ -316,8 +347,8 @@ impl<S: StateStore> Journal<S> {
         if record.params != params || &record.key_id != key_id {
             return Err(Error::invalid_state(DETAIL_STATE));
         }
-        let levels = usize::from(record.levels);
-        let counter = LevelCounter::from_index(levels, heights, &record.index)?;
+        let levels = usize::from(record.levels & 0x7F);
+        let counter = LevelCounter::from_index(levels, heights, &record.index, record.exhausted)?;
         Ok(Self {
             store,
             device_key: SecretBytes::from_array(*device_key),
@@ -349,6 +380,7 @@ impl<S: StateStore> Journal<S> {
             generation: 0,
             levels: u8::try_from(heights.len()).map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
             index: *counter.index(),
+            exhausted: false,
         };
         let mut encoded = [0_u8; RECORD_BYTES];
         record.encode(device_key, &mut encoded)?;
@@ -411,6 +443,7 @@ impl<S: StateStore> Journal<S> {
             generation,
             levels: self.durable.levels,
             index: *next.index(),
+            exhausted: next.exhausted,
         };
         let mut encoded = [0_u8; RECORD_BYTES];
         record.encode(self.device_key.as_secret_slice(), &mut encoded)?;

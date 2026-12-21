@@ -15,6 +15,9 @@
 use std::hint::black_box;
 use std::process::ExitCode;
 
+use pqcore_fndsa::fp::{Fp, fp_of};
+use pqcore_fndsa::kernel::FnDsaKernel;
+use pqcore_fndsa_simd::SimdFnDsaKernel;
 use pqcore_hash::{Sha3_256, Shake256, hmac_sha256};
 use pqcore_hqc::{Hqc128, HqcKernel, HqcParams, PortableHqcKernel};
 use pqcore_hqc_simd::SimdHqcKernel;
@@ -360,6 +363,50 @@ fn run(scenario: &str, variant: u32) -> Result<()> {
                 kernel.sample_cbd(&cbd_bytes, 2, &mut accumulator)
             })?;
             black_box(accumulator[0]);
+        }
+        "fndsa-simd-kernel" => {
+            let simd = SimdFnDsaKernel::new();
+            let logn = 5_u32;
+            let n = 1_usize << logn;
+            let mut coefficients = [0_u16; 32];
+            let mut other_coefficients = [0_u16; 32];
+            let mut values = [0 as Fp; 32];
+            let mut other_values = [0 as Fp; 32];
+            for index in 0..n {
+                let index_u32 = u32::try_from(index).unwrap_or(0);
+                coefficients[index] = u16::try_from(
+                    index_u32.wrapping_mul(7).wrapping_add(variant.wrapping_mul(3)) % 12_289,
+                )
+                .unwrap_or(0);
+                other_coefficients[index] = u16::try_from(
+                    index_u32.wrapping_mul(11).wrapping_add(variant.wrapping_mul(5)) % 12_289,
+                )
+                .unwrap_or(0);
+                values[index] = fp_of(
+                    i64::try_from(index)
+                        .unwrap_or(0)
+                        .wrapping_mul(11)
+                        .wrapping_add(i64::from(variant)),
+                );
+                other_values[index] = fp_of(
+                    i64::try_from(index)
+                        .unwrap_or(0)
+                        .wrapping_mul(3)
+                        .wrapping_sub(i64::from(variant)),
+                );
+            }
+            measure(|| -> Result<()> {
+                simd.ntt(&mut coefficients, logn)?;
+                simd.inv_ntt(&mut coefficients, logn)?;
+                simd.poly_mul_ntt(&mut coefficients, &other_coefficients, logn)?;
+                simd.fft(&mut values, logn)?;
+                simd.ifft(&mut values, logn)?;
+                simd.poly_mul_fft(&mut values, &other_values, logn)?;
+                simd.add_assign(&mut values, &other_values)?;
+                simd.sub_assign(&mut values, &other_values)?;
+                Ok(())
+            })?;
+            black_box(values[0]);
         }
         "hqc-kernel" => hqc_counts(&PortableHqcKernel::new(), variant)?,
         "hqc-simd-kernel" => hqc_counts(&SimdHqcKernel::new(), variant)?,

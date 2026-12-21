@@ -118,16 +118,24 @@ impl<A: FnDsaAccelerator> FnDsaKernel for HwFnDsaKernel<A> {
         if values.len() != 1_usize.checked_shl(logn).unwrap_or(0) {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
-        self.accelerator
-            .execute(FnDsaOperation::Fft, KernelRepresentation::Plain, values, &[])
+        self.accelerator.execute(
+            FnDsaOperation::Fft,
+            KernelRepresentation::Plain,
+            values,
+            &[],
+        )
     }
 
     fn ifft(&self, values: &mut [pqcore_fndsa::fp::Fp], logn: u32) -> Result<()> {
         if values.len() != 1_usize.checked_shl(logn).unwrap_or(0) {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
-        self.accelerator
-            .execute(FnDsaOperation::InverseFft, KernelRepresentation::Plain, values, &[])
+        self.accelerator.execute(
+            FnDsaOperation::InverseFft,
+            KernelRepresentation::Plain,
+            values,
+            &[],
+        )
     }
 
     fn poly_mul_fft(
@@ -147,11 +155,7 @@ impl<A: FnDsaAccelerator> FnDsaKernel for HwFnDsaKernel<A> {
         )
     }
 
-    fn add_assign(
-        &self,
-        a: &mut [pqcore_fndsa::fp::Fp],
-        b: &[pqcore_fndsa::fp::Fp],
-    ) -> Result<()> {
+    fn add_assign(&self, a: &mut [pqcore_fndsa::fp::Fp], b: &[pqcore_fndsa::fp::Fp]) -> Result<()> {
         if a.len() != b.len() {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
@@ -159,11 +163,7 @@ impl<A: FnDsaAccelerator> FnDsaKernel for HwFnDsaKernel<A> {
             .execute(FnDsaOperation::PolyAdd, KernelRepresentation::Plain, a, b)
     }
 
-    fn sub_assign(
-        &self,
-        a: &mut [pqcore_fndsa::fp::Fp],
-        b: &[pqcore_fndsa::fp::Fp],
-    ) -> Result<()> {
+    fn sub_assign(&self, a: &mut [pqcore_fndsa::fp::Fp], b: &[pqcore_fndsa::fp::Fp]) -> Result<()> {
         if a.len() != b.len() {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
@@ -181,9 +181,13 @@ impl<A: FnDsaAccelerator> FnDsaKernel for HwFnDsaKernel<A> {
             .get_mut(..values.len())
             .unwrap_or(&mut [])
             .copy_from_slice(values);
-        let words = widen(&widened[..values.len()], &mut buffer);
-        self.accelerator
-            .execute(FnDsaOperation::NttForward, KernelRepresentation::Plain, words, &[])?;
+        let words = widen(widened.get(..values.len()).unwrap_or(&[]), &mut buffer);
+        self.accelerator.execute(
+            FnDsaOperation::NttForward,
+            KernelRepresentation::Plain,
+            words,
+            &[],
+        )?;
         narrow(words, values);
         Ok(())
     }
@@ -194,8 +198,12 @@ impl<A: FnDsaAccelerator> FnDsaKernel for HwFnDsaKernel<A> {
         }
         let mut buffer = [0_i128; MAX_DEGREE];
         let words = widen(values, &mut buffer);
-        self.accelerator
-            .execute(FnDsaOperation::NttInverse, KernelRepresentation::Plain, words, &[])?;
+        self.accelerator.execute(
+            FnDsaOperation::NttInverse,
+            KernelRepresentation::Plain,
+            words,
+            &[],
+        )?;
         narrow(words, values);
         Ok(())
     }
@@ -231,6 +239,7 @@ impl SoftwareFnDsaAccelerator {
 }
 
 impl FnDsaAccelerator for SoftwareFnDsaAccelerator {
+    #[allow(clippy::too_many_lines)]
     fn execute(
         &self,
         operation: FnDsaOperation,
@@ -267,8 +276,11 @@ impl FnDsaAccelerator for SoftwareFnDsaAccelerator {
             }
             FnDsaOperation::NttForward => {
                 let mut buffer = [0_u16; MAX_DEGREE];
-                narrow(values, &mut buffer[..values.len()]);
-                ntt(&mut buffer[..values.len()], degree(values)?);
+                narrow(values, buffer.get_mut(..values.len()).unwrap_or(&mut []));
+                ntt(
+                    buffer.get_mut(..values.len()).unwrap_or(&mut []),
+                    degree(values)?,
+                );
                 for (slot, value) in values.iter_mut().zip(buffer.iter()) {
                     *slot = i128::from(*value);
                 }
@@ -276,8 +288,11 @@ impl FnDsaAccelerator for SoftwareFnDsaAccelerator {
             }
             FnDsaOperation::NttInverse => {
                 let mut buffer = [0_u16; MAX_DEGREE];
-                narrow(values, &mut buffer[..values.len()]);
-                intt(&mut buffer[..values.len()], degree(values)?);
+                narrow(values, buffer.get_mut(..values.len()).unwrap_or(&mut []));
+                intt(
+                    buffer.get_mut(..values.len()).unwrap_or(&mut []),
+                    degree(values)?,
+                );
                 for (slot, value) in values.iter_mut().zip(buffer.iter()) {
                     *slot = i128::from(*value);
                 }
@@ -289,14 +304,80 @@ impl FnDsaAccelerator for SoftwareFnDsaAccelerator {
                 }
                 let mut left = [0_u16; MAX_DEGREE];
                 let mut right = [0_u16; MAX_DEGREE];
-                narrow(values, &mut left[..values.len()]);
-                narrow(operand, &mut right[..operand.len()]);
-                poly_montymul_ntt(&mut left[..values.len()], &right[..values.len()], degree(values)?);
+                narrow(values, left.get_mut(..values.len()).unwrap_or(&mut []));
+                narrow(operand, right.get_mut(..operand.len()).unwrap_or(&mut []));
+                poly_montymul_ntt(
+                    left.get_mut(..values.len()).unwrap_or(&mut []),
+                    right.get(..values.len()).unwrap_or(&[]),
+                    degree(values)?,
+                );
                 for (slot, value) in values.iter_mut().zip(left.iter()) {
                     *slot = i128::from(*value);
                 }
                 Ok(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::indexing_slicing
+    )]
+
+    use super::*;
+    use pqcore_fndsa::fp::fp_of;
+    use pqcore_fndsa::kernel::PortableFnDsaKernel;
+
+    #[test]
+    fn hardware_adapter_matches_portable_kernel() {
+        let portable = PortableFnDsaKernel;
+        let hardware = HwFnDsaKernel::new(SoftwareFnDsaAccelerator::new());
+        let logn = 4_u32;
+        let n = 1_usize << logn;
+        let mut left = [0 as pqcore_fndsa::fp::Fp; 16];
+        let mut reference = [0 as pqcore_fndsa::fp::Fp; 16];
+        for index in 0..n {
+            left[index] = fp_of(index as i64 * 11 - 5);
+            reference[index] = left[index];
+        }
+        portable.fft(&mut reference, logn).expect("fft");
+        hardware.fft(&mut left, logn).expect("fft");
+        assert_eq!(left, reference);
+        portable.ifft(&mut reference, logn).expect("ifft");
+        hardware.ifft(&mut left, logn).expect("ifft");
+        assert_eq!(left, reference);
+
+        let mut coefficients = [0_u16; 16];
+        let mut coefficient_reference = [0_u16; 16];
+        for index in 0..n {
+            coefficients[index] = u16::try_from(index * 13 + 1).unwrap_or(0);
+            coefficient_reference[index] = coefficients[index];
+        }
+        portable.ntt(&mut coefficient_reference, logn).expect("ntt");
+        hardware.ntt(&mut coefficients, logn).expect("ntt");
+        assert_eq!(coefficients, coefficient_reference);
+        portable
+            .inv_ntt(&mut coefficient_reference, logn)
+            .expect("intt");
+        hardware.inv_ntt(&mut coefficients, logn).expect("intt");
+        assert_eq!(coefficients, coefficient_reference);
+    }
+
+    #[test]
+    fn masked_representation_is_rejected() {
+        let hardware = HwFnDsaKernel::new(SoftwareFnDsaAccelerator::new());
+        let mut values = [0 as pqcore_fndsa::fp::Fp; 4];
+        let result = hardware.accelerator().execute(
+            FnDsaOperation::Fft,
+            KernelRepresentation::Masked,
+            &mut values,
+            &[],
+        );
+        assert!(result.is_err());
     }
 }

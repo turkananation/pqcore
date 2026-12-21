@@ -24,6 +24,8 @@ pqcore-mldsa.workspace = true
 pqcore-slhdsa.workspace = true
 pqcore-hqc.workspace = true
 pqcore-fndsa.workspace = true
+pqcore-lms.workspace = true
+pqcore-xmss.workspace = true
 
 [lints]
 workspace = true

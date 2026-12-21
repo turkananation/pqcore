@@ -1,0 +1,24 @@
+[package]
+name = "pqcore-lms-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-lms-simd"
+keywords.workspace = true
+categories.workspace = true
+description = "Safe no_std lane-structured backend for PQCore LMS/LM-OTS kernels."
+
+[lib]
+name = "pqcore_lms_simd"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-lms.workspace = true
+pqcore-types.workspace = true
+
+[lints]
+workspace = true

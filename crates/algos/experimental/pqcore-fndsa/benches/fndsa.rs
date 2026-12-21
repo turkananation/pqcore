@@ -7,12 +7,14 @@
 //! This is an experimental crate outside the boundary; no performance claim
 //! is made.
 
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions)]
+
 use std::time::Instant;
 
 use pqcore_fndsa::fft::fft;
 use pqcore_fndsa::fp::{Fp, fp_of};
 use pqcore_fndsa::ntt::ntt;
-use pqcore_fndsa::{FnDsa1024, FnDsa512};
+use pqcore_fndsa::{FnDsa512, FnDsa1024};
 use pqcore_types::traits::{Rbg, Signature};
 
 /// Deterministic counter-based RBG for reproducible benchmarks.
@@ -27,7 +29,7 @@ impl Rbg for CounterRbg {
                 .counter
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
-            *byte = (self.counter >> 33) as u8;
+            *byte = u8::try_from((self.counter >> 33) & 0xFF).unwrap_or(0);
         }
         Ok(())
     }
@@ -55,6 +57,7 @@ fn bench(name: &str, iterations: u32, quick: bool, mut body: impl FnMut()) {
     println!("{name}: {value} ns/op ({iterations} iterations)");
 }
 
+#[allow(clippy::too_many_lines)]
 fn main() {
     let quick = std::env::args().any(|argument| argument == "--quick");
     let iterations: u32 = if quick { 1 } else { 20 };
@@ -100,14 +103,16 @@ fn main() {
     });
 
     let message = b"FN-DSA benchmark message";
-    let signature_512 = <FnDsa512 as Signature>::sign(&secret_512, message, &[], &mut rng).unwrap_or_else(|_| {
-        println!("sign-512: unavailable");
-        std::process::exit(1);
-    });
-    let signature_1024 = <FnDsa1024 as Signature>::sign(&secret_1024, message, &[], &mut rng).unwrap_or_else(|_| {
-        println!("sign-1024: unavailable");
-        std::process::exit(1);
-    });
+    let signature_512 = <FnDsa512 as Signature>::sign(&secret_512, message, &[], &mut rng)
+        .unwrap_or_else(|_| {
+            println!("sign-512: unavailable");
+            std::process::exit(1);
+        });
+    let signature_1024 = <FnDsa1024 as Signature>::sign(&secret_1024, message, &[], &mut rng)
+        .unwrap_or_else(|_| {
+            println!("sign-1024: unavailable");
+            std::process::exit(1);
+        });
     bench("sign-512", iterations.min(5), quick, || {
         let _ = <FnDsa512 as Signature>::sign(&secret_512, message, &[], &mut rng);
     });

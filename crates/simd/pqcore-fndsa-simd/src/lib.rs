@@ -24,7 +24,7 @@
     clippy::indexing_slicing
 )]
 
-use pqcore_fndsa::fp::Fp;
+use pqcore_fndsa::fp::{Fp, fp_add, fp_mul, fp_sub};
 use pqcore_fndsa::kernel::{FnDsaKernel, PortableFnDsaKernel};
 use pqcore_types::{Error, Result};
 
@@ -60,19 +60,15 @@ fn poly_mul_fft_lanes(a: &mut [Fp], b: &[Fp], logn: u32) -> Result<()> {
     }
     let mut index = 0_usize;
     while index < half {
-        let lanes = LANES.min(half - index);
+        let lanes = LANES.min(half.saturating_sub(index));
         for lane in 0..lanes {
             let position = index.wrapping_add(lane);
             let a_re = a.get(position).copied().unwrap_or(0);
             let a_im = a.get(position.wrapping_add(half)).copied().unwrap_or(0);
             let b_re = b.get(position).copied().unwrap_or(0);
             let b_im = b.get(position.wrapping_add(half)).copied().unwrap_or(0);
-            let real = a_re
-                .wrapping_mul(b_re)
-                .saturating_sub(a_im.wrapping_mul(b_im));
-            let imag = a_re
-                .wrapping_mul(b_im)
-                .saturating_add(a_im.wrapping_mul(b_re));
+            let real = fp_sub(fp_mul(a_re, b_re), fp_mul(a_im, b_im));
+            let imag = fp_add(fp_mul(a_re, b_im), fp_mul(a_im, b_re));
             if let Some(slot) = a.get_mut(position) {
                 *slot = real;
             }
@@ -143,7 +139,12 @@ impl FnDsaKernel for SimdFnDsaKernel {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
+    #![allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::indexing_slicing
+    )]
 
     use super::*;
     use pqcore_fndsa::fp::fp_of;
@@ -171,9 +172,7 @@ mod tests {
         portable
             .poly_mul_fft(&mut left_direct, &right_direct, logn)
             .expect("mul");
-        backend
-            .poly_mul_fft(&mut left, &right, logn)
-            .expect("mul");
+        backend.poly_mul_fft(&mut left, &right, logn).expect("mul");
         assert_eq!(left, left_direct);
 
         let mut sum_a = left;
@@ -206,7 +205,15 @@ mod tests {
     fn rejects_bad_lengths() {
         let backend = SimdFnDsaKernel::new();
         assert!(backend.fft(&mut [0 as Fp; 3], 2).is_err());
-        assert!(backend.poly_mul_fft(&mut [0 as Fp; 4], &[0 as Fp; 5], 2).is_err());
-        assert!(backend.add_assign(&mut [0 as Fp; 4], &[0 as Fp; 5]).is_err());
+        assert!(
+            backend
+                .poly_mul_fft(&mut [0 as Fp; 4], &[0 as Fp; 5], 2)
+                .is_err()
+        );
+        assert!(
+            backend
+                .add_assign(&mut [0 as Fp; 4], &[0 as Fp; 5])
+                .is_err()
+        );
     }
 }

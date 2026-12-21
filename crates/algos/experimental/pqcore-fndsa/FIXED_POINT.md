@@ -81,20 +81,40 @@ exact integer arithmetic, and the final norm comparison is exact.
 ### Key generation
 
 Key generation contains the NTRU solver, whose intermediate coefficients reach
-thousands of bits. Binary64 handles that with its exponent range; plain
-fixed point cannot. The solver therefore keeps an explicit power-of-two scale
-per operand (`scale_fg`, `scale_FG`, `scale_k`, mirroring the reference
-variables) and normalizes operands to a 20-bit integer part before each FFT,
-recording the applied right shift. The Babai quotient is recovered by applying
-the net exponent `-dc` in a single rounded shift (`fp_round_shift`), which is
-exact whenever the rounded result is non-zero and correctly yields zero when
-the true value is below `1/2`.
+thousands of bits. Binary64 handles that with its exponent range; plain fixed
+point cannot. The solver therefore uses [`SoftF64`], an integer-only binary64
+emulation (64-bit significand plus explicit binary exponent) with the same
+round-to-nearest-even behaviour as the reference. Every soft-float operation,
+the FFT and the LDL decomposition were differentially checked against the
+C reference bit-for-bit, and the big-integer/RNS/CRT layers were checked on
+random inputs.
 
-The remaining gap is in the NTRU solver's Babai reduction at intermediate
-depths: the normalized quotient does not yet reproduce the reference's
-reduction sequence. Key generation is therefore **not completed** and returns
-a typed error rather than a key. This is recorded in the crate documentation
-and the final report; no KAT key-generation claim is made.
+Two length errors were the remaining cause of divergence: the reference
+distinguishes the number of significant words (`FGlen`) from the coefficient
+stride (`llen`) when subtracting the scaled reduction polynomial, and the
+same distinction applies to the `zint_sub_scaled` destination. Passing the
+whole buffer instead of exactly `FGlen` words corrupted the sign-extension
+words of neighbouring coefficients. With the lengths separated, the NTRU
+chain matches the reference at every depth and both key-generation KAT files
+pass byte-for-byte.
+
+[`SoftF64`]: crate::softfloat::SoftF64
+
+## Constant-time properties
+
+The fixed-point primitives used by the NTT/FFT kernels are written as mask
+selections, not conditionals: `fp_add`, `fp_sub`, `fp_neg` and `fp_mul` compute
+an overflow mask arithmetically and blend the saturated value with bitwise
+operations. The blend mask is passed through `pqcore_ct::optimization_barrier`
+because LLVM otherwise reconstitutes a conditional branch from the select
+pattern in optimized builds (observed by ctgrind in release, fixed here).
+`fp_half` is a shift and the FFT's twiddle indices are loop-derived, never
+data-derived.
+
+`fp_div` is **not** branchless: its bit-by-bit division performs a conditional
+subtract per round. It is used only inside signing's LDL tree, which is
+intentionally variable-time (rejection sampling), and is recorded as such in
+the variable-time report rather than claimed constant time.
 
 ## Overflow analysis
 

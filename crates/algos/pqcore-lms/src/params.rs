@@ -166,6 +166,38 @@ impl LmsTreeParams {
     /// Encoded LMS signature length `12 + n*(p + 1 + h)`.
     pub const fn signature_bytes(self) -> usize {
         match (self.ots.n(), self.ots.w(), self.height) {
+            (32, 1, 1) => 8556,
+            (32, 1, 2) => 8588,
+            (32, 1, 3) => 8620,
+            (32, 1, 4) => 8652,
+            (32, 2, 1) => 4332,
+            (32, 2, 2) => 4364,
+            (32, 2, 3) => 4396,
+            (32, 2, 4) => 4428,
+            (32, 4, 1) => 2220,
+            (32, 4, 2) => 2252,
+            (32, 4, 3) => 2284,
+            (32, 4, 4) => 2316,
+            (32, 8, 1) => 1164,
+            (32, 8, 2) => 1196,
+            (32, 8, 3) => 1228,
+            (32, 8, 4) => 1260,
+            (24, 1, 1) => 4860,
+            (24, 1, 2) => 4884,
+            (24, 1, 3) => 4908,
+            (24, 1, 4) => 4932,
+            (24, 2, 1) => 2484,
+            (24, 2, 2) => 2508,
+            (24, 2, 3) => 2532,
+            (24, 2, 4) => 2556,
+            (24, 4, 1) => 1284,
+            (24, 4, 2) => 1308,
+            (24, 4, 3) => 1332,
+            (24, 4, 4) => 1356,
+            (24, 8, 1) => 684,
+            (24, 8, 2) => 708,
+            (24, 8, 3) => 732,
+            (24, 8, 4) => 756,
             (32, 1, 5) => 8684,
             (32, 1, 10) => 8844,
             (32, 1, 15) => 9004,
@@ -273,9 +305,13 @@ pub struct LmsSpec {
 
 impl LmsSpec {
     /// Validates the parameter combination.
+    ///
+    /// Approved LMS heights are 5, 10, 15, 20, and 25. Heights 1-4 are
+    /// accepted for bounded tests and tiny models; no wire typecode maps to
+    /// them.
     pub fn check(&self) -> bool {
         self.ots.is_valid()
-            && matches!(self.height, 5 | 10 | 15 | 20 | 25)
+            && (1..=25).contains(&self.height)
             && self.lms_typecode != 0
             && self.ots_typecode != 0
     }

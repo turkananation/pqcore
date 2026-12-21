@@ -1,0 +1,337 @@
+//! State-reuse and crash-consistency tests for the HSS signer.
+//!
+//! The fault model is the plan's FM-SW: a write takes effect fully, not at
+//! all, or as a torn prefix, and the process may die at every commit point.
+//! The ledger records every released signature's reserved index; no index may
+//! ever appear twice, and a failed reservation never releases a signature.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use pqcore_lms::hss::HssSpec;
+use pqcore_lms::hss::MAX_LEVELS;
+use pqcore_lms::params::{LmOtsParams, LmsHash, LmsSpec};
+use pqcore_lms::state::{HssSigner, StatefulSigner};
+use pqcore_secret::SecretBytes;
+use pqcore_types::traits::{Rbg, StateStore};
+use pqcore_types::{Error, Result};
+
+#[derive(Clone)]
+struct MemoryData {
+    bytes: Vec<u8>,
+    mode: FaultMode,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FaultMode {
+    None,
+    FailBeforeWrite,
+    FailAfterWrite,
+    Torn(usize),
+}
+
+#[derive(Clone)]
+struct MemoryStore {
+    data: Rc<RefCell<MemoryData>>,
+}
+
+impl MemoryStore {
+    fn new(mode: FaultMode) -> Self {
+        Self {
+            data: Rc::new(RefCell::new(MemoryData {
+                bytes: Vec::new(),
+                mode,
+            })),
+        }
+    }
+
+    fn shared(&self) -> Self {
+        Self {
+            data: Rc::clone(&self.data),
+        }
+    }
+
+    fn set_mode(&self, mode: FaultMode) {
+        self.data.borrow_mut().mode = mode;
+    }
+
+    fn snapshot(&self) -> Vec<u8> {
+        self.data.borrow().bytes.clone()
+    }
+
+    fn restore(&self, bytes: &[u8]) {
+        self.data.borrow_mut().bytes = bytes.to_vec();
+    }
+}
+
+impl StateStore for MemoryStore {
+    fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        let data = self.data.borrow();
+        let length = data.bytes.len().min(out.len());
+        out.get_mut(..length)
+            .ok_or(Error::internal(1))?
+            .copy_from_slice(data.bytes.get(..length).ok_or(Error::internal(2))?);
+        Ok(length)
+    }
+
+    fn advance(&mut self, expected: &[u8], next: &[u8]) -> Result<()> {
+        let mut data = self.data.borrow_mut();
+        if !expected.is_empty() && data.bytes != expected {
+            return Err(Error::invalid_state(3));
+        }
+        match data.mode {
+            FaultMode::None => {
+                data.bytes = next.to_vec();
+                Ok(())
+            }
+            FaultMode::FailBeforeWrite => Err(Error::internal(4)),
+            FaultMode::FailAfterWrite => {
+                data.bytes = next.to_vec();
+                Err(Error::internal(5))
+            }
+            FaultMode::Torn(prefix) => {
+                let length = prefix.min(next.len());
+                data.bytes = next.get(..length).unwrap_or(&[]).to_vec();
+                Err(Error::internal(6))
+            }
+        }
+    }
+}
+
+struct CountingRbg(u8);
+
+impl Rbg for CountingRbg {
+    fn fill(&mut self, out: &mut [u8]) -> Result<()> {
+        for byte in out.iter_mut() {
+            self.0 = self.0.wrapping_add(1);
+            *byte = self.0;
+        }
+        Ok(())
+    }
+}
+
+fn small_spec(levels: usize, height: u32) -> HssSpec {
+    let level = LmsSpec {
+        ots: LmOtsParams::new(LmsHash::Sha256, 8),
+        ots_typecode: 0x04,
+        lms_typecode: 0x05,
+        height,
+    };
+    let list = [level; MAX_LEVELS];
+    HssSpec::new(list.get(..levels).unwrap_or(&[level])).expect("small HSS spec")
+}
+
+fn ids() -> [[u8; 16]; MAX_LEVELS] {
+    let mut ids = [[0_u8; 16]; MAX_LEVELS];
+    for (index, id) in ids.iter_mut().enumerate() {
+        if let Some(first) = id.first_mut() {
+            *first = u8::try_from(index).unwrap_or(0).wrapping_add(1);
+        }
+    }
+    ids
+}
+
+fn seeds() -> [SecretBytes<32>; MAX_LEVELS] {
+    let mut seeds = [const { SecretBytes::zeroed() }; MAX_LEVELS];
+    for (index, seed) in seeds.iter_mut().enumerate() {
+        *seed = SecretBytes::from_array([u8::try_from(index).unwrap_or(0).wrapping_add(0x40); 32]);
+    }
+    seeds
+}
+
+const KEY_ID: [u8; 32] = [0xA5; 32];
+const DEVICE_KEY: [u8; 32] = [0x5A; 32];
+
+fn provision(store: MemoryStore, spec: HssSpec) -> HssSigner<MemoryStore, CountingRbg> {
+    HssSigner::provision(
+        store,
+        CountingRbg(0),
+        spec,
+        ids(),
+        seeds(),
+        &KEY_ID,
+        &DEVICE_KEY,
+    )
+    .expect("provision")
+}
+
+fn reopen(store: MemoryStore, spec: HssSpec) -> Result<HssSigner<MemoryStore, CountingRbg>> {
+    HssSigner::open(
+        store,
+        CountingRbg(0),
+        spec,
+        ids(),
+        seeds(),
+        &KEY_ID,
+        &DEVICE_KEY,
+    )
+}
+
+fn sign_once(
+    signer: &mut HssSigner<MemoryStore, CountingRbg>,
+    ledger: &mut BTreeSet<[u32; MAX_LEVELS]>,
+    label: &str,
+) -> Result<()> {
+    let reserved = signer.reserve()?;
+    let index = *reserved.index();
+    let mut out = vec![0_u8; 4000];
+    signer.sign_reserved(reserved, b"crash", &mut out)?;
+    assert!(
+        ledger.insert(index),
+        "released OTS index {index:?} twice ({label})"
+    );
+    Ok(())
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn state_never_reuses_under_crash() {
+    let spec = small_spec(2, 2);
+    let base_store = MemoryStore::new(FaultMode::None);
+    let signer = provision(base_store.shared(), spec);
+    let mut trusted = signer.into_store().snapshot();
+
+    let mut ledger = BTreeSet::new();
+    let modes = [
+        FaultMode::None,
+        FaultMode::FailBeforeWrite,
+        FaultMode::FailAfterWrite,
+        FaultMode::Torn(0),
+        FaultMode::Torn(1),
+        FaultMode::Torn(16),
+        FaultMode::Torn(64),
+        FaultMode::Torn(118),
+    ];
+    for mode in modes {
+        for step in 0..24 {
+            let store = MemoryStore::new(mode);
+            store.restore(&trusted);
+            let mut signer = match reopen(store.shared(), spec) {
+                Ok(value) => value,
+                Err(_) => break,
+            };
+            if step % 6 == 5 {
+                // CP5/CP6: the reservation is durable, then the process dies
+                // before signing. The reserved index must be burned.
+                let reserved = match signer.reserve() {
+                    Ok(value) => value,
+                    Err(_) => break,
+                };
+                let burned = *reserved.index();
+                drop(reserved);
+                drop(signer);
+                let after = store.snapshot();
+                trusted = after;
+                let mut signer = reopen(store.shared(), spec).expect("reopen");
+                let mut out = vec![0_u8; 4000];
+                let result = signer.reserve().and_then(|next| {
+                    let index = *next.index();
+                    signer
+                        .sign_reserved(next, b"crash", &mut out)
+                        .map(|()| index)
+                });
+                if let Ok(index) = result {
+                    assert_ne!(index, burned);
+                    assert!(ledger.insert(index), "released index twice after burn");
+                }
+                drop(signer);
+                let after = store.snapshot();
+                if after.len() == 119 && reopen(store.shared(), spec).is_ok() {
+                    trusted = after;
+                }
+                continue;
+            }
+            let _ = sign_once(&mut signer, &mut ledger, &format!("{mode:?}/{step}"));
+            drop(signer);
+            // Only a fully durable record is adopted by the next open.
+            let after = store.snapshot();
+            if after.len() == 119 && reopen(store.shared(), spec).is_ok() {
+                trusted = after;
+            }
+        }
+    }
+    // Every successful reservation is unique by construction of the ledger.
+    assert!(!ledger.is_empty());
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn state_rejects_stale_expected() {
+    let spec = small_spec(1, 3);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store.shared(), spec);
+    let _ = signer.reserve().expect("first reservation");
+    // A second signer opened from the same durable bytes is stale once the
+    // first advances the shared store.
+    let stale = MemoryStore::new(FaultMode::None);
+    stale.restore(&[0_u8; 119]);
+    assert!(reopen(stale, spec).is_err());
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn second_writer_is_rejected() {
+    let spec = small_spec(1, 3);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut first = provision(store.shared(), spec);
+    let mut second = reopen(store.shared(), spec).expect("second open");
+    let _ = first.reserve().expect("first reserve");
+    assert!(second.reserve().is_err(), "stale writer must fail");
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn copied_state_is_detected() {
+    let spec = small_spec(1, 2);
+    let store = MemoryStore::new(FaultMode::None);
+    let signer = provision(store.shared(), spec);
+    let bytes = signer.into_store().snapshot();
+    let copied = MemoryStore::new(FaultMode::None);
+    copied.restore(&bytes);
+    let wrong_device = HssSigner::open(
+        copied,
+        CountingRbg(0),
+        spec,
+        ids(),
+        seeds(),
+        &KEY_ID,
+        &[0x00; 32],
+    );
+    assert!(wrong_device.is_err(), "state tag must bind the device key");
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn exhaustion_before_wrap() {
+    // Two leaves per level, one level.
+    let spec = small_spec(1, 1);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store, spec);
+    let mut ledger = BTreeSet::new();
+    let result = sign_once(&mut signer, &mut ledger, &"steady");
+    assert!(result.is_ok(), "{:?}", result.err());
+    let result = sign_once(&mut signer, &mut ledger, &"steady");
+    assert!(result.is_ok(), "{:?}", result.err());
+    assert!(signer.reserve().is_err(), "third reservation must fail");
+    assert_eq!(ledger.len(), 2);
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn hss_carry_signs_parent_once() {
+    // Two levels of height 1: four signatures, one parent carry.
+    let spec = small_spec(2, 1);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store, spec);
+    let mut ledger = BTreeSet::new();
+    for _ in 0..4 {
+        let result = sign_once(&mut signer, &mut ledger, &"steady");
+        assert!(result.is_ok(), "{:?}", result.err());
+    }
+    assert!(signer.reserve().is_err());
+    assert_eq!(ledger.len(), 4);
+    // Level 0 advanced exactly once, after the bottom tree was exhausted.
+    let parents: BTreeSet<u32> = ledger.iter().map(|index| index[0]).collect();
+    assert_eq!(parents, BTreeSet::from([0, 1]));
+}

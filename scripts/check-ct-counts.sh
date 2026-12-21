@@ -48,6 +48,7 @@ gated=(
     "mlkem-hw-kernel:0,1,2"
     "hqc-kernel:0,1,2"
     "hqc-simd-kernel:0,1,2"
+    "fndsa-simd-kernel:0,1,2"
 )
 
 # Recorded: counts are reported for the record but differences are expected.

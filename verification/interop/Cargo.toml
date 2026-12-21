@@ -1,0 +1,25 @@
+[package]
+name = "pqcore-interop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Host-only interoperability harness: PQCore against independent implementations."
+
+[[bin]]
+name = "interop"
+path = "src/main.rs"
+
+[dependencies]
+pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }
+pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
+pqcore-slhdsa = { path = "../../crates/algos/pqcore-slhdsa" }
+pqcore-secret = { path = "../../crates/secret/pqcore-secret" }
+pqcore-types = { path = "../../crates/core/pqcore-types" }
+
+# Independent Rust implementations (RustCrypto). These are host-only test
+# dependencies; nothing here is linked into a PQCore library crate.
+ml-kem = { version = "=0.3.8", default-features = false, features = ["alloc"] }
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc"] }
+slh-dsa = { version = "=0.2.0" }
+
+[workspace]

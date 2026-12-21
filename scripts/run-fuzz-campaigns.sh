@@ -33,6 +33,11 @@ targets=(
     mldsa_sign
     mldsa_verify
     mldsa_decoding
+    lms_verify
+    hss_verify
+    xmss_verify
+    xmssmt_verify
+    hbs_state_decode
 )
 
 build_args=()

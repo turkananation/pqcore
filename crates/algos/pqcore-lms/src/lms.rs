@@ -552,7 +552,9 @@ pub fn verify<K: LmsKernel>(
         ],
         hashed.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
-    node.copy_from_slice(&hashed[..n]);
+    node.get_mut(..n)
+        .ok_or(Error::internal(DETAIL_LENGTH))?
+        .copy_from_slice(&hashed[..n]);
     let path_offset = type_offset.saturating_add(4);
     for level in 0..spec.height {
         let path_node = slice(
@@ -584,7 +586,9 @@ pub fn verify<K: LmsKernel>(
             &children,
             hashed.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
         )?;
-        node.copy_from_slice(&hashed[..n]);
+        node.get_mut(..n)
+        .ok_or(Error::internal(DETAIL_LENGTH))?
+        .copy_from_slice(&hashed[..n]);
         node_num = parent;
         pqcore_secret::zeroize_volatile(&mut children);
     }

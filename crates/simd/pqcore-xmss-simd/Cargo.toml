@@ -1,0 +1,24 @@
+[package]
+name = "pqcore-xmss-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-xmss-simd"
+keywords.workspace = true
+categories.workspace = true
+description = "Safe no_std lane-structured backend for PQCore XMSS/WOTS+ kernels."
+
+[lib]
+name = "pqcore_xmss_simd"
+path = "src/lib.rs"
+
+[dependencies]
+pqcore-types.workspace = true
+pqcore-xmss.workspace = true
+
+[lints]
+workspace = true

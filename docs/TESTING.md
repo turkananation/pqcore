@@ -11,6 +11,7 @@ from the public API and from the separately compiled vector harness.
 | --- | --- | --- |
 | Black-box crate tests | `<crate>/tests/*.rs` | Public API behavior, negative inputs, property-style checks |
 | Host-only vector harness | `crates/tools/pqcore-vectors/` | Corpus loading, differential runs, independent oracles |
+| Cross-implementation interop | `verification/interop/` | Host-only byte-for-byte checks against RustCrypto, Dart `pqcrypto`, and native providers; functional evidence, never validation |
 | Vector corpora | `testdata/` | Checked-in KAT/ACVP inputs with provenance and hashes |
 | Fuzz targets | `verification/fuzz/` | Panic-freedom and memory-safety smoke targets |
 | Proof harnesses | `<crate>/kani/` | Bounded Kani proofs for arithmetic, masks, and bounds |

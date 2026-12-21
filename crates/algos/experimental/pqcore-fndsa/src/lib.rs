@@ -11,13 +11,18 @@
 //!
 //! # Status
 //!
-//! Signature verification and signing are complete: every Falcon round-3 KAT
-//! record verifies and every record is reproduced byte-for-byte when signing
-//! with the KAT secret key. Key generation is **not completed**: the NTRU
-//! solver's intermediate Babai reduction does not yet reproduce the reference
-//! reduction sequence, so [`FnDsa512::keygen_derand`] normally returns an
-//! error after a bounded number of attempts. No key-generation KAT claim is
-//! made.
+//! Key generation, signing and verification are implemented for both
+//! parameter sets. Every Falcon round-3 KAT record passes: all 100 records of
+//! `falcon512-KAT.rsp` and all 100 of `falcon1024-KAT.rsp` for key
+//! generation (public and secret key), signing (byte-for-byte with the KAT
+//! secret key), and verification. The KAT corpus is pinned in
+//! `testdata/fndsa/` with its provenance.
+//!
+//! Key generation runs the NTRU solver over [`softfloat::SoftF64`], an
+//! integer-only binary64 emulation with explicit exponent handling, because
+//! the solver's intermediate values span thousands of bits. Signing stays on
+//! the faster [`fp::Fp`] fixed-point representation. Both are integer-only;
+//! no hardware floating point is used.
 //!
 //! # Formats
 //!
