@@ -1,9 +1,13 @@
 //! Host platform adapter: OS entropy and file-backed integrity measurement.
 //!
-//! This adapter targets Unix-like hosts. On other platforms entropy returns
+//! On Unix-like hosts entropy comes from `/dev/urandom`. On Windows it comes
+//! from `BCryptGenRandom` through
+//! [`pqcore_entropy::WindowsCsprng`](pqcore_entropy::WindowsCsprng); the
+//! Windows call is the only inventoried `unsafe` boundary in this crate. On
+//! other platforms entropy returns
 //! [`ErrorCode::Unsupported`](pqcore_types::error::ErrorCode::Unsupported).
 
-#![forbid(unsafe_code)]
+#![cfg_attr(not(windows), forbid(unsafe_code))]
 
 use std::fs::File;
 use std::io::Read;
@@ -16,7 +20,7 @@ use pqcore_types::{Error, Result};
 const DETAIL_IO: u32 = 0x0A02;
 #[cfg(unix)]
 const DETAIL_ENTROPY: u32 = 0x0A01;
-#[cfg(not(unix))]
+#[cfg(all(not(unix), not(windows)))]
 const DETAIL_OS: u32 = 0x0A03;
 
 fn io_error(error: &std::io::Error) -> Error {
@@ -27,10 +31,15 @@ fn io_error(error: &std::io::Error) -> Error {
     Error::internal(detail)
 }
 
+#[cfg(windows)]
+mod windows;
+
 /// Entropy from the operating system.
 pub struct OsEntropy {
     #[cfg(unix)]
     source: File,
+    #[cfg(windows)]
+    source: pqcore_entropy::WindowsCsprng<fn(&mut [u8]) -> Result<()>>,
 }
 
 impl OsEntropy {
@@ -38,7 +47,9 @@ impl OsEntropy {
     ///
     /// # Errors
     ///
-    /// Returns an error when the source cannot be opened.
+    /// Returns an error when the source cannot be opened, or
+    /// [`ErrorCode::Unsupported`](pqcore_types::error::ErrorCode::Unsupported)
+    /// on platforms without an OS entropy adapter.
     pub fn new() -> Result<Self> {
         #[cfg(unix)]
         {
@@ -46,7 +57,14 @@ impl OsEntropy {
                 File::open("/dev/urandom").map_err(|_| Error::entropy_failure(DETAIL_ENTROPY))?;
             Ok(Self { source })
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            Ok(Self {
+                source: pqcore_entropy::WindowsCsprng::new(windows::fill
+                    as fn(&mut [u8]) -> Result<()>),
+            })
+        }
+        #[cfg(all(not(unix), not(windows)))]
         {
             Err(Error::unsupported(DETAIL_OS))
         }
@@ -70,7 +88,11 @@ impl EntropySource for OsEntropy {
             }
             Ok(())
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            self.source.fill(out)
+        }
+        #[cfg(all(not(unix), not(windows)))]
         {
             let _ = out;
             Err(Error::unsupported(DETAIL_OS))

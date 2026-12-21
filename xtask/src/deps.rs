@@ -96,6 +96,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "pqcore-secret",
             "pqcore-drbg",
             "pqcore-module",
+            "pqcore-entropy",
         ],
     ),
     (

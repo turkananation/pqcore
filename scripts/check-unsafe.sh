@@ -5,9 +5,9 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 # PQC-RES-001: unsafe is allowed only in pqcore-secret, platform crates, and
-# pqcore-ffi, with an inventory. This scaffold keeps platform crates unsafe-free,
-# so the allowlist is narrower than the policy maximum.
-boundary_crates=("pqcore-secret" "pqcore-ffi")
+# pqcore-ffi, with an inventory. pqcore-platform-std has one inventoried Windows
+# CNG call; every other crate stays unsafe-free.
+boundary_crates=("pqcore-secret" "pqcore-ffi" "pqcore-platform-std")
 
 is_boundary_crate() {
     local name="$1"
@@ -25,7 +25,8 @@ is_allowed_location() {
     case "$location" in
         crates/secret/pqcore-secret/src/lib.rs:*|\
         crates/ffi/pqcore-ffi/src/ffi.rs:*|\
-        crates/ffi/pqcore-ffi/tests/*)
+        crates/ffi/pqcore-ffi/tests/*|\
+        crates/platform/pqcore-platform-std/src/windows.rs:*)
             return 0
             ;;
         *)

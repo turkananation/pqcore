@@ -322,6 +322,7 @@ name = "pqcore-platform-std"
 version = "0.1.0"
 dependencies = [
  "pqcore-drbg",
+ "pqcore-entropy",
  "pqcore-module",
  "pqcore-types",
 ]

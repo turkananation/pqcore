@@ -65,6 +65,7 @@ pqcore-hqc = { path = "crates/algos/experimental/pqcore-hqc", version = "=0.1.0"
 pqcore-fndsa = { path = "crates/algos/experimental/pqcore-fndsa", version = "=0.1.0" }
 pqcore-lms = { path = "crates/algos/pqcore-lms", version = "=0.1.0" }
 pqcore-xmss = { path = "crates/algos/pqcore-xmss", version = "=0.1.0" }
+pqcore-entropy = { path = "crates/platform/pqcore-entropy", version = "=0.1.0" }
 
 [workspace.lints.rust]
 missing_docs = "deny"
