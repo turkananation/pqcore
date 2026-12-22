@@ -32,6 +32,7 @@ fn slhdsa_corpus_hashes_match_pins() -> pqcore_types::Result<()> {
 
 // REQ: PQC-ALG-003
 #[test]
+#[ignore = "slow full corpus: runs in the ignored-tests release job"]
 fn slhdsa_acvp_keygen_matches() -> pqcore_types::Result<()> {
     assert_eq!(run_acvp_keygen()?, 120);
     Ok(())
@@ -39,6 +40,7 @@ fn slhdsa_acvp_keygen_matches() -> pqcore_types::Result<()> {
 
 // REQ: PQC-ALG-003
 #[test]
+#[ignore = "slow full corpus: runs in the ignored-tests release job"]
 fn slhdsa_acvp_siggen_matches() -> pqcore_types::Result<()> {
     assert_eq!(run_acvp_siggen()?, 624);
     Ok(())
@@ -46,6 +48,7 @@ fn slhdsa_acvp_siggen_matches() -> pqcore_types::Result<()> {
 
 // REQ: PQC-ALG-003
 #[test]
+#[ignore = "slow full corpus: runs in the ignored-tests release job"]
 fn slhdsa_acvp_sigver_matches() -> pqcore_types::Result<()> {
     assert_eq!(run_acvp_sigver()?, 504);
     Ok(())

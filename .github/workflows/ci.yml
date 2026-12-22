@@ -77,7 +77,7 @@ jobs:
 
   # Policy: no test is excluded from CI. `cargo test` skips #[ignore]d tests, so
   # this job runs them explicitly, in release mode because they are the long
-  # ones (the XMSS exhaustive re-sign takes about 27 minutes).
+  # ones (the XMSS exhaustive re-sign and the full SLH-DSA ACVP corpus).
   ignored-tests:
     name: Ignored tests (explicit)
     runs-on: ubuntu-latest
