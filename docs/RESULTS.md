@@ -43,7 +43,7 @@ certification result.
 | Kani (LMS) | `cargo kani -p pqcore-lms` | pass: 4/4 harnesses (LM-OTS digits in range, checksum no overflow, level counter never wraps, HSS signature length never overflows) |
 | Kani (XMSS) | `cargo kani -p pqcore-xmss` | pass: 3/3 harnesses (WOTS length formula, index bytes represent every index, XMSS^MT index split reconstructs) |
 | Miri | `scripts/check-miri.sh` | pass: 9/9 steps in 2,425 s (40m25s) total with no `--skip`; every selected test function executed, loops scaled under `cfg(miri)`, strict provenance. Longest steps: hash 696 s, ML-DSA 566 s, math-kernel 394 s. CI runs one job per step (`PQCORE_MIRI_STEP`) |
-| ctgrind | `scripts/check-ctgrind.sh` | pass: 45 scenarios x debug/release (90 Valgrind runs, no secret-dependent branches) |
+| ctgrind | `scripts/check-ctgrind.sh` | pass (last recorded): 45 scenarios x debug/release (90 Valgrind runs, no secret-dependent branches); `verification/ct` now defines 46 scenarios |
 | CT counts | `scripts/check-ct-counts.sh` | pass: 21 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`); dynamic evidence, not a proof |
 | Timing (informational) | `cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked` | run completed; the harness enforces no threshold. Recorded runs observed single-digit `|t|` values (an earlier three-scenario run reported `|t| < 1`) for primitives, SHA3-256, ML-KEM-512 decapsulation, and ML-DSA NTT/rounding/packing; noisy, not a proof |
 | C header | `scripts/check-headers.sh` | pass: cbindgen diff, C11 smoke, C++17 include |
@@ -69,11 +69,12 @@ model checker cannot finish them; none remain in the tree.
 | `pqcore-ct` | 8 | 8 | 0 |
 | `pqcore-secret` | 3 | 3 | 0 |
 | `pqcore-mldsa` | 28 | 28 | 0 |
+| `pqcore-slhdsa` | 16 | 16 | 0 |
 | `pqcore-hqc` | 5 | 5 | 0 |
 | `pqcore-fndsa` | 2 | 2 | 0 |
 | `pqcore-lms` | 4 | 4 | 0 |
 | `pqcore-xmss` | 3 | 3 | 0 |
-| **Total** | **68** | **68** | **0** |
+| **Total** | **84** | **84** | **0** |
 
 `pqcore-hqc` previously removed three harnesses as intractable within 300 s
 each (Hadamard self-inverse at 128 points, duplicated-RM roundtrip, 128-way peak
@@ -155,12 +156,13 @@ search); the five that remain verify.
 
 474 executed workspace tests (0 failures, 3 release-only HQC KAT suites
 ignored) plus the release-only SLH-DSA vector and hardware-adapter corpora and
-the HQC KATs, 68 Kani harnesses verified across nine crates (including 7
-ML-KEM kernel proofs in `pqcore-math`), a Miri kernel/metadata subset, 90
-ctgrind runs, 21 gated Callgrind count comparisons, informational timing
-statistics, 3000 ML-KEM KAT records, 240 ACVP-style ML-KEM cases, 1698 ML-KEM
-Wycheproof cases, 615 ML-DSA ACVP-style cases, and 1138 ML-DSA Wycheproof
-cases pass in this environment, together with the header, ABI, registry,
+the HQC KATs, 84 Kani harnesses verified across ten crates (including 16
+SLH-DSA harnesses and 7 ML-KEM kernel proofs in `pqcore-math`), a Miri
+kernel/metadata subset, 90 ctgrind runs, 21 gated Callgrind count comparisons,
+informational timing statistics, 3000 ML-KEM KAT records, 240 ACVP-style
+ML-KEM cases, 1698 ML-KEM Wycheproof cases, 615 ML-DSA ACVP-style cases, and
+1138 ML-DSA Wycheproof cases pass in this environment, together with the
+header, ABI, registry,
 dependency, SBOM, and supply-chain gates re-run in this pass (portability,
 size, stack, clippy, rustdoc, and reproducible-build results are recorded in
 the gate table). The HQC and SLH-DSA corpora are checked in and consumed by

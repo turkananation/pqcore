@@ -71,8 +71,10 @@ are never reachable from the module.
 | `pqcore-mlkem-simd` | Lane-structured ML-KEM polynomial backend | implemented, bit-identical differential tests |
 | `pqcore-mldsa-simd` | Lane-structured ML-DSA polynomial backend | implemented, bit-identical differential tests |
 | `pqcore-keccak-simd` | Lane-structured multi-buffer Keccak backend | implemented, bit-identical differential tests |
+| `pqcore-hash-simd` | Four-way multi-buffer SHA-256/SHA-512 backend with AVX2/NEON compression kernels | implemented, bit-identical differential tests |
+| `pqcore-fndsa-simd`, `pqcore-lms-simd`, `pqcore-xmss-simd` | Lane-structured FN-DSA, LMS/LM-OTS, and XMSS/WOTS+ backends | implemented, bit-identical differential tests |
 | `pqcore-platform-wasm`, `pqcore-platform-baremetal` | Host/board-supplied entropy and image | provided, not hardware-tested |
-| `pqcore-hw-backend` | Kernel offload seam for NTT, ML-KEM, ML-DSA, SLH-DSA, Keccak, and HQC with bit-identical software backends | implemented; masked representation reserved and rejected |
+| `pqcore-hw-backend` | Kernel offload seam for NTT, ML-KEM, ML-DSA, SLH-DSA, Keccak, HQC, FN-DSA, LMS, and XMSS with bit-identical software backends | implemented; masked representation reserved and rejected |
 | `pqcore-ffi` | C ABI for the module boundary | implemented |
 | `pqcore-ref` | Literal SHA-256 executable specification | implemented |
 | `pqcore-vectors` | KAT loading and differential harness against independent oracles | implemented |
@@ -103,11 +105,13 @@ are never reachable from the module.
   Keccak, LMS, ML-DSA, ML-KEM, SLH-DSA, XMSS) plus the NTT seam, with
   bit-identical software reference accelerators. Only the `Plain`
   representation is supported; `Masked` is reserved and always rejected.
-- 68 bounded Kani harnesses defined and verified in the workspace (math 9,
-  hash 6, `pqcore-ct` 8, secret 3, ML-DSA 28, HQC 5, FN-DSA 2, LMS 4, XMSS 3);
-  a Miri kernel/metadata subset; 42 ctgrind scenarios in debug and release
-  (90 Valgrind runs); a Callgrind instruction/branch-count comparison with 21
-  gated scenarios; and an informational Welch t timing harness.
+- 84 bounded Kani harnesses defined in the workspace (math 9, hash 6,
+  `pqcore-ct` 8, secret 3, ML-DSA 28, SLH-DSA 16, HQC 5, FN-DSA 2, LMS 4,
+  XMSS 3), all verified in the recorded run; a Miri kernel/metadata subset;
+  46 ctgrind scenarios defined, with the last recorded run covering 45 in
+  debug and release (90 Valgrind runs); a Callgrind instruction/branch-count
+  comparison with 21 gated scenarios; and an informational Welch t timing
+  harness.
 - Working HMAC_DRBG with an independently generated KAT.
 - A working module lifecycle and typestate boundary, streaming integrity check,
   twenty CASTs, DRBG, ML-KEM and ML-DSA services, pairwise consistency tests,
@@ -134,6 +138,9 @@ are never reachable from the module.
 
 ## Verification
 
+Recorded results from this environment. Re-run the commands to refresh them.
+Nothing here is a validation or certification result.
+
 | Gate | Result |
 | --- | --- |
 | Format / lint | `cargo fmt --check`, clippy `-D warnings`, 60-line functions, no `as` casts, no unchecked arithmetic |
@@ -141,7 +148,7 @@ are never reachable from the module.
 | Hash differential | 57 FIPS 202 corpus vectors executed, plus differential oracles against `pqcore-ref` and `sha2`/`sha3` |
 | Kani | 84 harnesses defined and verified: math 9 (2 generic + 7 ML-KEM kernels), hash 6, ct 8, secret 3, ML-DSA 28, SLH-DSA 16, HQC 5 (needs `-Z stubbing`), FN-DSA 2, LMS 4, XMSS 3; all ten crates are in the local CI gate |
 | Miri | pass: all 9 steps in 2,425 s (40m25s) with no `--skip`; every selected test function executed, loops scaled under `cfg(miri)`, strict provenance; CI runs one job per step (`PQCORE_MIRI_STEP`) |
-| ctgrind | pass: 45 scenarios x debug/release (90 Valgrind runs) |
+| ctgrind | pass (last recorded): 45 scenarios x debug/release (90 Valgrind runs); 46 scenarios are defined in `verification/ct` now |
 | CT counts | pass: 21 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded; dynamic evidence, not a proof |
 | Timing | informational Welch t harness; noisy, not a proof |
 | Wycheproof | pass: ML-KEM 1698/1698, ML-DSA 1138/1138 |
@@ -182,6 +189,7 @@ cargo kani -p pqcore-hash
 cargo kani -p pqcore-ct
 cargo kani -p pqcore-secret
 cargo kani -p pqcore-mldsa
+cargo kani -p pqcore-slhdsa
 cargo kani -p pqcore-hqc -Z stubbing
 cargo kani -p pqcore-fndsa
 cargo kani -p pqcore-lms
@@ -208,11 +216,11 @@ check blocks the push instead of surfacing in GitHub Actions.
 ```text
 pqcore/
 ├── registry/algorithms.toml      single source of algorithm truth
-├── crates/core/                 types, ct, hash, math, drbg, registry
+├── crates/core/                 types, ct, hash, math, drbg, registry, abi
 ├── crates/secret/               volatile zeroization
 ├── crates/algos/                algorithm plugins (+ experimental/)
 ├── crates/module/               THE cryptographic boundary
-├── crates/platform/             operational environments + HW backend
+├── crates/platform/             entropy, operational environments + HW backend
 ├── crates/ffi/                  C ABI
 ├── crates/tools/                reference spec and vectors
 ├── hw/                          golden vectors, RTL, co-simulation
@@ -221,6 +229,25 @@ pqcore/
 ├── xtask/                       workspace automation
 └── include/pqcore.h             generated C header
 ```
+
+## Documentation
+
+The full index is [`docs/README.md`](docs/README.md). The main entry points:
+
+| Document | What it answers |
+| --- | --- |
+| [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) | Requirement status |
+| [`docs/TESTING.md`](docs/TESTING.md) | Where tests, proofs, and evidence live |
+| [`docs/RESULTS.md`](docs/RESULTS.md) | Recorded gate results and the Kani tally |
+| [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Callgrind counts and informational wall-clock medians |
+| [`docs/FIPS_BOUNDARY.md`](docs/FIPS_BOUNDARY.md) | Cryptographic boundary and claim limits |
+| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Adversaries and trust boundaries |
+| [`docs/SECURITY_ARGUMENT.md`](docs/SECURITY_ARGUMENT.md) | ML-KEM argument map and proof obligations |
+| [`docs/CT_REVIEW.md`](docs/CT_REVIEW.md) | Constant-time review checklist |
+| [`docs/planning/README.md`](docs/planning/README.md) | Algorithm and platform plans |
+
+`PQCORE_SCAFFOLD.md` records the original scaffold and phase plan; `TODO.md`
+tracks open work. Both are working documents, not evidence.
 
 ## Roadmap
 

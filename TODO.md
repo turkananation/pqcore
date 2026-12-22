@@ -286,9 +286,10 @@ checked.
   checked item above). Tightened the fine-grained GitHub token scope table in
   `docs/MCP.md`, confirmed no remote MCP server is configured, and added
   `scripts/check-mcp.sh` (offline config validation; passes).
-- 2026-12-21 measured state: 40 registry algorithm rows (all `draft`), 68 Kani
-  harnesses verified (9 math, 6 hash, 8 ct, 3 secret, 28 ML-DSA, 5 HQC, 2 FN-DSA,
-  4 LMS, 3 XMSS), 45 ctgrind scenarios x 2 profiles = 90 Valgrind runs plus 21
+- 2026-12-21 measured state: 40 registry algorithm rows (all `draft`), 84 Kani
+  harnesses verified (9 math, 6 hash, 8 ct, 3 secret, 28 ML-DSA, 16 SLH-DSA,
+  5 HQC, 2 FN-DSA, 4 LMS, 3 XMSS; an earlier tally of 68 omitted SLH-DSA),
+  45 ctgrind scenarios x 2 profiles = 90 Valgrind runs plus 21
   gated / 4 recorded Callgrind scenarios, 29 `no_std` crates in the portability
   matrix (wasm32 and thumbv7em builds, aarch64 workspace check, s390x checks),
   and 20 fuzz targets defined in `verification/fuzz/Cargo.toml` (14 in the
