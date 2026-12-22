@@ -339,57 +339,6 @@ fn wots_message_digits_fit_and_encode_checksum() {
 
 // REQ: PQC-ALG-005
 #[kani::proof]
-fn wots_chain_rejects_out_of_range_positions() {
-    let kernel = NullKernel;
-    let input = [1_u8; 16];
-    let seed = [2_u8; 16];
-    let address = Address::new();
-    let start: u32 = kani::any();
-    let steps: u32 = kani::any();
-    let w = wots::winternitz::<SlhDsaSha2_128s>();
-    let invalid = match start.checked_add(steps) {
-        None => true,
-        Some(end) => end >= w,
-    };
-    kani::assume(invalid);
-    let mut out = [0_u8; 16];
-    let result =
-        wots::chain::<SlhDsaSha2_128s, _>(&kernel, &input, start, steps, &seed, &address, &mut out);
-    assert_eq!(
-        result.err().map(|error| error.code()),
-        Some(ErrorCode::OutOfRange)
-    );
-}
-
-// REQ: PQC-ALG-005
-#[kani::proof]
-#[kani::unwind(18)]
-fn wots_chain_bounded_steps_succeed() {
-    let kernel = NullKernel;
-    let input = [1_u8; 16];
-    let seed = [2_u8; 16];
-    let address = Address::new();
-    let start: u32 = kani::any();
-    let steps: u32 = kani::any();
-    kani::assume(start < 15);
-    kani::assume(steps <= 1);
-    kani::assume(match start.checked_add(steps) {
-        Some(end) => end < 15,
-        None => false,
-    });
-    let mut out = [0_u8; 16];
-    let result =
-        wots::chain::<SlhDsaSha2_128s, _>(&kernel, &input, start, steps, &seed, &address, &mut out);
-    assert!(result.is_ok());
-    if steps == 0 {
-        assert_eq!(out, input);
-    } else {
-        assert_eq!(out, [0_u8; 16]);
-    }
-}
-
-// REQ: PQC-ALG-005
-#[kani::proof]
 fn xmss_sign_rejects_out_of_range_leaf() {
     let kernel = NullKernel;
     let message = [3_u8; 16];

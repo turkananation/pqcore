@@ -99,7 +99,7 @@ the consuming expectations change in the same review.
 | Portable vs lane-structured bit-identity | `crates/simd/pqcore-slhdsa-simd/tests/differential.rs` |
 | Kernel instruction counts | `docs/BENCHMARKS.md` (SLH-DSA kernel backends) |
 | CT counts and ctgrind scenarios | `verification/ct` (`slhdsa-kernel`, `slhdsa-simd-kernel`; both gated) |
-| Bounded scalar proofs | `crates/algos/pqcore-slhdsa/kani/proofs.rs` (18 harnesses) |
+| Bounded scalar proofs | `crates/algos/pqcore-slhdsa/kani/proofs.rs` (16 harnesses) |
 
 The full corpus runs once, concurrently, with per-operation sharding:
 

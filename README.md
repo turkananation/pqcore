@@ -139,7 +139,7 @@ are never reachable from the module.
 | Format / lint | `cargo fmt --check`, clippy `-D warnings`, 60-line functions, no `as` casts, no unchecked arithmetic |
 | Tests | pass: 474 tests executed with 0 failures (3 release-only HQC KAT suites ignored) across 110 suites in the debug workspace run; the SLH-DSA ACVP vector binary (4 tests) and the SLH-DSA hardware-adapter end-to-end test pass separately in release, as do the HQC KAT suites |
 | Hash differential | 57 FIPS 202 corpus vectors executed, plus differential oracles against `pqcore-ref` and `sha2`/`sha3` |
-| Kani | 68 harnesses defined and verified: math 9 (2 generic + 7 ML-KEM kernels), hash 6, ct 8, secret 3, ML-DSA 28, HQC 5 (needs `-Z stubbing`), FN-DSA 2, LMS 4, XMSS 3; all nine crates are in the local CI gate |
+| Kani | 84 harnesses defined and verified: math 9 (2 generic + 7 ML-KEM kernels), hash 6, ct 8, secret 3, ML-DSA 28, SLH-DSA 16, HQC 5 (needs `-Z stubbing`), FN-DSA 2, LMS 4, XMSS 3; all ten crates are in the local CI gate |
 | Miri | pass: all 9 steps in 2,425 s (40m25s) with no `--skip`; every selected test function executed, loops scaled under `cfg(miri)`, strict provenance; CI runs one job per step (`PQCORE_MIRI_STEP`) |
 | ctgrind | pass: 45 scenarios x debug/release (90 Valgrind runs) |
 | CT counts | pass: 21 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded; dynamic evidence, not a proof |

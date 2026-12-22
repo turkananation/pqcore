@@ -37,6 +37,7 @@ certification result.
 | Kani (ct) | `cargo kani -p pqcore-ct` | pass: 8/8 harnesses (equality/wide masks, less-than mask, selects, boolean masks, `eq_bytes`, FO selection, full-byte-range selection) |
 | Kani (secret) | `cargo kani -p pqcore-secret` | pass: 3/3 harnesses (byte and word volatile zeroization, secret equality) |
 | Kani (ML-DSA) | `cargo kani -p pqcore-mldsa` | pass: 28/28 harnesses (rounding reconstruction/centering, hint and high-bit bounds, packing roundtrips and error paths, eta bounds, mask unpacking bounds, modular arithmetic bounds, codec length rejection) |
+| Kani (SLH-DSA) | `cargo kani -p pqcore-slhdsa` | pass: 16/16 harnesses (base2b width/mask and nibble extraction, low-mask, big-endian byte conversion roundtrip, ceil-div rounding, address layout/field roundtrip and type-change tail clearing, WOTS message digits and checksum encoding, XMSS out-of-range leaf rejection, FORS height/index rejection and leaf success, hypertree length rejection, keygen entropy-length rejection, FIPS 205 parameter derivations) |
 | Kani (HQC) | `cargo kani -p pqcore-hqc -Z stubbing` | pass: 5/5 harnesses (monomial multiply rotates, truncation bounds, rotate involution, exact support weight, length validation never panics) |
 | Kani (FN-DSA) | `cargo kani -p pqcore-fndsa` | pass: 2/2 harnesses (`modq` roundtrip, rounding shift error bound) |
 | Kani (LMS) | `cargo kani -p pqcore-lms` | pass: 4/4 harnesses (LM-OTS digits in range, checksum no overflow, level counter never wraps, HSS signature length never overflows) |

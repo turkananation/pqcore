@@ -14,7 +14,7 @@ const OUTPUT: &str = "sbom/pqcore.spdx";
 
 fn metadata() -> ToolResult<Value> {
     let output = Command::new("cargo")
-        .args(["metadata", "--format-version", "1", "--locked", "--offline"])
+        .args(["metadata", "--format-version", "1", "--locked"])
         .output()?;
     if !output.status.success() {
         return Err("cargo metadata failed".into());
