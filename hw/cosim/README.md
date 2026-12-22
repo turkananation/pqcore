@@ -1,7 +1,11 @@
 # Co-simulation
 
-No co-simulation harness exists yet. When RTL lands, this directory will hold
-the harness that streams `hw/golden/*.txt` into the RTL simulator and compares
+No co-simulation harness exists yet. The Verilator MMIO testbench in
+`hw/sim/verilator/` exercises the CSR stub directly, but it does not drive the
+firmware `IMmio` implementation and does not emit trace records for pqverify.
+
+When the harness lands, this directory will bridge firmware MMIO to the
+Verilator model and stream `hw/golden/*.txt` into the RTL simulator, comparing
 outputs word by word.
 
 Exit criteria (scaffold section 9):

@@ -1,0 +1,25 @@
+# Pin-constraint template for the PQForge CSR stub on an iCE40 HX8K.
+#
+# No board is attached on the build host, so the default flow runs without
+# pin constraints and lets nextpnr place the IOs automatically:
+#
+#   make -C hw/fpga/ice40 all
+#
+# Fill in the pin names from your board schematic (or the package pinout of
+# the iCE40 HX8K part) and pass the file to the flow:
+#
+#   make -C hw/fpga/ice40 PCF=pqforge_csr.pcf all
+#
+# A partial PCF is accepted: the Makefile adds --pcf-allow-unconstrained.
+# The clock also needs a global-buffer-capable pin.
+
+# 48 MHz board oscillator (replace <PIN>).
+# set_io clk <PIN>
+
+# Active-low reset push button (replace <PIN>).
+# set_io rst_n <PIN>
+
+# Optional observability pins on a breakout board.
+# set_io zeroize_strobe <PIN>
+# set_io h2d_head_doorbell[0] <PIN>
+# set_io h2d_tail_doorbell[0] <PIN>

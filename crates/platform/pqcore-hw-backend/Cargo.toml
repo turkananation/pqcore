@@ -16,6 +16,14 @@ description = "PQCore hardware kernel backend: NTT, ML-KEM, ML-DSA, SLH-DSA, Kec
 name = "pqcore_hw_backend"
 path = "src/lib.rs"
 
+[features]
+# Compile the backend marker stubs. None of these links a transport yet;
+# `backend::Backend::select` still returns `HardwareRequired` for them.
+default = []
+verilator = []
+fpga = []
+silicon = []
+
 [dependencies]
 pqcore-types.workspace = true
 pqcore-hash.workspace = true

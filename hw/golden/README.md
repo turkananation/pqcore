@@ -13,3 +13,6 @@ cargo run -p pqcore-vectors --bin generate_golden
 
 Format: comment lines beginning with `#`, one `key: word word ...` record per
 line, words in hexadecimal. RTL co-simulation consumes these files unchanged.
+
+No RTL kernel consumes them yet: `hw/rtl/pqforge_csr.sv` is a register stub,
+not a Keccak or NTT datapath.

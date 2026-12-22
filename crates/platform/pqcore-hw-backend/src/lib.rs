@@ -23,6 +23,7 @@
     clippy::indexing_slicing
 )]
 
+pub mod backend;
 pub mod fndsa;
 pub mod hqc;
 pub mod keccak;
@@ -31,6 +32,8 @@ pub mod mldsa;
 pub mod mlkem;
 pub mod slhdsa;
 pub mod xmss;
+
+pub use backend::{Backend, BackendKind, HardwareRequired};
 
 use core::marker::PhantomData;
 
