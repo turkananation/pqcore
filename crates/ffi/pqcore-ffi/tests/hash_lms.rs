@@ -23,8 +23,8 @@ use pqcore_ffi::types::{
 };
 use pqcore_lms::hss::{self, HssSpec, MAX_LEVELS};
 use pqcore_lms::kernel::PortableLmsKernel;
-use pqcore_lms::params::{LmOtsParams, LmsHash, LmsSpec};
 use pqcore_lms::lms;
+use pqcore_lms::params::{LmOtsParams, LmsHash, LmsSpec};
 use pqcore_types::traits::Rbg;
 
 const EMPTY_SHA256: [u8; 32] = [
@@ -50,10 +50,9 @@ fn initialized() -> PqcoreModule {
     assert!(unsafe { pqcore_module_create(&mut handle) }.is_ok());
     let empty = 0_u8;
     // SAFETY: the zero-length image is valid and the digest is 32 bytes.
-    assert!(unsafe {
-        pqcore_module_integrity_check(handle, &empty, 0, EMPTY_SHA256.as_ptr())
-    }
-    .is_ok());
+    let integrity =
+        unsafe { pqcore_module_integrity_check(handle, &empty, 0, EMPTY_SHA256.as_ptr()) };
+    assert!(integrity.is_ok());
     assert!(pqcore_module_self_test(handle).is_ok());
     let mut seed = [0_u8; 48];
     for (index, slot) in seed.iter_mut().enumerate() {
@@ -120,11 +119,12 @@ fn sha3_256_matches_known_answers() {
     assert_eq!(output.indicator, 1);
 
     let mut empty_digest = [0_u8; 32];
+    let empty_input = 0_u8;
     // SAFETY: a zero-length input may pass any pointer; digest is 32 bytes.
     let error = unsafe {
         pqcore_module_sha3_256(
             handle,
-            &0_u8 as *const u8,
+            &empty_input,
             0,
             empty_digest.as_mut_ptr(),
             &mut output,
@@ -140,6 +140,7 @@ fn sha3_256_matches_known_answers() {
 
 // REQ: PQC-ALG-004
 #[test]
+#[allow(clippy::too_many_lines)]
 fn lms_and_hss_verification_roundtrip() {
     let handle = initialized();
     let kernel = PortableLmsKernel::new();
@@ -210,7 +211,11 @@ fn lms_and_hss_verification_roundtrip() {
     let mut levels = 0_u32;
     // SAFETY: the public key is live for its length and `levels` is one u32.
     let error = unsafe {
-        pqcore_hss_public_key_levels(hss_public.as_ptr(), hss_public.len() as u32, &mut levels)
+        pqcore_hss_public_key_levels(
+            hss_public.as_ptr(),
+            u32::try_from(hss_public.len()).unwrap_or(u32::MAX),
+            &mut levels,
+        )
     };
     assert!(error.is_ok());
     assert_eq!(levels, 1);
@@ -242,6 +247,7 @@ fn lms_and_hss_verification_roundtrip() {
     assert!(error.is_ok());
     // SAFETY: as above, with a tampered signature.
     hss_signature[0] ^= 0xFF;
+    // SAFETY: every buffer is live for its length and the service output is valid.
     let error = unsafe {
         pqcore_hss_verify(
             handle,

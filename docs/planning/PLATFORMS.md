@@ -292,7 +292,7 @@ system libraries.
 | `x86_64-unknown-linux-gnu` | yes (installed) | `.a`, `.so` | Native |
 | `aarch64-unknown-linux-gnu` | yes (installed) | `.a`, `.so` | qemu-aarch64 or arm64 runner |
 | `riscv64gc-unknown-linux-gnu` | yes | `.a`, `.so` | qemu-riscv64 |
-| `s390x-unknown-linux-gnu` | yes (installed) | `.a`, `.so` | qemu-s390x (big-endian) |
+| `s390x-unknown-linux-gnu` | yes (installed) | `.a`, `.so` | qemu-s390x (big-endian; executed in CI) |
 | `x86_64-unknown-linux-musl` | yes | static `.a` | Native musl or container |
 | `aarch64-unknown-linux-musl` | yes | static `.a` | qemu-aarch64 |
 | `riscv64gc-unknown-linux-musl` | yes | static `.a` | qemu-riscv64 |
@@ -328,9 +328,9 @@ glibc only.
 ### Endianness and word size
 
 s390x is big-endian and riscv64 is 64-bit little-endian. Encodings are
-explicit (`PQC-PORT-003`), but only execution proves the code paths. A
-big-endian KAT under qemu-s390x is the strongest endianness evidence and is
-**not** currently a CI gate (the workflow says so explicitly).
+explicit (`PQC-PORT-003`), and execution proves the code paths. A big-endian
+KAT under qemu-s390x is the strongest endianness evidence; `pqcore-hash` tests
+now execute there in CI (the portability job installs the s390x cross sysroot).
 
 ### Entropy
 
@@ -345,18 +345,23 @@ PQCore's conditioning.
 
 - x86_64 Linux: static and shared C smoke (`scripts/check-ffi-smoke.sh`
   already links and runs the static library).
-- aarch64/riscv64/s390x: cross-build here; qemu execution in CI when qemu is
-  installed. A build is not a run.
+- aarch64/riscv64/s390x: cross-build here; qemu execution in CI when qemu and
+  the cross toolchain are installed. This host has only aarch64 (qemu-aarch64
+  plus aarch64-linux-gnu-gcc), so aarch64 executes under qemu here and in CI;
+  CI also installs the s390x cross sysroot and executes `pqcore-hash` there.
+  riscv64 has no cross toolchain and remains unchecked. A build is not a run.
 - musl: build and run in a musl container once the target and linker exist.
 - Header contract: `scripts/check-headers.sh` (cbindgen diff, C11 smoke,
   C++17 include).
 
 ### Honest limits
 
-No musl toolchain, qemu, or non-x86 hardware is present in this environment.
-Only x86_64 glibc is executed today. aarch64 is cross-checked only, s390x is
-compile-checked only, and riscv64 is not checked at all by the current
-scripts.
+qemu-user binaries for aarch64, riscv64 and s390x are installed, and the
+aarch64 cross toolchain is present. No musl toolchain, no riscv64/s390x cross
+toolchain or sysroot, and no non-x86 hardware is present, so on this host only
+x86_64 (glibc) and aarch64-under-qemu are executed. CI additionally executes
+s390x under qemu (it installs the s390x cross sysroot); riscv64 is not checked
+by the current scripts.
 
 ## 5. Windows
 
@@ -724,8 +729,12 @@ Rules:
 
 ### Honest limits
 
-No Android SDK/NDK, emulator, or device is present here. ABI-specific behavior
-and Keystore-backed storage are device-only evidence.
+The Android SDK, NDK 30.0.16248370, emulator 37.3.10 and an x86_64 API 37 AVD
+are installed, and `/dev/kvm` is present, but the emulator refuses to start on
+this host: it requires at least 4 GiB of RAM and the machine reports 3.8 GiB
+total (`free -m`: 3808 MiB). No device is attached. ABI-specific behavior,
+instrumented tests and Keystore-backed storage therefore remain device-only
+evidence; the Android artifacts are build evidence only.
 
 ## 9. Embedded and bare metal
 
@@ -1012,14 +1021,14 @@ No signature exists today. Signing keys are never stored in the repository.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Linux x86_64 glibc | Yes, here | Yes | Yes (static; shared planned) | Yes | n/a (std) | Yes | Only platform executed today |
 | Linux x86_64 musl | Target not installed | Container | Planned | Planned | n/a | Yes (host code) | Not verified |
-| Linux aarch64 | Cross-check | qemu/arm runner | Planned | Under qemu | n/a | No | Not executed here |
-| Linux riscv64 | Not in scripts | qemu | Planned | Under qemu | n/a | No | Not checked today |
-| Linux s390x | Cross-check | qemu-s390x | Planned | Under qemu (big-endian) | n/a | No | Compile only today |
+| Linux aarch64 | Cross-check | qemu-aarch64 (CI job) | Planned | Under qemu | n/a | No | Executed under qemu in CI; no arm64 hardware |
+| Linux riscv64 | Not in scripts | qemu | Planned | Under qemu | n/a | No | No riscv64 cross toolchain today |
+| Linux s390x | Cross-check | qemu-s390x (CI job) | Planned | Under qemu (big-endian) | n/a | No | Executes in CI; this host lacks the s390x cross toolchain |
 | Windows MSVC | Runner | Runner | Planned | Planned | n/a | No | No Windows host here |
 | Windows MinGW | Runner | Runner | Planned | Planned | n/a | No | No Windows host here |
 | macOS universal | macOS runner | Both slices | Planned | Planned | n/a | No | No Apple SDK here |
 | iOS | macOS runner | Simulator; device needs signing | Simulator | Planned | n/a | No | Device needs paid account |
-| Android | NDK | x86_64 emulator; arm64 device | Planned | Planned | n/a | No | No SDK/emulator here |
+| Android | NDK | x86_64 emulator; arm64 device | Planned | Planned | n/a | No | SDK/NDK/emulator/AVD exist, but the emulator needs ≥4 GiB RAM and this host has 3.8 GiB, so no Android execution here |
 | thumbv7em | Yes, here | qemu/board | Not applicable (no C ABI) | `no_std` harness only | Yes | No | No board here |
 | riscv32imac | Yes, here | qemu/board | Not applicable (no C ABI) | `no_std` harness only | Yes | No | No board here |
 | wasm32 | Yes, here | No (Node glue absent) | JS not C | Planned | Yes | No | No wasm execution today |
@@ -1037,9 +1046,12 @@ Test layers, defined once:
   evidence.
 - **`no_std`:** build every crate in `scripts/no-std-crates.txt` for
   riscv32imac, thumbv7em, and wasm32.
-- **Miri subset:** the documented subset in `scripts/check-miri.sh`; host
-  only, strict provenance. The C ABI is excluded because it crosses a foreign
-  boundary. Pure callback adapters (wasm/baremetal/entropy) are fair game.
+- **Miri subset:** the steps selected in `scripts/check-miri.sh`; host only,
+  strict provenance. Every selected test function runs (no `--skip`), with
+  loop counts scaled under `cfg(miri)` where a full workload exceeds the
+  interpreter budget, and CI runs one job per step (`PQCORE_MIRI_STEP`). The C
+  ABI is excluded because it crosses a foreign boundary. Pure callback
+  adapters (wasm/baremetal/entropy) are fair game.
 - **Valgrind/ctgrind:** Linux x86_64 only; not a cross-platform constant-time
   claim.
 - **Honest limit:** emulators and qemu do not model a device's entropy,

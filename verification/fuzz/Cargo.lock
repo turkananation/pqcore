@@ -92,6 +92,7 @@ name = "pqcore-ffi"
 version = "0.1.0"
 dependencies = [
  "pqcore-abi",
+ "pqcore-lms",
  "pqcore-module",
  "pqcore-secret",
  "pqcore-types",

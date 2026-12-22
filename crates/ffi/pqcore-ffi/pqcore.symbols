@@ -1,4 +1,7 @@
 _pqcore_abi_version
+_pqcore_hss_public_key_levels
+_pqcore_hss_verify
+_pqcore_lms_verify
 _pqcore_mldsa44_keygen
 _pqcore_mldsa44_sign
 _pqcore_mldsa44_verify
@@ -28,5 +31,6 @@ _pqcore_module_random_bytes
 _pqcore_module_reseed
 _pqcore_module_self_test
 _pqcore_module_sha256
+_pqcore_module_sha3_256
 _pqcore_module_state
 _pqcore_module_zeroize

@@ -8,6 +8,9 @@
 //! cargo run --release -- --dart-only
 //! cargo run --release -- --rustcrypto-only
 //! cargo run --release -- --openssl-only  # requires PQCORE_OPENSSL_DIR at build time
+//! cargo run --release -- --boringssl-only  # requires PQCORE_BORINGSSL_DIR
+//! cargo run --release -- --awslc-only      # requires PQCORE_AWS_LC_DIR
+//! cargo run --release -- --wolfssl-only    # requires PQCORE_WOLFSSL_DIR
 //! cargo run --release -- --native-only   # peer discovery rows only
 //! cargo run --release -- --no-native     # skip peer discovery rows
 //! cargo run --release -- --detect   # availability only
@@ -64,17 +67,52 @@ fn main() {
     let dart_only = has("--dart-only");
     let rustcrypto_only = has("--rustcrypto-only");
     let openssl_only = has("--openssl-only");
+    let boringssl_only = has("--boringssl-only");
+    let awslc_only = has("--awslc-only");
+    let wolfssl_only = has("--wolfssl-only");
     let native_only = has("--native-only");
     let no_native = has("--no-native");
-    let run_rustcrypto = !dart_only && !native_only && !openssl_only;
-    let run_dart = !rustcrypto_only && !native_only && !openssl_only;
+    let any_adapter_only = openssl_only || boringssl_only || awslc_only || wolfssl_only;
+    let run_rustcrypto = !native_only && !dart_only && !any_adapter_only;
+    let run_dart = !native_only && !rustcrypto_only && !any_adapter_only;
     #[cfg(pqcore_openssl_adapter)]
-    let run_openssl = !rustcrypto_only && !dart_only && !native_only;
+    let run_openssl =
+        !native_only && !rustcrypto_only && !dart_only && (openssl_only || !any_adapter_only);
     #[cfg(not(pqcore_openssl_adapter))]
     if openssl_only {
         eprintln!(
             "interop: --openssl-only requested, but this build has no byte-level OpenSSL \
              adapter (set PQCORE_OPENSSL_DIR to an OpenSSL >= 3.5 prefix and rebuild)"
+        );
+    }
+    #[cfg(pqcore_boringssl_adapter)]
+    let run_boringssl =
+        !native_only && !rustcrypto_only && !dart_only && (boringssl_only || !any_adapter_only);
+    #[cfg(not(pqcore_boringssl_adapter))]
+    if boringssl_only {
+        eprintln!(
+            "interop: --boringssl-only requested, but this build has no byte-level BoringSSL \
+             adapter (set PQCORE_BORINGSSL_DIR to a BoringSSL prefix and rebuild)"
+        );
+    }
+    #[cfg(pqcore_awslc_adapter)]
+    let run_awslc =
+        !native_only && !rustcrypto_only && !dart_only && (awslc_only || !any_adapter_only);
+    #[cfg(not(pqcore_awslc_adapter))]
+    if awslc_only {
+        eprintln!(
+            "interop: --awslc-only requested, but this build has no byte-level AWS-LC \
+             adapter (set PQCORE_AWS_LC_DIR to an AWS-LC prefix and rebuild)"
+        );
+    }
+    #[cfg(pqcore_wolfssl_adapter)]
+    let run_wolfssl =
+        !native_only && !rustcrypto_only && !dart_only && (wolfssl_only || !any_adapter_only);
+    #[cfg(not(pqcore_wolfssl_adapter))]
+    if wolfssl_only {
+        eprintln!(
+            "interop: --wolfssl-only requested, but this build has no byte-level wolfSSL \
+             adapter (set PQCORE_WOLFSSL_DIR to a wolfSSL prefix and rebuild)"
         );
     }
 
@@ -90,6 +128,21 @@ fn main() {
         #[cfg(pqcore_openssl_adapter)]
         if run_openssl {
             openssl::run(&mut matrix, slow);
+        }
+
+        #[cfg(pqcore_boringssl_adapter)]
+        if run_boringssl {
+            pqcore_interop::native_bytes::boringssl::run(&mut matrix, slow);
+        }
+
+        #[cfg(pqcore_awslc_adapter)]
+        if run_awslc {
+            pqcore_interop::native_bytes::awslc::run(&mut matrix, slow);
+        }
+
+        #[cfg(pqcore_wolfssl_adapter)]
+        if run_wolfssl {
+            pqcore_interop::native_bytes::wolfssl::run(&mut matrix, slow);
         }
 
         if run_dart {

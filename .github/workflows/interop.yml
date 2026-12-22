@@ -33,7 +33,9 @@ jobs:
     name: Interop (${{ matrix.peer }})
     runs-on: ubuntu-latest
     # Includes a pinned OpenSSL/AWS-LC/BoringSSL source build and the SLH-DSA
-    # `s` parameter sets.
+    # `s` parameter sets. The full --slow matrix measured 830 s (13m50s) on a
+    # 4-core host on 2026-12-22; the rest is headroom for cold builds and
+    # slower runners.
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -48,11 +50,11 @@ jobs:
           - peer: openssl
             args: --openssl-only --slow
           - peer: wolfssl
-            args: --native-only
+            args: --wolfssl-only
           - peer: aws-lc
-            args: --native-only
+            args: --awslc-only
           - peer: boringssl
-            args: --native-only
+            args: --boringssl-only
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -89,9 +91,20 @@ jobs:
         if: matrix.peer == 'boringssl'
         run: packaging/interop/install.sh boringssl --prefix "$INTEROP_PREFIX"
 
-      - name: Export peer pkg-config path
-        if: matrix.peer == 'aws-lc' || matrix.peer == 'boringssl'
-        run: echo "PKG_CONFIG_PATH=$INTEROP_PREFIX/${{ matrix.peer }}/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Build wolfSSL
+        if: matrix.peer == 'wolfssl'
+        run: packaging/interop/install.sh wolfssl --prefix "$INTEROP_PREFIX"
+
+      - name: Export peer prefix and pkg-config path
+        if: matrix.peer == 'aws-lc' || matrix.peer == 'boringssl' || matrix.peer == 'wolfssl'
+        run: |
+          case "${{ matrix.peer }}" in
+            aws-lc) variable=PQCORE_AWS_LC_DIR ;;
+            boringssl) variable=PQCORE_BORINGSSL_DIR ;;
+            wolfssl) variable=PQCORE_WOLFSSL_DIR ;;
+          esac
+          echo "$variable=$INTEROP_PREFIX/${{ matrix.peer }}" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$INTEROP_PREFIX/${{ matrix.peer }}/lib/pkgconfig" >> "$GITHUB_ENV"
 
       - name: Set up Dart
         if: matrix.peer == 'dart'
@@ -108,16 +121,6 @@ jobs:
         run: |
           git clone --depth 1 "$PQCORE_DART_PQCRYPTO_REPOSITORY" "$RUNNER_TEMP/pqcrypto"
           echo "PQCORE_DART_PQCRYPTO_DIR=$RUNNER_TEMP/pqcrypto" >> "$GITHUB_ENV"
-
-      - name: Explain peers without a byte-level adapter
-        if: matrix.peer == 'wolfssl' || matrix.peer == 'aws-lc' || matrix.peer == 'boringssl'
-        run: |
-          # These peers are discovery-only in this harness revision: wolfSSL
-          # and AWS-LC/BoringSSL expose standardized PQC APIs (probed per
-          # algorithm), but only OpenSSL has a byte-level adapter. The harness
-          # records UNAVAILABLE with the exact version and reason - never a
-          # pass.
-          echo "::notice::matrix peer ${{ matrix.peer }} is discovery-only; UNAVAILABLE is recorded, not a pass."
 
       - name: Probe peer capabilities
         working-directory: verification/interop

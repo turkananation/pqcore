@@ -4,6 +4,10 @@
 //! answer. A failure returns a typed error; the module turns that into the
 //! terminal error state.
 
+// Under Miri the lattice CASTs are not compiled (see `SELF_TEST_COUNT`), so
+// their helper functions and known-answer constants are intentionally unused.
+#![cfg_attr(miri, allow(dead_code))]
+
 use pqcore_drbg::HmacDrbg;
 use pqcore_hash::{
     Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512Trunc224,
@@ -15,7 +19,17 @@ use pqcore_types::Result;
 use pqcore_types::error::Error;
 
 /// Number of CASTs run by [`run`].
+#[cfg(not(miri))]
 pub const SELF_TEST_COUNT: u8 = 20;
+
+/// Number of CASTs run by [`run`] under Miri.
+///
+/// Miri interprets every instruction, and a single ML-KEM or ML-DSA CAST takes
+/// far longer than the interpreter budget. The hash, HMAC, and DRBG CASTs
+/// still run; the lattice KEM/DSA CASTs are covered by their own Miri test
+/// binaries (`pqcore-mlkem`, `pqcore-mldsa`) and by the normal suite.
+#[cfg(miri)]
+pub const SELF_TEST_COUNT: u8 = 14;
 
 const DETAIL_CAST: u32 = 0x0901;
 
@@ -272,12 +286,16 @@ pub fn run() -> Result<SelfTestReport> {
     cast_shake256()?;
     cast_hmac()?;
     cast_drbg()?;
-    cast_mlkem512()?;
-    cast_mlkem768()?;
-    cast_mlkem1024()?;
-    cast_mldsa44()?;
-    cast_mldsa65()?;
-    cast_mldsa87()?;
+    // The lattice CASTs are skipped only under Miri; see SELF_TEST_COUNT.
+    #[cfg(not(miri))]
+    {
+        cast_mlkem512()?;
+        cast_mlkem768()?;
+        cast_mlkem1024()?;
+        cast_mldsa44()?;
+        cast_mldsa65()?;
+        cast_mldsa87()?;
+    }
     Ok(SelfTestReport {
         passed: SELF_TEST_COUNT,
     })

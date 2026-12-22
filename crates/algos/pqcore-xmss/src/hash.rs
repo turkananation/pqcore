@@ -53,12 +53,22 @@ impl Hasher {
     }
 }
 
-fn domain_hasher(hash: XmssHash, domain: u32) -> Result<Hasher> {
-    let mut hasher = Hasher::new(hash)?;
+/// Returns the `toByte(domain, pad)` prefix absorbed before `KEY` and `M`.
+///
+/// The returned array is [`MAX_PAD`] bytes; only the first
+/// [`XmssHash::padding_len`] bytes are part of the hash input.
+pub fn domain_prefix(hash: XmssHash, domain: u32) -> [u8; MAX_PAD] {
     let mut prefix = [0_u8; MAX_PAD];
     let pad = hash.padding_len();
     let start = pad.saturating_sub(4);
     crate::util::put(&mut prefix, start, &domain.to_be_bytes());
+    prefix
+}
+
+fn domain_hasher(hash: XmssHash, domain: u32) -> Result<Hasher> {
+    let mut hasher = Hasher::new(hash)?;
+    let prefix = domain_prefix(hash, domain);
+    let pad = hash.padding_len();
     hasher.update(prefix.get(..pad).ok_or(Error::internal(DETAIL_HASH))?)?;
     Ok(hasher)
 }

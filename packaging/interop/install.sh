@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the interop peers that are not current in the distro (OpenSSL 4.x,
-# AWS-LC, BoringSSL) from pinned upstream sources into a local prefix.
+# AWS-LC, BoringSSL, wolfSSL) from pinned upstream sources into a local prefix.
 #
 # Ubuntu ships OpenSSL 3.0.13 and wolfSSL 5.6.6, neither of which exposes the
 # standardized ML-KEM/ML-DSA/SLH-DSA API. Nothing is installed system-wide:
@@ -12,7 +12,7 @@
 #   export PQCORE_OPENSSL="$PWD/dist/interop/openssl/bin/openssl"
 #
 # Usage:
-#   packaging/interop/install.sh [all|openssl|aws-lc|boringssl] [--prefix DIR] [--dry-run]
+#   packaging/interop/install.sh [all|openssl|aws-lc|boringssl|wolfssl] [--prefix DIR] [--dry-run]
 #   packaging/interop/install.sh --system-deps
 #
 # `--system-deps` prints the apt commands for the packaged peers and toolchain.
@@ -34,6 +34,9 @@ BORINGSSL_REPO="https://github.com/google/boringssl.git"
 # Pinned on 2026-12-22 from the GitHub mirror HEAD; BoringSSL has no releases,
 # so a commit is the pin.
 BORINGSSL_COMMIT="44fd7610cb31e1be32736ed9028073f446cc6976"
+WOLFSSL_REPO="https://github.com/wolfSSL/wolfssl.git"
+WOLFSSL_TAG="v5.9.6-stable"
+WOLFSSL_COMMIT="e45c9bb894c69176b7c1b8c45aa04fbe258a3370"
 
 peer="all"
 prefix=""
@@ -45,7 +48,7 @@ usage() {
 Builds pinned interop peers into a local prefix.
 
 Usage:
-  packaging/interop/install.sh [all|openssl|aws-lc|boringssl] [--prefix DIR] [--dry-run]
+  packaging/interop/install.sh [all|openssl|aws-lc|boringssl|wolfssl] [--prefix DIR] [--dry-run]
   packaging/interop/install.sh --system-deps
 
 Pins:
@@ -211,6 +214,33 @@ Cflags: -I\${includedir}
 EOF
 }
 
+build_wolfssl() {
+    local root="$prefix/wolfssl"
+    local source="$prefix/src/wolfssl"
+    local build="$prefix/build/wolfssl"
+    require git
+    require cmake
+    require ninja
+    if [[ ! -d "$source/.git" ]]; then
+        run git clone --depth 1 --branch "$WOLFSSL_TAG" "$WOLFSSL_REPO" "$source"
+    fi
+    if ((!dry_run)); then
+        local actual
+        actual="$(git -C "$source" rev-parse HEAD)"
+        [[ "$actual" == "$WOLFSSL_COMMIT" ]] ||
+            die "wolfSSL checkout is $actual, expected pinned $WOLFSSL_COMMIT"
+    fi
+    run cmake -S "$source" -B "$build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$root" \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DWOLFSSL_MLKEM=yes \
+        -DWOLFSSL_MLDSA=yes \
+        -DWOLFSSL_SLHDSA=yes
+    run cmake --build "$build" --parallel
+    run cmake --install "$build"
+}
+
 system_deps() {
     cat <<'EOF'
 # Packaged peers plus the source-build toolchain (Ubuntu):
@@ -227,7 +257,7 @@ EOF
 
 while (($#)); do
     case "$1" in
-        all|openssl|aws-lc|boringssl) peer="$1" ;;
+        all|openssl|aws-lc|boringssl|wolfssl) peer="$1" ;;
         --prefix)
             shift
             (($#)) || die "--prefix needs a directory"
@@ -263,10 +293,12 @@ case "$peer" in
         build_openssl
         build_aws_lc
         build_boringssl
+        build_wolfssl
         ;;
     openssl) build_openssl ;;
     aws-lc) build_aws_lc ;;
     boringssl) build_boringssl ;;
+    wolfssl) build_wolfssl ;;
 esac
 
 if ((dry_run)); then
@@ -274,6 +306,6 @@ if ((dry_run)); then
 else
     printf 'interop-install: built %s into %s\n' "$peer" "$prefix"
     printf 'interop-install: export PQCORE_OPENSSL="%s/openssl/bin/openssl"\n' "$prefix"
-    printf 'interop-install: export PKG_CONFIG_PATH="%s/aws-lc/lib/pkgconfig:%s/boringssl/lib/pkgconfig"\n' \
-        "$prefix" "$prefix"
+    printf 'interop-install: export PKG_CONFIG_PATH="%s/aws-lc/lib/pkgconfig:%s/boringssl/lib/pkgconfig:%s/wolfssl/lib/pkgconfig"\n' \
+        "$prefix" "$prefix" "$prefix"
 fi

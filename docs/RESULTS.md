@@ -30,7 +30,7 @@ certification result.
 | wasm32 build | `cargo build -p pqcore-hash -p pqcore-math -p pqcore-module --target wasm32-unknown-unknown --release` | pass |
 | Cortex-M build | same for `thumbv7em-none-eabihf` | pass |
 | Big-endian compile | `cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release` | pass (compile only) |
-| Size budgets | `scripts/check-size.sh` | pass: riscv32imac `.text` hash 34,825/36,864 B, math 5,838/8,192 B, drbg 1,804/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 38,418/40,960 B |
+| Size budgets | `scripts/check-size.sh` | pass: riscv32imac `.text` hash 37,017/38,912 B, math 5,838/8,192 B, drbg 1,804/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 38,418/40,960 B |
 | Stack measurement | `scripts/check-stack.sh` | pass: ML-KEM worst-case stack 40,960 B (<= 40 KiB) against the 64 KiB normative embedded budget |
 | Kani (math) | `cargo kani -p pqcore-math` | pass: 9/9 harnesses (Barrett bounds/congruence, NTT roundtrip, ML-KEM field ops, compress/decompress identity, strict 12-bit decode range check, CBD centering at eta 2, lenient 12-bit multiply, compression bounds) |
 | Kani (hash) | `cargo kani -p pqcore-hash` | pass: 6/6 harnesses (sponge rates, padding/squeeze positions, named and unknown rate names, invalid rate rejection) |
@@ -41,7 +41,7 @@ certification result.
 | Kani (FN-DSA) | `cargo kani -p pqcore-fndsa` | pass: 2/2 harnesses (`modq` roundtrip, rounding shift error bound) |
 | Kani (LMS) | `cargo kani -p pqcore-lms` | pass: 4/4 harnesses (LM-OTS digits in range, checksum no overflow, level counter never wraps, HSS signature length never overflows) |
 | Kani (XMSS) | `cargo kani -p pqcore-xmss` | pass: 3/3 harnesses (WOTS length formula, index bytes represent every index, XMSS^MT index split reconstructs) |
-| Miri | `scripts/check-miri.sh` | partial: 17 test binaries passed with no failures; the run did not finish because `sp800_185::tests::chunked_updates_match_one_shot` exceeded 20 minutes under Miri. `inner_digests_match_scalar_sponge` and the million-byte SHA3 KAT are already excluded as intractable |
+| Miri | `scripts/check-miri.sh` | pass: 9/9 steps in 2,425 s (40m25s) total with no `--skip`; every selected test function executed, loops scaled under `cfg(miri)`, strict provenance. Longest steps: hash 696 s, ML-DSA 566 s, math-kernel 394 s. CI runs one job per step (`PQCORE_MIRI_STEP`) |
 | ctgrind | `scripts/check-ctgrind.sh` | pass: 45 scenarios x debug/release (90 Valgrind runs, no secret-dependent branches) |
 | CT counts | `scripts/check-ct-counts.sh` | pass: 21 gated scenarios with identical Ir/Bc/Bi across secret classes; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`); dynamic evidence, not a proof |
 | Timing (informational) | `cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked` | run completed; the harness enforces no threshold. Recorded runs observed single-digit `|t|` values (an earlier three-scenario run reported `|t| < 1`) for primitives, SHA3-256, ML-KEM-512 decapsulation, and ML-DSA NTT/rounding/packing; noisy, not a proof |

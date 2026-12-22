@@ -34,10 +34,10 @@ function checkRawFfi(file) {
         .map((entry) => entry.name)
         .filter((name) => name.startsWith("pqcore_"))
         .sort();
-    if (names.length !== 32) {
-        throw new Error(`raw pqcore_ffi.wasm: expected 32 pqcore exports, found ${names.length}`);
+    if (names.length !== 36) {
+        throw new Error(`raw pqcore_ffi.wasm: expected 36 pqcore exports, found ${names.length}`);
     }
-    console.log(`wasm raw ffi: passed (${file}: ABI 1, 32 pqcore exports)`);
+    console.log(`wasm raw ffi: passed (${file}: ABI 1, 36 pqcore exports)`);
 }
 
 async function runSmoke(file) {

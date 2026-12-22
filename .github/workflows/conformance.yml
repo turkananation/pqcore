@@ -1,0 +1,53 @@
+name: Conformance
+
+# Cross-repository conformance: links the PQCore, PQVerify, PQForge HAL and
+# PQFoundry C ABIs in one binary, checks that their ABI/protocol versions
+# agree, and compiles all four public headers in one translation unit.
+#
+# This is conformance evidence only, not validation or certification.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Peer checkouts are pinned so the cross-repo contract is checked against a
+  # known revision instead of whatever main happens to be.
+  PQVERIFY_COMMIT: f81aa73789498a4f2043d97f753c0aa2318dccd8
+  PQFORGE_HAL_COMMIT: 498419715b3fba89218c48d11ea255a0629a9edb
+  PQFOUNDRY_COMMIT: 2b74e26d1f6972f6c66db537eb1cc514d12a4551
+
+jobs:
+  conformance:
+    name: Cross-repo ABI conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout pqcore
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Check out pinned peer repositories
+        run: |
+          root="$(dirname "$GITHUB_WORKSPACE")"
+          git clone https://github.com/turkananation/pqverify.git "$root/pqverify"
+          git -C "$root/pqverify" checkout "$PQVERIFY_COMMIT"
+          git clone https://github.com/turkananation/pqforge_hal.git "$root/pqforge_hal"
+          git -C "$root/pqforge_hal" checkout "$PQFORGE_HAL_COMMIT"
+          git clone https://github.com/turkananation/pqfoundry.git "$root/pqfoundry"
+          git -C "$root/pqfoundry" checkout "$PQFOUNDRY_COMMIT"
+
+      - name: Run conformance tests
+        run: cargo test --release --locked --manifest-path verification/conformance/Cargo.toml

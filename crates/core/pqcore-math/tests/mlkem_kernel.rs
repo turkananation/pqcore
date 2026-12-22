@@ -14,7 +14,14 @@ fn canonical(value: i32) -> u16 {
 // REQ: PQC-ALG-001
 #[test]
 fn barrett_reduction_matches_modulo_on_the_supported_envelope() {
-    for value in -2_000_000_i32..=14_000_000_i32 {
+    // The full 16,000,001-value envelope runs on normal targets. Under Miri
+    // the stride keeps a dense sample plus both endpoints and the modulus
+    // boundaries so the test still runs without an exclusion.
+    let step = if cfg!(miri) { 16_381 } else { 1 };
+    for value in (-2_000_000_i32..=14_000_000_i32).step_by(step) {
+        assert_eq!(barrett_reduce(value), canonical(value), "value {value}");
+    }
+    for value in [-2_000_000_i32, -1, 0, 1, 2_329, 33_277, 14_000_000] {
         assert_eq!(barrett_reduce(value), canonical(value), "value {value}");
     }
 }

@@ -99,9 +99,20 @@ fn hmac_matches_known_answers() -> Result<()> {
 // REQ: PQC-ALG-006
 #[test]
 fn chunked_updates_match_one_shot() -> Result<()> {
+    // Under Miri one short-block input and one chunk size still exercise the
+    // streaming path without the interpreted compression cost of every
+    // boundary; normal targets cover the full matrix.
+    #[cfg(not(miri))]
     let input: [u8; 300] =
         core::array::from_fn(|index| u8::try_from(index.wrapping_rem(251)).unwrap_or_default());
-    for chunk_size in [1_usize, 7, 13, 64, 200] {
+    #[cfg(miri)]
+    let input: [u8; 40] =
+        core::array::from_fn(|index| u8::try_from(index.wrapping_rem(251)).unwrap_or_default());
+    #[cfg(not(miri))]
+    let chunk_sizes = [1_usize, 7, 13, 64, 200];
+    #[cfg(miri)]
+    let chunk_sizes = [7_usize];
+    for chunk_size in chunk_sizes {
         let mut one_shot = Sha256::new();
         one_shot.update(&input)?;
         let expected = one_shot.digest()?;
@@ -197,9 +208,17 @@ fn sha512_truncated_variants_match_known_answers() -> Result<()> {
 // REQ: PQC-ALG-006
 #[test]
 fn chunked_updates_match_one_shot_for_every_sha2_variant() -> Result<()> {
+    #[cfg(not(miri))]
     let input: [u8; 300] =
         core::array::from_fn(|index| u8::try_from(index.wrapping_rem(251)).unwrap_or_default());
-    for chunk_size in [1_usize, 7, 64, 200] {
+    #[cfg(miri)]
+    let input: [u8; 40] =
+        core::array::from_fn(|index| u8::try_from(index.wrapping_rem(251)).unwrap_or_default());
+    #[cfg(not(miri))]
+    let chunk_sizes = [1_usize, 7, 64, 200];
+    #[cfg(miri)]
+    let chunk_sizes = [7_usize];
+    for chunk_size in chunk_sizes {
         let mut one_shot = Sha224::new();
         one_shot.update(&input)?;
         let expected224 = one_shot.digest()?;

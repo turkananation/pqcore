@@ -16,6 +16,8 @@
 //!   providers are only usable when the host installation exposes PQ
 //!   algorithms; absence is recorded with an exact reason rather than skipped
 //!   silently.
+//! - [`native_bytes`]: byte-level adapters for BoringSSL, AWS-LC and wolfSSL,
+//!   compiled only when the matching `PQCORE_*_DIR` is set at build time.
 //!
 //! The FIPS boundary is explicit: ML-KEM (FIPS 203), ML-DSA (FIPS 204), and
 //! SLH-DSA (FIPS 205) are standardized algorithms that are candidates for a
@@ -26,6 +28,12 @@
 pub mod dart;
 pub mod matrix;
 pub mod native;
+#[cfg(any(
+    pqcore_boringssl_adapter,
+    pqcore_awslc_adapter,
+    pqcore_wolfssl_adapter
+))]
+pub mod native_bytes;
 #[cfg(pqcore_openssl_adapter)]
 pub mod openssl;
 pub mod rustcrypto;

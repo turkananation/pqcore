@@ -509,16 +509,56 @@ riscv32imac-unknown-none-elf, thumbv7em-none-eabihf, and
 aarch64-unknown-linux-gnu; the NEON kernels were executed under
 qemu-aarch64 but not measured, so the table above is the AVX2 host only.
 
+### LMS/XMSS four-way WOTS+ and tree hashing
+
+`LmsKernel`/`XmssKernel` now also expose `chain_batch_with` and
+`tree_hash_batch_with` (plus `ltree_batch_with` for XMSS), which take
+`&impl MultibufferHash`. Their default bodies call the existing portable
+methods, so every existing caller and byte output is unchanged.
+`PortableLmsKernel`/`PortableXmssKernel` override them with a four-way driver,
+and `pqcore-lms-simd`/`pqcore-xmss-simd` select `pqcore-hash-simd` for SHA-256
+parameter sets and `pqcore-keccak-simd` for SHAKE256 sets.
+
+Commands from the repository root:
+
+```bash
+CARGO_PROFILE_RELEASE_DEBUG=false \
+  cargo run --release -p pqcore-lms-simd --features bench --bin lms_bench -- callgrind
+CARGO_PROFILE_RELEASE_DEBUG=false \
+  cargo run --release -p pqcore-xmss-simd --features bench --bin xmss_bench -- callgrind
+```
+
+LM-OTS: 67 chains with 4-7 steps each, and 8 tree nodes; 100 repetitions.
+XMSS: 67 WOTS+ chains with 4-7 steps each, and 8 tree nodes; 100 repetitions.
+Callgrind collection window around the case body only.
+
+| case | Ir | Bc | Bi | Ir delta |
+| --- | ---: | ---: | ---: | ---: |
+| `lms-chain-sha256-portable` | 242,059,751 | 12,214,928 | 73,509 | - |
+| `lms-chain-sha256-simd` | 119,707,479 | 10,550,732 | 47,109 | -50.5% (2.02x) |
+| `lms-chain-shake256-portable` | 369,922,551 | 27,959,228 | 110,209 | - |
+| `lms-chain-shake256-simd` | 138,256,770 | 13,482,232 | 57,409 | -62.6% (2.68x) |
+| `lms-tree-sha256-portable` | 10,123,625 | 516,227 | 810 | - |
+| `lms-tree-sha256-simd` | 4,069,790 | 318,831 | 1,010 | -59.8% (2.49x) |
+| `lms-tree-shake256-portable` | 8,898,025 | 825,827 | 1,610 | - |
+| `lms-tree-shake256-simd` | 3,216,081 | 342,431 | 1,210 | -63.9% (2.77x) |
+| `xmss-chain-sha2-portable` | 1,396,615,190 | 71,293,045 | 330,406 | - |
+| `xmss-chain-sha2-simd` | 611,739,524 | 48,307,549 | 76,706 | -56.2% (2.28x) |
+| `xmss-chain-shake256-portable` | 1,259,210,390 | 123,700,645 | 440,506 | - |
+| `xmss-chain-shake256-simd` | 493,316,415 | 53,564,749 | 107,606 | -60.8% (2.55x) |
+| `xmss-tree-sha2-portable` | 45,775,667 | 2,370,174 | 9,612 | - |
+| `xmss-tree-sha2-simd` | 18,675,291 | 1,515,678 | 1,612 | -59.2% (2.45x) |
+| `xmss-tree-shake256-portable` | 37,798,067 | 3,867,774 | 12,812 | - |
+| `xmss-tree-shake256-simd` | 14,106,782 | 1,583,278 | 2,412 | -62.7% (2.68x) |
+
+Same caveat as above: these are Callgrind instruction counts on one host for
+these inputs, not wall-clock timings and not a side-channel claim. One LMS
+tree case has slightly more indirect branches after batching
+(`lms-tree-sha256`: 810 to 1,010); the instruction and conditional-branch
+counts are lower in every row.
+
 ### Remaining gaps
 
-- LMS/XMSS hash batching: `pqcore-hash` now defines the `MultibufferHash`
-  trait and `pqcore-hash-simd`/`pqcore-keccak-simd` provide 4-way SHA-2 and
-  SHAKE256 backends, but the `pqcore-lms`/`pqcore-xmss` kernel APIs still do
-  not accept `&impl MultibufferHash`. Both crates had uncommitted working
-  tree changes when this was measured, so the wiring was left to their
-  owners; the integration point is the WOTS+/tree hashing calls in
-  `LmsKernel`/`XmssKernel`. The hash share is the dominant cost; the
-  portable hash calls remain.
 - HQC has no NEON path: aarch64 polynomial multiply would need `PMULL` from
   the optional crypto extension, which is not part of the baseline and has no
   `no_std` runtime probe here.

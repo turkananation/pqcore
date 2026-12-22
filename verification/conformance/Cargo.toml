@@ -1,0 +1,17 @@
+[package]
+name = "pqcore-conformance"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Cross-repository conformance checks for the PQCore, PQVerify, PQForge HAL and PQFoundry stack."
+
+[dependencies]
+pqcore-abi = { path = "../../crates/core/pqcore-abi" }
+pqcore-ffi = { path = "../../crates/ffi/pqcore-ffi" }
+pqverify-core = { path = "../../../pqverify/crates/pqverify-core" }
+pqverify-ffi = { path = "../../../pqverify/crates/pqverify-ffi" }
+pqforge-hal-ffi = { path = "../../../pqforge_hal/crates/pqforge-hal-ffi" }
+pqfoundry-ffi = { path = "../../../pqfoundry/crates/pqfoundry-ffi" }
+pqfoundry-wire = { path = "../../../pqfoundry/crates/pqfoundry-wire" }
+
+[workspace]

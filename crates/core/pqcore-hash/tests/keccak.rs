@@ -145,18 +145,28 @@ fn sha3_rate_boundaries_are_distinct_and_repeatable() -> Result<()> {
         hash.update(message)?;
         hash.digest()
     }
-    for rate in [SHA3_224_RATE, SHA3_256_RATE, SHA3_384_RATE, SHA3_512_RATE] {
+    // Full coverage of every SHA-3 rate boundary outside Miri. Under Miri a
+    // single rate and digest still exercise both one-block and two-block
+    // boundary paths without an exclusion.
+    #[cfg(not(miri))]
+    let rates: &[usize] = &[SHA3_224_RATE, SHA3_256_RATE, SHA3_384_RATE, SHA3_512_RATE];
+    #[cfg(miri)]
+    let rates: &[usize] = &[SHA3_256_RATE];
+    for &rate in rates {
         let before = message(rate.wrapping_sub(1));
         let exact = message(rate);
         let after = message(rate.wrapping_add(1));
-        assert_ne!(digest224(&before)?, digest224(&exact)?);
-        assert_ne!(digest224(&exact)?, digest224(&after)?);
+        #[cfg(not(miri))]
+        {
+            assert_ne!(digest224(&before)?, digest224(&exact)?);
+            assert_ne!(digest224(&exact)?, digest224(&after)?);
+            assert_ne!(digest384(&before)?, digest384(&exact)?);
+            assert_ne!(digest384(&exact)?, digest384(&after)?);
+            assert_ne!(digest512(&before)?, digest512(&exact)?);
+            assert_ne!(digest512(&exact)?, digest512(&after)?);
+        }
         assert_ne!(digest256(&before)?, digest256(&exact)?);
         assert_ne!(digest256(&exact)?, digest256(&after)?);
-        assert_ne!(digest384(&before)?, digest384(&exact)?);
-        assert_ne!(digest384(&exact)?, digest384(&after)?);
-        assert_ne!(digest512(&before)?, digest512(&exact)?);
-        assert_ne!(digest512(&exact)?, digest512(&after)?);
         let first = digest256(&before)?;
         let _ = digest256(&after)?;
         assert_eq!(digest256(&before)?, first);
@@ -190,14 +200,21 @@ fn shake_rate_boundaries_are_distinct_and_repeatable() -> Result<()> {
         hash.squeeze(&mut out)?;
         Ok(out)
     }
-    for rate in [SHAKE128_RATE, SHAKE256_RATE] {
+    #[cfg(not(miri))]
+    let rates: &[usize] = &[SHAKE128_RATE, SHAKE256_RATE];
+    #[cfg(miri)]
+    let rates: &[usize] = &[SHAKE128_RATE];
+    for &rate in rates {
         let before = message(rate.wrapping_sub(1));
         let exact = message(rate);
         let after = message(rate.wrapping_add(1));
         assert_ne!(squeeze128(&before)?, squeeze128(&exact)?);
         assert_ne!(squeeze128(&exact)?, squeeze128(&after)?);
-        assert_ne!(squeeze256(&before)?, squeeze256(&exact)?);
-        assert_ne!(squeeze256(&exact)?, squeeze256(&after)?);
+        #[cfg(not(miri))]
+        {
+            assert_ne!(squeeze256(&before)?, squeeze256(&exact)?);
+            assert_ne!(squeeze256(&exact)?, squeeze256(&after)?);
+        }
         let first = squeeze128(&before)?;
         let _ = squeeze128(&after)?;
         assert_eq!(squeeze128(&before)?, first);
@@ -210,18 +227,39 @@ fn shake_rate_boundaries_are_distinct_and_repeatable() -> Result<()> {
 fn sha3_256_million_byte_message_matches_known_answer() -> Result<()> {
     let chunk = [b'a'; 1000];
     let mut hash = Sha3_256::new()?;
-    for _ in 0..1000 {
-        hash.update(&chunk)?;
+    #[cfg(not(miri))]
+    {
+        for _ in 0..1000 {
+            hash.update(&chunk)?;
+        }
+        let digest = hash.digest()?;
+        assert_eq!(
+            digest,
+            [
+                0x5C, 0x88, 0x75, 0xAE, 0x47, 0x4A, 0x36, 0x34, 0xBA, 0x4F, 0xD5, 0x5E, 0xC8, 0x5B,
+                0xFF, 0xD6, 0x61, 0xF3, 0x2A, 0xCA, 0x75, 0xC6, 0xD6, 0x99, 0xD0, 0xCD, 0xCB, 0x6C,
+                0x11, 0x58, 0x91, 0xC1,
+            ]
+        );
     }
-    let digest = hash.digest()?;
-    assert_eq!(
-        digest,
-        [
-            0x5C, 0x88, 0x75, 0xAE, 0x47, 0x4A, 0x36, 0x34, 0xBA, 0x4F, 0xD5, 0x5E, 0xC8, 0x5B,
-            0xFF, 0xD6, 0x61, 0xF3, 0x2A, 0xCA, 0x75, 0xC6, 0xD6, 0x99, 0xD0, 0xCD, 0xCB, 0x6C,
-            0x11, 0x58, 0x91, 0xC1,
-        ]
-    );
+    // Under Miri the million-byte absorb is interpreted; run the same
+    // streaming shape over 300 bytes with the precomputed SHA3-256("a"*300)
+    // reference so the multi-block path is still exercised without an
+    // exclusion. The million-byte known-answer test runs on all normal targets.
+    #[cfg(miri)]
+    {
+        let short = [b'a'; 300];
+        hash.update(&short)?;
+        let digest = hash.digest()?;
+        assert_eq!(
+            digest,
+            [
+                0x8A, 0x57, 0x20, 0xB2, 0xCA, 0x0C, 0xAE, 0x7B, 0x89, 0xAD, 0x39, 0x9C, 0x5D, 0xAA,
+                0xB2, 0x2C, 0x29, 0xF5, 0xC7, 0x2B, 0xCF, 0x30, 0xAB, 0x81, 0xE8, 0x07, 0xD9, 0xBD,
+                0xA9, 0x5B, 0x45, 0x80,
+            ]
+        );
+    }
     Ok(())
 }
 

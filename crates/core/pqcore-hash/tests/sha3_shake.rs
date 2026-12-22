@@ -134,18 +134,30 @@ fn shake_matches_known_answers() -> Result<()> {
 // REQ: PQC-ALG-006
 #[test]
 fn incremental_squeeze_concatenates_across_block_boundaries() -> Result<()> {
+    // Under Miri the outputs still cross the SHAKE128 and SHAKE256 rate
+    // boundaries, but are shortened to keep interpreted permutation count
+    // bounded; the full 512/600-byte shapes run on normal targets.
+    #[cfg(not(miri))]
+    let (len128, chunks): (usize, &[usize]) = (512, &[1, 0, 7, 160, 168, 2, 174]);
+    #[cfg(miri)]
+    let (len128, chunks): (usize, &[usize]) = (200, &[1, 0, 7, 97, 95]);
     let mut full128 = Shake128::new()?;
     full128.update(b"abc")?;
     let mut expected128 = [0_u8; 512];
-    full128.squeeze(&mut expected128)?;
+    let expected128 = expected128
+        .get_mut(..len128)
+        .ok_or(pqcore_types::Error::internal(0x0702))?;
+    full128.squeeze(expected128)?;
 
     let mut reader = Shake128::new()?;
     reader.update(b"abc")?;
     let mut reader = reader.finalize()?;
     let mut chunked = [0_u8; 512];
-    let chunks = [1_usize, 0, 7, 160, 168, 2, 174];
+    let chunked = chunked
+        .get_mut(..len128)
+        .ok_or(pqcore_types::Error::internal(0x0701))?;
     let mut offset = 0_usize;
-    for size in chunks {
+    for size in chunks.iter().copied() {
         let end = offset.wrapping_add(size);
         let destination = chunked
             .get_mut(offset..end)
@@ -153,33 +165,53 @@ fn incremental_squeeze_concatenates_across_block_boundaries() -> Result<()> {
         reader.squeeze(destination)?;
         offset = end;
     }
-    assert_eq!(offset, 512);
-    assert_eq!(chunked, expected128);
+    assert_eq!(offset, len128);
+    assert_eq!(&*chunked, &*expected128);
 
+    #[cfg(not(miri))]
+    const LEN256: usize = 600;
+    #[cfg(miri)]
+    const LEN256: usize = 150;
     let mut full256 = Shake256::new()?;
     full256.update(b"abc")?;
     let mut expected256 = [0_u8; 600];
-    full256.squeeze(&mut expected256)?;
+    let expected256 = expected256
+        .get_mut(..LEN256)
+        .ok_or(pqcore_types::Error::internal(0x0703))?;
+    full256.squeeze(expected256)?;
     let mut reader = Shake256::new()?;
     reader.update(b"abc")?;
     let mut reader = reader.finalize()?;
     let mut chunked = [0_u8; 600];
+    let chunked = chunked
+        .get_mut(..LEN256)
+        .ok_or(pqcore_types::Error::internal(0x0704))?;
     for (index, destination) in chunked.chunks_mut(37).enumerate() {
         if index == 3 {
             reader.squeeze(&mut [])?;
         }
         reader.squeeze(destination)?;
     }
-    assert_eq!(chunked, expected256);
+    assert_eq!(&*chunked, &*expected256);
     Ok(())
 }
 
 // REQ: PQC-ALG-006
 #[test]
 fn chunked_absorb_matches_one_shot_for_all_variants() -> Result<()> {
+    // Under Miri one short single-block input and one chunk size cover every
+    // variant; the multi-block/chunk-size matrix runs on normal targets.
+    #[cfg(not(miri))]
     let input: [u8; 600] =
         core::array::from_fn(|index| u8::try_from(index.wrapping_rem(251)).unwrap_or_default());
-    for chunk_size in [1_usize, 7, 71, 103, 135, 136, 143, 168, 200] {
+    #[cfg(miri)]
+    let input: [u8; 40] =
+        core::array::from_fn(|index| u8::try_from(index.wrapping_rem(251)).unwrap_or_default());
+    #[cfg(not(miri))]
+    let chunk_sizes = [1_usize, 7, 71, 103, 135, 136, 143, 168, 200];
+    #[cfg(miri)]
+    let chunk_sizes = [7_usize];
+    for chunk_size in chunk_sizes {
         let mut one = Sha3_224::new()?;
         one.update(&input)?;
         let expected = one.digest()?;
@@ -201,26 +233,34 @@ fn chunked_absorb_matches_one_shot_for_all_variants() -> Result<()> {
         let mut one = Shake128::new()?;
         one.update(&input)?;
         let mut expected = [0_u8; 200];
-        one.squeeze(&mut expected)?;
+        #[cfg(miri)]
+        let expected_len = 32;
+        #[cfg(not(miri))]
+        let expected_len = expected.len();
+        one.squeeze(expected.get_mut(..expected_len).unwrap_or_default())?;
         let mut chunked = Shake128::new()?;
         for chunk in input.chunks(chunk_size) {
             chunked.update(chunk)?;
         }
         let mut actual = [0_u8; 200];
-        chunked.squeeze(&mut actual)?;
-        assert_eq!(actual, expected);
+        chunked.squeeze(actual.get_mut(..expected_len).unwrap_or_default())?;
+        assert_eq!(actual.get(..expected_len), expected.get(..expected_len));
 
         let mut one = Shake256::new()?;
         one.update(&input)?;
         let mut expected = [0_u8; 400];
-        one.squeeze(&mut expected)?;
+        #[cfg(miri)]
+        let expected_len = 64;
+        #[cfg(not(miri))]
+        let expected_len = expected.len();
+        one.squeeze(expected.get_mut(..expected_len).unwrap_or_default())?;
         let mut chunked = Shake256::new()?;
         for chunk in input.chunks(chunk_size) {
             chunked.update(chunk)?;
         }
         let mut actual = [0_u8; 400];
-        chunked.squeeze(&mut actual)?;
-        assert_eq!(actual, expected);
+        chunked.squeeze(actual.get_mut(..expected_len).unwrap_or_default())?;
+        assert_eq!(actual.get(..expected_len), expected.get(..expected_len));
     }
     Ok(())
 }

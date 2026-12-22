@@ -4,6 +4,9 @@
 LIBRARY pqcore_ffi
 EXPORTS
     pqcore_abi_version
+    pqcore_hss_public_key_levels
+    pqcore_hss_verify
+    pqcore_lms_verify
     pqcore_mldsa44_keygen
     pqcore_mldsa44_sign
     pqcore_mldsa44_verify
@@ -33,5 +36,6 @@ EXPORTS
     pqcore_module_reseed
     pqcore_module_self_test
     pqcore_module_sha256
+    pqcore_module_sha3_256
     pqcore_module_state
     pqcore_module_zeroize

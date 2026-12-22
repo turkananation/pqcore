@@ -32,7 +32,10 @@ fn every_native_peer_is_reported_with_a_reason() {
 
     let mut matrix = Matrix::new();
     native::record_availability(&mut matrix, &peers);
-    assert_eq!(matrix.rows().len(), peers.len());
+    // One row is written per peer and algorithm family, so the expected count
+    // is the sum of the per-peer algorithm probes, not the number of peers.
+    let expected_rows: usize = peers.iter().map(|peer| peer.algorithms.len()).sum();
+    assert_eq!(matrix.rows().len(), expected_rows);
     for row in matrix.rows() {
         assert!(matches!(row.status, Status::Unavailable(_)));
     }

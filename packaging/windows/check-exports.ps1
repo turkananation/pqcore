@@ -6,7 +6,7 @@
   Reads the PE export table with the first available tool:
     dumpbin (MSVC; resolved from PATH or from a Visual Studio install),
     llvm-readobj --coff-exports (LLVM), or objdump -p (MinGW/binutils).
-  Any extra or missing pqcore_* export fails the build, and the 32-symbol
+  Any extra or missing pqcore_* export fails the build, and the 36-symbol
   ABI 1 list in pqcore.def is itself checked. The script never compares a
   null export list: an unreadable DLL or an empty tool output is an explicit
   error.
@@ -22,8 +22,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# ABI 1 is fixed at 32 pqcore_* exports; pqcore.def is the canonical list.
-$expectedAbiCount = 32
+# ABI 1 is fixed at 36 pqcore_* exports; pqcore.def is the canonical list.
+$expectedAbiCount = 36
 
 if (-not (Test-Path -LiteralPath $Dll)) {
     throw "exports check: DLL not found: $Dll"

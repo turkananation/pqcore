@@ -481,6 +481,20 @@ struct pqcore_error_t pqcore_hss_verify(pqcore_module_t handle,
                                         struct pqcore_service_output_t *service_out);
 
 /**
+ * Parses an HSS public key and returns its number of levels.
+ *
+ * This is a pure parse: no module handle and no state are involved.
+ *
+ * # Safety
+ *
+ * `public_key` must be valid for `public_key_len` reads and `levels_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_hss_public_key_levels(const uint8_t *public_key,
+                                                   uint32_t public_key_len,
+                                                   uint32_t *levels_out);
+
+/**
  * Generates an ML-DSA-44 key pair from the module DRBG.
  *
  * `public_key_out` must be 1312 bytes and `secret_key_out` 2560 bytes. The

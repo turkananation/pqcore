@@ -970,15 +970,27 @@ mod tests {
 
     #[test]
     fn chunked_updates_match_one_shot() -> Result<()> {
-        let message: [u8; 300] =
-            core::array::from_fn(|index| u8::try_from(index % 251).unwrap_or(0));
+        // Under Miri the message, chunk width, and split point are reduced
+        // while keeping every streaming and split/join check; normal targets
+        // run the full 300-byte matrix.
+        #[cfg(not(miri))]
+        let (message_len, chunk_size, split_at) = (300_usize, 37_usize, 150_usize);
+        #[cfg(miri)]
+        let (message_len, chunk_size, split_at) = (20_usize, 7_usize, 10_usize);
+        let mut message = [0_u8; 300];
+        for (index, byte) in message.iter_mut().take(message_len).enumerate() {
+            *byte = u8::try_from(index % 251).unwrap_or(0);
+        }
+        let message = message
+            .get(..message_len)
+            .ok_or_else(|| pqcore_types::Error::internal(0x0505))?;
         let mut one = Kmac::kmac128(b"key", b"tag")?;
-        one.update(&message)?;
+        one.update(message)?;
         let mut expected = [0_u8; 32];
         one.finalize(&mut expected)?;
 
         let mut chunked = Kmac::kmac128(b"key", b"tag")?;
-        for chunk in message.chunks(37) {
+        for chunk in message.chunks(chunk_size) {
             chunked.update(chunk)?;
         }
         let mut actual = [0_u8; 32];
@@ -986,12 +998,12 @@ mod tests {
         assert_eq!(actual, expected);
 
         let mut split = TupleHash::tuple_hash128(b"tag")?;
-        split.update(message.get(..150).unwrap_or(&[]))?;
-        split.update(message.get(150..).unwrap_or(&[]))?;
+        split.update(message.get(..split_at).unwrap_or(&[]))?;
+        split.update(message.get(split_at..).unwrap_or(&[]))?;
         let mut split_digest = [0_u8; 32];
         split.finalize(&mut split_digest)?;
         let mut joined = TupleHash::tuple_hash128(b"tag")?;
-        joined.update(&message)?;
+        joined.update(message)?;
         let mut joined_digest = [0_u8; 32];
         joined.finalize(&mut joined_digest)?;
         assert_ne!(split_digest, joined_digest);
@@ -1000,10 +1012,22 @@ mod tests {
 
     #[test]
     fn parallel_hash_streaming_matches_block_updates() -> Result<()> {
-        let message: [u8; 200] =
-            core::array::from_fn(|index| u8::try_from(index % 251).unwrap_or(0));
+        // Under Miri the message and squeezed output shrink to one block so
+        // the streaming/one-shot and fixed/XOF comparisons still run; normal
+        // targets cover the 200-byte multi-block matrix.
+        #[cfg(not(miri))]
+        let (message_len, output_len) = (200_usize, 80_usize);
+        #[cfg(miri)]
+        let (message_len, output_len) = (16_usize, 16_usize);
+        let mut message = [0_u8; 200];
+        for (index, byte) in message.iter_mut().take(message_len).enumerate() {
+            *byte = u8::try_from(index % 251).unwrap_or(0);
+        }
+        let message = message
+            .get(..message_len)
+            .ok_or_else(|| pqcore_types::Error::internal(0x0506))?;
         let mut one = ParallelHash::parallel_hash128(16, b"tag")?;
-        one.update(&message)?;
+        one.update(message)?;
         let mut expected = [0_u8; 32];
         one.finalize(&mut expected)?;
 
@@ -1021,20 +1045,26 @@ mod tests {
         }
         let mut reader = streaming.finalize_xof()?;
         let mut streamed = [0_u8; 80];
-        reader.squeeze(&mut streamed)?;
+        let streamed = streamed
+            .get_mut(..output_len)
+            .ok_or_else(|| pqcore_types::Error::internal(0x0507))?;
+        reader.squeeze(streamed)?;
 
         let mut one_shot = ParallelHash::parallel_hash256(16, b"tag")?;
-        one_shot.update(&message)?;
+        one_shot.update(message)?;
         let mut reference = [0_u8; 80];
+        let reference = reference
+            .get_mut(..output_len)
+            .ok_or_else(|| pqcore_types::Error::internal(0x0508))?;
         let mut reader = one_shot.finalize_xof()?;
-        reader.squeeze(&mut reference)?;
-        assert_eq!(streamed, reference);
+        reader.squeeze(reference)?;
+        assert_eq!(&*streamed, &*reference);
 
         let mut fixed = ParallelHash::parallel_hash256(16, b"tag")?;
-        fixed.update(&message)?;
+        fixed.update(message)?;
         let mut truncated = [0_u8; 80];
         fixed.finalize(&mut truncated)?;
-        assert_ne!(truncated, reference);
+        assert_ne!(truncated.get(..output_len).unwrap_or(&[]), &*reference);
         Ok(())
     }
 
@@ -1042,11 +1072,25 @@ mod tests {
     fn inner_digests_match_scalar_sponge() -> Result<()> {
         let kernel = PortableKeccakKernel::new();
         let mut seed = 0x1234_5678_9ABC_DEF0_u64;
+        // Full cross-check outside Miri; under Miri the interpreter cost of
+        // hundreds of sponge comparisons is scaled to a representative set so
+        // the check still runs without an exclusion.
+        #[cfg(not(miri))]
         let block_sizes = [
             1_usize, 7, 8, 63, 64, 135, 136, 137, 167, 168, 169, 200, 273,
         ];
+        #[cfg(miri)]
+        let block_sizes = [1_usize];
+        #[cfg(not(miri))]
         let inner_lengths = [1_usize, 8, 31, 32, 33, 63, 64];
-        for rate in [SHAKE128_RATE, SHAKE256_RATE] {
+        #[cfg(miri)]
+        let inner_lengths = [64_usize];
+        let max_count = if cfg!(miri) { 2 } else { 4 };
+        #[cfg(not(miri))]
+        let rates: &[usize] = &[SHAKE128_RATE, SHAKE256_RATE];
+        #[cfg(miri)]
+        let rates: &[usize] = &[SHAKE256_RATE];
+        for &rate in rates {
             for block_size in block_sizes {
                 for inner_bytes in inner_lengths {
                     let mut storage = [[0_u8; 273]; 4];
@@ -1059,7 +1103,7 @@ mod tests {
                     for (slot, block) in blocks.iter_mut().zip(storage.iter()) {
                         *slot = block.get(..block_size).unwrap_or(&[]);
                     }
-                    for count in 1..=4 {
+                    for count in 1..=max_count {
                         let selected = blocks.get(..count).unwrap_or(&[]);
                         let mut digests = [[0_u8; MAX_INNER_BYTES]; 4];
                         inner_digests(&kernel, rate, selected, inner_bytes, &mut digests)?;

@@ -16,7 +16,19 @@ description = "Safe no_std lane-structured backend for PQCore LMS/LM-OTS kernels
 name = "pqcore_lms_simd"
 path = "src/lib.rs"
 
+[[bin]]
+name = "lms_bench"
+path = "src/bin/lms_bench.rs"
+required-features = ["bench"]
+
+[features]
+# Enables the host-only `lms_bench` binary; the library never needs it.
+bench = []
+
 [dependencies]
+pqcore-hash.workspace = true
+pqcore-hash-simd = { path = "../pqcore-hash-simd", version = "=0.1.0" }
+pqcore-keccak-simd = { path = "../pqcore-keccak-simd", version = "=0.1.0" }
 pqcore-lms.workspace = true
 pqcore-types.workspace = true
 

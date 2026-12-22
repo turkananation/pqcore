@@ -16,7 +16,19 @@ description = "Safe no_std lane-structured backend for PQCore XMSS/WOTS+ kernels
 name = "pqcore_xmss_simd"
 path = "src/lib.rs"
 
+[[bin]]
+name = "xmss_bench"
+path = "src/bin/xmss_bench.rs"
+required-features = ["bench"]
+
+[features]
+# Enables the host-only `xmss_bench` binary; the library never needs it.
+bench = []
+
 [dependencies]
+pqcore-hash.workspace = true
+pqcore-hash-simd = { path = "../pqcore-hash-simd", version = "=0.1.0" }
+pqcore-keccak-simd = { path = "../pqcore-keccak-simd", version = "=0.1.0" }
 pqcore-types.workspace = true
 pqcore-xmss.workspace = true
 

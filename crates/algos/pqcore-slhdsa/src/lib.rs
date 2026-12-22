@@ -36,6 +36,10 @@ mod util;
 mod wots;
 mod xmss;
 
+#[cfg(kani)]
+#[path = "../kani/proofs.rs"]
+mod kani_proofs;
+
 use crate::kernel::{PortableSlhDsaKernel, SlhDsaKernel};
 use pqcore_hash::{
     Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512Trunc224,

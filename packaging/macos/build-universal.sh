@@ -52,8 +52,8 @@ expected="$(sed -n 's/^\(_pqcore_[a-z0-9_]*\)$/\1/p' crates/ffi/pqcore-ffi/pqcor
     diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$exported") >&2 || true
     exit 1
 }
-[[ "$(printf '%s\n' "$exported" | wc -l)" -eq 32 ]] || {
-    echo "macos build: expected 32 pqcore exports" >&2
+[[ "$(printf '%s\n' "$exported" | wc -l)" -eq 36 ]] || {
+    echo "macos build: expected 36 pqcore exports" >&2
     exit 1
 }
 

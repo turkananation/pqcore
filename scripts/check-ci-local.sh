@@ -104,7 +104,7 @@ check_hygiene() {
 check_kani() {
     local crate
     for crate in pqcore-math pqcore-hash pqcore-ct pqcore-secret pqcore-mldsa \
-        pqcore-fndsa pqcore-lms pqcore-xmss; do
+        pqcore-slhdsa pqcore-fndsa pqcore-lms pqcore-xmss; do
         echo "-- cargo kani -p $crate"
         cargo kani -p "$crate"
     done
@@ -137,6 +137,11 @@ run_step "Portability" scripts/check-portability.sh
 run_step "Size budgets" scripts/check-size.sh
 run_step "Stack measurement" scripts/check-stack.sh
 run_step "FFI C smoke" scripts/check-ffi-smoke.sh
+if [[ -d ../pqverify && -d ../pqforge_hal && -d ../pqfoundry ]]; then
+    run_step "Cross-repo conformance" cargo test --release --manifest-path verification/conformance/Cargo.toml
+else
+    echo "-- cross-repo conformance not run: sibling pqverify/pqforge_hal/pqfoundry checkouts are required"
+fi
 run_step "Reproducible FFI build" scripts/check-reproducible.sh
 run_step "cargo-deny" cargo deny check
 run_step "ctgrind" scripts/check-ctgrind.sh

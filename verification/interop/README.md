@@ -40,7 +40,8 @@ Every case uses the same parameter set on both sides and compares raw bytes:
 | negative | tampered signatures are rejected by both sides; wrong-context rejection is also checked for ML-DSA and for RustCrypto SLH-DSA |
 
 SLH-DSA `s` parameter sets are extremely slow to sign in every implementation.
-They are skipped by default and run with `--slow` (or `PQCORE_INTEROP_SLOW=1`).
+They are skipped by default and run with `--slow` (or `PQCORE_INTEROP_SLOW=1`);
+the CI interop jobs pass `--slow`, so CI executes every set.
 
 ## Peers and availability
 
@@ -51,19 +52,21 @@ reason. It never fabricates a result for a missing library.
 | --- | --- | --- |
 | RustCrypto `ml-kem` 0.3.8, `ml-dsa` 0.1.3, `slh-dsa` 0.2.0 | pinned Cargo dependencies | always built |
 | Dart `pqcrypto` 0.5.0 | `dart --version` plus `PQCORE_DART_PQCRYPTO_DIR` (or `PQCORE_DART_WORKSPACE_ROOT` containing `pqcrypto/`) | available: Dart 3.14.0, `pqcrypto` 0.5.0 at the checkout supplied through `PQCORE_DART_PQCRYPTO_DIR` |
-| OpenSSL | `openssl version`, `openssl list -kem-algorithms`, `openssl list -signature-algorithms`; every candidate from `PQCORE_OPENSSL`, `PATH`, `/usr/local`, `/opt/homebrew`, `/usr/bin`, `/bin` is probed and the newest is selected (`PQCORE_OPENSSL` overrides the binary) | pinned 4.1.1 (`openssl-4.1.1`, commit `e6d19b7e`) built at `/tmp/pqinterop/openssl`; the distro 3.0.13 is also probed. Default provider exposes ML-KEM-512/768/1024, ML-DSA-44/65/87 and all 12 SLH-DSA sets. Byte-level adapter: 81 PASS |
-| BoringSSL | `pkg-config boringssl`; headers and `nm` symbols are probed per algorithm | pinned commit `44fd7610` built at `/tmp/pqinterop/boringssl`. ML-KEM (768/1024), ML-DSA (44/65/87) and SLH-DSA (SHA2-128s, SHAKE-256f) APIs are present. No byte-level adapter, so the rows are capability-only UNAVAILABLE |
-| AWS-LC | `pkg-config aws-lc`; headers and `nm` symbols are probed per algorithm | pinned v5.19.0 built at `/tmp/pqinterop/aws-lc`. ML-KEM and ML-DSA APIs are present; SLH-DSA symbols match but the headers expose no matching API. No byte-level adapter, so the rows are capability-only UNAVAILABLE |
-| wolfSSL/wolfCrypt | `pkg-config wolfssl`; headers and `nm` symbols are probed per algorithm | source-built 5.9.6 at `/tmp/pqinterop/wolfssl` (the distro 5.6.6 is also installed; `PKG_CONFIG_PATH` selects 5.9.6). Standardized ML-KEM, ML-DSA and SLH-DSA symbols and headers are present. No byte-level adapter, so the rows are capability-only UNAVAILABLE |
+| OpenSSL | `openssl version`, `openssl list -kem-algorithms`, `openssl list -signature-algorithms`; every candidate from `PQCORE_OPENSSL`, `PATH`, `/usr/local`, `/opt/homebrew`, `/usr/bin`, `/bin` is probed and the newest is selected (`PQCORE_OPENSSL` overrides the binary) | pinned 4.1.1 (`openssl-4.1.1`, commit `e6d19b7e`) built at `/tmp/pqinterop/openssl`; the distro 3.0.13 is also probed. Default provider exposes ML-KEM-512/768/1024, ML-DSA-44/65/87 and all 12 SLH-DSA sets. Byte-level adapter (all 12 SLH-DSA sets included): 123 PASS |
+| BoringSSL | `pkg-config boringssl`; headers and `nm` symbols are probed per algorithm | pinned commit `44fd7610` built at `/tmp/pqinterop/boringssl`. Byte-level adapter (`PQCORE_BORINGSSL_DIR`): 35 PASS across ML-KEM-768/1024, ML-DSA-44/65/87, SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-256f |
+| AWS-LC | `pkg-config aws-lc`; headers and `nm` symbols are probed per algorithm | pinned v5.19.0 built at `/tmp/pqinterop/aws-lc`. Byte-level adapter (`PQCORE_AWS_LC_DIR`): 30 PASS across ML-KEM-512/768/1024 and ML-DSA-44/65/87. SLH-DSA is UNAVAILABLE because AWS-LC exposes no SLH-DSA NID or raw-key constructor |
+| wolfSSL/wolfCrypt | `pkg-config wolfssl`; headers and `nm` symbols are probed per algorithm | source-built 5.9.6 at `/tmp/pqinterop/wolfssl` (the distro 5.6.6 is also installed; `PKG_CONFIG_PATH` selects 5.9.6). Byte-level adapter (`PQCORE_WOLFSSL_DIR`): 40 PASS across ML-KEM-512/768/1024, ML-DSA-44/65/87, SLH-DSA-SHAKE-128s and SLH-DSA-SHAKE-256f |
 | liboqs | `pkg-config liboqs`; headers and `nm` symbols are probed per algorithm | not installed on this host |
 
 Capability is probed per peer **and per algorithm**, never inferred from a
-package name: a peer can be installed while one algorithm is missing. OpenSSL
-has a byte-level adapter (`PQCORE_OPENSSL_DIR`, below), and its native
-capability rows are reported separately from the adapter rows. The other
-native providers (BoringSSL, AWS-LC, wolfSSL, liboqs) have no byte-level
-adapter in this harness revision, so even a successful capability probe is
-recorded as UNAVAILABLE with that distinction - never as a pass.
+package name: a peer can be installed while one algorithm is missing. OpenSSL,
+BoringSSL, AWS-LC and wolfSSL each have a byte-level adapter (`PQCORE_*_DIR`,
+below), and their native capability rows are reported separately from the
+adapter rows. A peer without an adapter (liboqs) still records its capability
+probe as UNAVAILABLE with that distinction - never as a pass. Native adapters
+use the peer's own API: seeded key generation where the peer exposes one
+(BoringSSL, wolfSSL), and raw-key import for AWS-LC, which has no seeded
+keygen entry point for these algorithms.
 
 ## Installing peers
 
@@ -83,15 +86,15 @@ echo 'deb [signed-by=/usr/share/keyrings/dart.gpg] https://storage.googleapis.co
 sudo apt-get update && sudo apt-get install -y dart
 ```
 
-The distro OpenSSL is too old for PQ interop, and AWS-LC and BoringSSL are not
-packaged at all. Build the pinned sources into a local prefix; nothing is
-installed system-wide and no path depends on a home directory. This run used
-`/tmp/pqinterop`:
+The distro OpenSSL is too old for PQ interop, and AWS-LC, BoringSSL and wolfSSL
+are not current in the distro. Build the pinned sources into a local prefix;
+nothing is installed system-wide and no path depends on a home directory. This
+run used `/tmp/pqinterop`:
 
 ```bash
 # Go is required by the AWS-LC and BoringSSL builds.
 packaging/interop/install.sh all --prefix /tmp/pqinterop
-export PKG_CONFIG_PATH="/tmp/pqinterop/aws-lc/lib/pkgconfig:/tmp/pqinterop/boringssl/lib/pkgconfig"
+export PKG_CONFIG_PATH="/tmp/pqinterop/aws-lc/lib/pkgconfig:/tmp/pqinterop/boringssl/lib/pkgconfig:/tmp/pqinterop/wolfssl/lib/pkgconfig"
 ```
 
 The same script builds the pinned OpenSSL 4.1.1 (tag `openssl-4.1.1`, commit
@@ -103,17 +106,19 @@ export PQCORE_OPENSSL="/tmp/pqinterop/openssl/bin/openssl"
 export PQCORE_OPENSSL_DIR="/tmp/pqinterop/openssl"   # byte-level adapter
 ```
 
-wolfSSL is not covered by `install.sh`. The 5.9.6 source build used CMake
-(the git checkout has no generated `configure` and the host has no autotools):
+The native byte-level adapters are selected the same way (only one adapter may
+be configured per build, because the peers all install OpenSSL-compatible
+library names):
 
 ```bash
-cmake -S /tmp/pqinterop/src/wolfssl -B /tmp/pqinterop/build/wolfssl -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/pqinterop/wolfssl \
-  -DBUILD_SHARED_LIBS=OFF -DWOLFSSL_MLKEM=yes -DWOLFSSL_MLDSA=yes -DWOLFSSL_SLHDSA=yes
-cmake --build /tmp/pqinterop/build/wolfssl --parallel
-cmake --install /tmp/pqinterop/build/wolfssl
-export PKG_CONFIG_PATH="$PKG_CONFIG_PATH:/tmp/pqinterop/wolfssl/lib/pkgconfig"
+export PQCORE_BORINGSSL_DIR=/tmp/pqinterop/boringssl
+export PQCORE_AWS_LC_DIR=/tmp/pqinterop/aws-lc
+export PQCORE_WOLFSSL_DIR=/tmp/pqinterop/wolfssl
 ```
+
+wolfSSL is built by the same script (pinned 5.9.6, standardized ML-KEM,
+ML-DSA and SLH-DSA enabled); `install.sh wolfssl --prefix /tmp/pqinterop`
+reproduces it alone.
 
 `packaging/interop/install.sh --system-deps` prints the apt commands and
 `--dry-run` shows every build command without executing it. Installing
@@ -294,339 +299,57 @@ host.
 
 ## Results
 
-Executed 2026-12-22 on x86_64 Linux (Ubuntu 24.04) with the full peer set
-(`cargo run --release --locked`):
+Executed 2026-12-22 on x86_64 Linux (Ubuntu 24.04), one adapter per process
+because the native peers all install OpenSSL-compatible library names:
 
 - **OpenSSL 4.1.1** - tag `openssl-4.1.1`, commit
   `e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39`, built at
   `/tmp/pqinterop/openssl`; byte-level adapter linked through
   `PQCORE_OPENSSL_DIR`.
 - **BoringSSL** - commit `44fd7610cb31e1be32736ed9028073f446cc6976` at
-  `/tmp/pqinterop/boringssl`; capability probe only.
-- **AWS-LC** - v5.19.0 at `/tmp/pqinterop/aws-lc`; capability probe only.
+  `/tmp/pqinterop/boringssl`; byte-level adapter through `PQCORE_BORINGSSL_DIR`.
+- **AWS-LC** - v5.19.0 at `/tmp/pqinterop/aws-lc`; byte-level adapter through
+  `PQCORE_AWS_LC_DIR` (raw-key import: AWS-LC has no seeded keygen entry point).
 - **wolfSSL/wolfCrypt** - 5.9.6 at `/tmp/pqinterop/wolfssl` (the distro 5.6.6
-  is also installed); capability probe only.
+  is also installed); byte-level adapter through `PQCORE_WOLFSSL_DIR`.
 - **Dart** 3.14.0 / `pqcrypto` 0.5.0, checkout supplied through
   `PQCORE_DART_PQCRYPTO_DIR`.
 - **RustCrypto** `ml-kem` 0.3.8, `ml-dsa` 0.1.3, `slh-dsa` 0.2.0.
 
-285 rows: **252 PASS, 0 FAIL, 15 UNAVAILABLE, 18 SKIP**. Every executed case
-passed. The 18 SKIPs are the SLH-DSA `s` parameter sets for the three
-byte-level peers (RustCrypto, OpenSSL, Dart); they run with `--slow`. The 15
-UNAVAILABLE rows are the native capability rows: OpenSSL's are duplicated by
-its byte-level adapter rows; BoringSSL, AWS-LC and wolfSSL expose PQC APIs but
-have no byte-level adapter in this revision; liboqs is not installed.
+Every adapter case executed, including all SLH-DSA `s` sets for OpenSSL and
+the Dart/RustCrypto peers. A single-process run with the full peer set took
+830 s (13m50s) on this 4-core host before the native adapters were added; the
+CI interop jobs use a 120-minute timeout for the source builds plus the runs.
 UNAVAILABLE rows carry their exact version and probe reason and are never
 counted as a pass. Interop is functional evidence only, not validation; see
 the FIPS boundary above.
 
 | Peer | Version / pin | Path | Probe / adapter | Result |
 | --- | --- | --- | --- | --- |
-| OpenSSL | 4.1.1 (`openssl-4.1.1`) | `/tmp/pqinterop/openssl` | byte-level adapter | 81 PASS, 6 SKIP |
-| Dart `pqcrypto` | 0.5.0 / Dart 3.14.0 | `PQCORE_DART_PQCRYPTO_DIR` | line protocol | 81 PASS, 6 SKIP |
+| OpenSSL | 4.1.1 (`openssl-4.1.1`) | `/tmp/pqinterop/openssl` | byte-level adapter | 123 PASS |
+| BoringSSL | commit `44fd7610` | `/tmp/pqinterop/boringssl` | byte-level adapter | 35 PASS |
+| AWS-LC | 5.19.0 | `/tmp/pqinterop/aws-lc` | byte-level adapter | 30 PASS; SLH-DSA 1 UNAVAILABLE (no API) |
+| wolfSSL/wolfCrypt | 5.9.6 | `/tmp/pqinterop/wolfssl` | byte-level adapter | 40 PASS |
+| Dart `pqcrypto` | 0.5.0 / Dart 3.14.0 | `PQCORE_DART_PQCRYPTO_DIR` | line protocol | 117 PASS |
 | RustCrypto `ml-kem` | 0.3.8 | Cargo | byte-level | 27 PASS |
 | RustCrypto `ml-dsa` | 0.1.3 | Cargo | byte-level | 21 PASS |
-| RustCrypto `slh-dsa` | 0.2.0 | Cargo | byte-level | 42 PASS (6 `f` sets), 6 SKIP (6 `s` sets) |
-| BoringSSL | commit `44fd7610` | `/tmp/pqinterop/boringssl` | capability probe | 3 UNAVAILABLE (no adapter) |
-| AWS-LC | 5.19.0 | `/tmp/pqinterop/aws-lc` | capability probe | 3 UNAVAILABLE (no adapter) |
-| wolfSSL/wolfCrypt | 5.9.6 | `/tmp/pqinterop/wolfssl` | capability probe | 3 UNAVAILABLE (no adapter) |
+| RustCrypto `slh-dsa` | 0.2.0 | Cargo | byte-level | 84 PASS (all 12 sets) |
 | liboqs | not installed | - | capability probe | 3 UNAVAILABLE |
 
-Per-algorithm coverage for the byte-level peers: ML-KEM-512/768/1024,
-ML-DSA-44/65/87, and the SLH-DSA SHA2/SHAKE 128/192/256 `f` sets, in both
-directions plus byte equality, implicit rejection, malformed public keys,
-wrong-context and tampered-signature negatives. The SLH-DSA `s` sets are the
-only parameter sets not executed.
+Per-algorithm coverage for the byte-level peers: ML-KEM-512/768/1024 and
+ML-DSA-44/65/87 for OpenSSL, Dart, RustCrypto and the native adapters where
+the peer exposes the set; SLH-DSA covers all 12 SHA2/SHAKE 128/192/256 `s`/`f`
+sets for OpenSSL, Dart and RustCrypto, SHA2-128s and SHAKE-256f for BoringSSL,
+SHAKE-128s and SHAKE-256f for wolfSSL, and no set for AWS-LC. Directions
+include both cross implementations plus byte equality where the peer's
+signing is deterministic, implicit rejection, malformed public keys,
+wrong-context and tampered-signature negatives. No parameter set exposed by a
+peer is skipped.
 
 ### Full matrix
 
-Every implementation x algorithm x parameter set x direction row, including
-SKIP and UNAVAILABLE:
-
-| Implementation | Algorithm | Parameter set | Direction | Result | Detail |
-| --- | --- | --- | --- | --- | --- |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | keygen pk bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | keygen sk bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | encaps ct bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | encaps ss bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | our encaps -> their decaps | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | their encaps -> our decaps | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | sk encoding cross-import | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | implicit rejection agreement | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-512 | malformed pk rejection | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | keygen pk bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | keygen sk bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | encaps ct bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | encaps ss bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | our encaps -> their decaps | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | their encaps -> our decaps | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | sk encoding cross-import | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | implicit rejection agreement | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-768 | malformed pk rejection | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | keygen pk bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | keygen sk bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | encaps ct bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | encaps ss bytes | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | our encaps -> their decaps | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | their encaps -> our decaps | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | sk encoding cross-import | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | implicit rejection agreement | PASS |  |
-| RustCrypto ml-kem 0.3.8 | ML-KEM | ML-KEM-1024 | malformed pk rejection | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-44 | keygen pk bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-44 | keygen sk bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-44 | signature bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-44 | our sign -> their verify | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-44 | their sign -> our verify | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-44 | wrong context rejected | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-44 | tampered signature rejected | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-65 | keygen pk bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-65 | keygen sk bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-65 | signature bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-65 | our sign -> their verify | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-65 | their sign -> our verify | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-65 | wrong context rejected | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-65 | tampered signature rejected | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-87 | keygen pk bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-87 | keygen sk bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-87 | signature bytes | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-87 | our sign -> their verify | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-87 | their sign -> our verify | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-87 | wrong context rejected | PASS |  |
-| RustCrypto ml-dsa 0.1.3 | ML-DSA | ML-DSA-87 | tampered signature rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128f | keygen pk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128f | keygen sk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128f | signature bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128f | our sign -> their verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128f | their sign -> our verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128f | wrong context rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128f | tampered signature rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128f | keygen pk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128f | keygen sk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128f | signature bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128f | our sign -> their verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128f | their sign -> our verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128f | wrong context rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128f | tampered signature rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192f | keygen pk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192f | keygen sk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192f | signature bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192f | our sign -> their verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192f | their sign -> our verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192f | wrong context rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192f | tampered signature rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192f | keygen pk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192f | keygen sk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192f | signature bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192f | our sign -> their verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192f | their sign -> our verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192f | wrong context rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192f | tampered signature rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256f | keygen pk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256f | keygen sk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256f | signature bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256f | our sign -> their verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256f | their sign -> our verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256f | wrong context rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256f | tampered signature rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256f | keygen pk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256f | keygen sk bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256f | signature bytes | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256f | our sign -> their verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256f | their sign -> our verify | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256f | wrong context rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256f | tampered signature rejected | PASS |  |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-128s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-128s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-192s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-192s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHA2-256s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| RustCrypto slh-dsa 0.2.0 | SLH-DSA | SLH-DSA-SHAKE-256s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-512 | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-512 | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-512 | our keygen -> their encaps -> our decaps | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-512 | their keygen -> our encaps -> their decaps | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-512 | implicit rejection agreement | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-512 | malformed pk rejection | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-768 | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-768 | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-768 | our keygen -> their encaps -> our decaps | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-768 | their keygen -> our encaps -> their decaps | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-768 | implicit rejection agreement | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-768 | malformed pk rejection | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-1024 | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-1024 | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-1024 | our keygen -> their encaps -> our decaps | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-1024 | their keygen -> our encaps -> their decaps | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-1024 | implicit rejection agreement | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-KEM | ML-KEM-1024 | malformed pk rejection | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-44 | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-44 | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-44 | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-44 | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-44 | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-44 | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-44 | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-65 | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-65 | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-65 | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-65 | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-65 | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-65 | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-65 | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-87 | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-87 | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-87 | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-87 | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-87 | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-87 | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | ML-DSA | ML-DSA-87 | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128f | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128f | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128f | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128f | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128f | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128f | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128f | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128f | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128f | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128f | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128f | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128f | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128f | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128f | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192f | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192f | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192f | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192f | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192f | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192f | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192f | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192f | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192f | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192f | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192f | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192f | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192f | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192f | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256f | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256f | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256f | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256f | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256f | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256f | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256f | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256f | keygen pk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256f | keygen sk bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256f | signature bytes | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256f | our sign -> their verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256f | their sign -> our verify | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256f | wrong context rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256f | tampered signature rejected | PASS |  |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-128s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-128s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-192s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-192s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHA2-256s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| OpenSSL 4.1.1 (byte-level) | SLH-DSA | SLH-DSA-SHAKE-256s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | encaps ct bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | encaps ss bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | our encaps -> their decaps | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | their encaps -> our decaps | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | implicit rejection agreement | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-512 | malformed pk rejection | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | encaps ct bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | encaps ss bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | our encaps -> their decaps | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | their encaps -> our decaps | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | implicit rejection agreement | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-768 | malformed pk rejection | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | encaps ct bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | encaps ss bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | our encaps -> their decaps | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | their encaps -> our decaps | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | implicit rejection agreement | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-KEM | ML-KEM-1024 | malformed pk rejection | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-44 | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-44 | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-44 | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-44 | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-44 | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-44 | wrong context rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-44 | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-65 | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-65 | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-65 | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-65 | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-65 | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-65 | wrong context rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-65 | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-87 | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-87 | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-87 | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-87 | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-87 | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-87 | wrong context rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | ML-DSA | ML-DSA-87 | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-128f | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-128f | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-128f | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-128f | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-128f | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-128f | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-128f | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-128f | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-128f | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-128f | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-128f | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-128f | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-192f | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-192f | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-192f | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-192f | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-192f | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-192f | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-192f | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-192f | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-192f | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-192f | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-192f | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-192f | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-256f | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-256f | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-256f | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-256f | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-256f | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHA2-256f | tampered signature rejected | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-256f | keygen pk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-256f | keygen sk bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-256f | signature bytes | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-256f | our sign -> their verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-256f | their sign -> our verify | PASS |  |
-| Dart pqcrypto (Dart 3.14.0 pqcrypto 0.5.0) | SLH-DSA | SLH-DSA-SHAKE-256f | tampered signature rejected | PASS |  |
-| Dart pqcrypto | SLH-DSA | SLH-DSA-SHA2-128s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| Dart pqcrypto | SLH-DSA | SLH-DSA-SHAKE-128s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| Dart pqcrypto | SLH-DSA | SLH-DSA-SHA2-192s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| Dart pqcrypto | SLH-DSA | SLH-DSA-SHAKE-192s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| Dart pqcrypto | SLH-DSA | SLH-DSA-SHA2-256s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| Dart pqcrypto | SLH-DSA | SLH-DSA-SHAKE-256s | all directions | SKIP | slow `s` parameter set; rerun with --slow (or PQCORE_INTEROP_SLOW=1) |
-| OpenSSL | ML-KEM | all | all | UNAVAILABLE | OpenSSL 4.1.1 at /tmp/pqinterop/openssl/bin/openssl: capability probe succeeded (`openssl list` matched: { 2.16.840.1.101.3.4.4.1, id-alg-ml-kem-512, ML-KEM-512, MLKEM512 } @ default; { 2.16.840.1.101.3.4.4.2, id-alg-ml-kem-768, ML-KEM-768, MLKEM768 } @ default; { 2.16.840.1.101.3.4.4.3, id-alg-ml-kem-1024, ML-KEM-1024, MLKEM1024 } @ default); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| OpenSSL | ML-DSA | all | all | UNAVAILABLE | OpenSSL 4.1.1 at /tmp/pqinterop/openssl/bin/openssl: capability probe succeeded (`openssl list` matched: { 2.16.840.1.101.3.4.3.17, id-ml-dsa-44, ML-DSA-44, MLDSA44 } @ default; { 2.16.840.1.101.3.4.3.18, id-ml-dsa-65, ML-DSA-65, MLDSA65 } @ default; { 2.16.840.1.101.3.4.3.19, id-ml-dsa-87, ML-DSA-87, MLDSA87 } @ default); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| OpenSSL | SLH-DSA | all | all | UNAVAILABLE | OpenSSL 4.1.1 at /tmp/pqinterop/openssl/bin/openssl: capability probe succeeded (`openssl list` matched: { 2.16.840.1.101.3.4.3.20, id-slh-dsa-sha2-128s, SLH-DSA-SHA2-128s } @ default; { 2.16.840.1.101.3.4.3.21, id-slh-dsa-sha2-128f, SLH-DSA-SHA2-128f } @ default; { 2.16.840.1.101.3.4.3.22, id-slh-dsa-sha2-192s, SLH-DSA-SHA2-192s } @ default; { 2.16.840.1.101.3.4.3.23, id-slh-dsa-sha2-192f, SLH-DSA-SHA2-192f } @ default; { 2.16.840.1.101.3.4.3.24, id-slh-dsa-sha2-256s, SLH-DSA-SHA2-256s } @ default; { 2.16.840.1.101.3.4.3.25, id-slh-dsa-sha2-256f, SLH-DSA-SHA2-256f } @ default; { 2.16.840.1.101.3.4.3.26, id-slh-dsa-shake-128s, SLH-DSA-SHAKE-128s } @ default; { 2.16.840.1.101.3.4.3.27, id-slh-dsa-shake-128f, SLH-DSA-SHAKE-128f } @ default; { 2.16.840.1.101.3.4.3.28, id-slh-dsa-shake-192s, SLH-DSA-SHAKE-192s } @ default; { 2.16.840.1.101.3.4.3.29, id-slh-dsa-shake-192f, SLH-DSA-SHAKE-192f } @ default; { 2.16.840.1.101.3.4.3.30, id-slh-dsa-shake-256s, SLH-DSA-SHAKE-256s } @ default; { 2.16.840.1.101.3.4.3.31, id-slh-dsa-shake-256f, SLH-DSA-SHAKE-256f } @ default); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| BoringSSL | ML-KEM | all | all | UNAVAILABLE | BoringSSL 0.0.0 at pkg-config boringssl: capability probe succeeded (library symbols contain MLKEM, ml_kem; headers mention MLKEM, ML_KEM, ml_kem; probed libraries: /tmp/pqinterop/boringssl/lib/libcrypto.a, /tmp/pqinterop/boringssl/lib/libssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| BoringSSL | ML-DSA | all | all | UNAVAILABLE | BoringSSL 0.0.0 at pkg-config boringssl: capability probe succeeded (library symbols contain MLDSA, ml_dsa; headers mention MLDSA, ML_DSA, ml_dsa; probed libraries: /tmp/pqinterop/boringssl/lib/libcrypto.a, /tmp/pqinterop/boringssl/lib/libssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| BoringSSL | SLH-DSA | all | all | UNAVAILABLE | BoringSSL 0.0.0 at pkg-config boringssl: capability probe succeeded (library symbols contain SLHDSA, slh_dsa; headers mention SLHDSA, SLH_DSA, slh_dsa; probed libraries: /tmp/pqinterop/boringssl/lib/libcrypto.a, /tmp/pqinterop/boringssl/lib/libssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| AWS-LC | ML-KEM | all | all | UNAVAILABLE | AWS-LC 5.19.0 at pkg-config aws-lc: capability probe succeeded (library symbols contain ml_kem; headers mention MLKEM; probed libraries: /tmp/pqinterop/aws-lc/lib/libcrypto.a, /tmp/pqinterop/aws-lc/lib/libssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| AWS-LC | ML-DSA | all | all | UNAVAILABLE | AWS-LC 5.19.0 at pkg-config aws-lc: capability probe succeeded (library symbols contain ml_dsa; headers mention MLDSA; probed libraries: /tmp/pqinterop/aws-lc/lib/libcrypto.a, /tmp/pqinterop/aws-lc/lib/libssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| AWS-LC | SLH-DSA | all | all | UNAVAILABLE | AWS-LC 5.19.0 at pkg-config aws-lc: capability probe succeeded (library symbols contain slh_dsa; headers mention no matching API; probed libraries: /tmp/pqinterop/aws-lc/lib/libcrypto.a, /tmp/pqinterop/aws-lc/lib/libssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| wolfSSL/wolfCrypt | ML-KEM | all | all | UNAVAILABLE | wolfSSL/wolfCrypt 5.9.6 at pkg-config wolfssl: capability probe succeeded (library symbols contain MlKem; headers mention MlKem, MLKEM, ML_KEM; probed libraries: /tmp/pqinterop/wolfssl/lib/libwolfssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| wolfSSL/wolfCrypt | ML-DSA | all | all | UNAVAILABLE | wolfSSL/wolfCrypt 5.9.6 at pkg-config wolfssl: capability probe succeeded (library symbols contain MlDsa; headers mention MlDsa, MLDSA, ML_DSA; probed libraries: /tmp/pqinterop/wolfssl/lib/libwolfssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| wolfSSL/wolfCrypt | SLH-DSA | all | all | UNAVAILABLE | wolfSSL/wolfCrypt 5.9.6 at pkg-config wolfssl: capability probe succeeded (library symbols contain SlhDsa; headers mention SlhDsa, SLHDSA, SLH_DSA; probed libraries: /tmp/pqinterop/wolfssl/lib/libwolfssl.a); byte-level interop rows are recorded separately by the peer adapter when one is built |
-| liboqs | ML-KEM | all | all | UNAVAILABLE | liboqs (no version): pkg-config package `liboqs` is not usable: `pkg-config --modversion liboqs` exited with exit status: 1; stdout: (empty); stderr: Package liboqs was not found in the pkg-config search path. Perhaps you should add the directory containing `liboqs.pc' to the PKG_CONFIG_PATH environment variable Package 'liboqs', required by 'virtual:world', not found; no capability probe possible: peer not detected |
-| liboqs | ML-DSA | all | all | UNAVAILABLE | liboqs (no version): pkg-config package `liboqs` is not usable: `pkg-config --modversion liboqs` exited with exit status: 1; stdout: (empty); stderr: Package liboqs was not found in the pkg-config search path. Perhaps you should add the directory containing `liboqs.pc' to the PKG_CONFIG_PATH environment variable Package 'liboqs', required by 'virtual:world', not found; no capability probe possible: peer not detected |
-| liboqs | SLH-DSA | all | all | UNAVAILABLE | liboqs (no version): pkg-config package `liboqs` is not usable: `pkg-config --modversion liboqs` exited with exit status: 1; stdout: (empty); stderr: Package liboqs was not found in the pkg-config search path. Perhaps you should add the directory containing `liboqs.pc' to the PKG_CONFIG_PATH environment variable Package 'liboqs', required by 'virtual:world', not found; no capability probe possible: peer not detected |
+The harness prints the complete implementation x algorithm x parameter set x
+direction matrix and writes it to `target/interop-matrix.md` and
+`target/interop-matrix.json`. The Interop workflow uploads both per peer and
+the merged `interop-matrix` artifact. The table is generated from the run and
+is deliberately not copied here, where it would go stale.

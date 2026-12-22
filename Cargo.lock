@@ -255,6 +255,9 @@ dependencies = [
 name = "pqcore-lms-simd"
 version = "0.1.0"
 dependencies = [
+ "pqcore-hash",
+ "pqcore-hash-simd",
+ "pqcore-keccak-simd",
  "pqcore-lms",
  "pqcore-types",
 ]
@@ -423,6 +426,9 @@ dependencies = [
 name = "pqcore-xmss-simd"
 version = "0.1.0"
 dependencies = [
+ "pqcore-hash",
+ "pqcore-hash-simd",
+ "pqcore-keccak-simd",
  "pqcore-types",
  "pqcore-xmss",
 ]

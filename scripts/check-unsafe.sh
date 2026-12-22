@@ -5,15 +5,17 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 # PQC-RES-001: unsafe is allowed only in pqcore-secret, platform crates,
-# pqcore-ffi, and the isolated `intrinsics` modules of the explicit-SIMD
-# backends, with an inventory. pqcore-platform-std has one inventoried Windows
-# CNG call; every other crate stays unsafe-free.
+# pqcore-ffi (the C ABI boundary, including its callback and LMS/ML-KEM/ML-DSA
+# FFI modules), pqcore-abi's declaration-only entropy callback type, and the
+# isolated `intrinsics` modules of the explicit-SIMD backends, with an
+# inventory. pqcore-platform-std has one inventoried Windows CNG call; every
+# other crate stays unsafe-free.
 boundary_crates=("pqcore-secret" "pqcore-ffi" "pqcore-platform-std")
 
 # Explicit-SIMD crates: `unsafe` is confined to src/intrinsics/ with SAFETY
 # comments and safe wrappers; the rest of each crate stays safe. Their lib.rs
 # therefore does not carry the crate-level forbid attribute.
-intrinsics_crates=("pqcore-keccak-simd" "pqcore-mlkem-simd" "pqcore-mldsa-simd" "pqcore-hqc-simd")
+intrinsics_crates=("pqcore-keccak-simd" "pqcore-hash-simd" "pqcore-mlkem-simd" "pqcore-mldsa-simd" "pqcore-hqc-simd")
 
 is_intrinsics_crate() {
     local name="$1"
@@ -41,10 +43,13 @@ is_allowed_location() {
     local location="$1"
     case "$location" in
         crates/secret/pqcore-secret/src/lib.rs:*|\
-        crates/ffi/pqcore-ffi/src/ffi.rs:*|\
+        crates/ffi/pqcore-ffi/src/*|\
         crates/ffi/pqcore-ffi/tests/*|\
+        crates/core/pqcore-abi/src/entropy.rs:*|\
+        crates/core/pqcore-abi/tests/*|\
         crates/platform/pqcore-platform-std/src/windows.rs:*|\
         crates/simd/pqcore-keccak-simd/src/intrinsics/*|\
+        crates/simd/pqcore-hash-simd/src/intrinsics/*|\
         crates/simd/pqcore-mlkem-simd/src/intrinsics/*|\
         crates/simd/pqcore-mldsa-simd/src/intrinsics/*|\
         crates/simd/pqcore-hqc-simd/src/intrinsics/*)
@@ -77,6 +82,7 @@ while IFS= read -r -d '' manifest; do
 done < <(find crates -mindepth 2 -maxdepth 4 -name Cargo.toml -print0 | sort -z)
 
 for intrinsics_file in $(find crates/simd/pqcore-keccak-simd/src/intrinsics \
+    crates/simd/pqcore-hash-simd/src/intrinsics \
     crates/simd/pqcore-mlkem-simd/src/intrinsics \
     crates/simd/pqcore-mldsa-simd/src/intrinsics \
     crates/simd/pqcore-hqc-simd/src/intrinsics -name '*.rs' | sort); do

@@ -421,7 +421,8 @@ pub unsafe extern "C" fn pqcore_module_sha3_256(
 /// `out` must be valid for `out_len` writes and `service_out` must be valid for
 /// one write.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pqcore_module_random_bytes(    handle: PqcoreModule,
+pub unsafe extern "C" fn pqcore_module_random_bytes(
+    handle: PqcoreModule,
     out: *mut u8,
     out_len: u32,
     service_out: *mut PqcoreServiceOutput,

@@ -11,11 +11,12 @@ from the public API and from the separately compiled vector harness.
 | --- | --- | --- |
 | Black-box crate tests | `<crate>/tests/*.rs` | Public API behavior, negative inputs, property-style checks |
 | Host-only vector harness | `crates/tools/pqcore-vectors/` | Corpus loading, differential runs, independent oracles |
-| Cross-implementation interop | `verification/interop/` | Host-only byte-for-byte checks against RustCrypto, Dart `pqcrypto`, and native providers; functional evidence, never validation |
+| Cross-implementation interop | `verification/interop/` | Host-only byte-for-byte checks against RustCrypto, Dart `pqcrypto`, and native providers (OpenSSL, BoringSSL, AWS-LC, wolfSSL); functional evidence, never validation |
+| Cross-repository conformance | `verification/conformance/` | Links the PQCore, PQVerify, PQForge HAL and PQFoundry C ABIs; checks ABI/protocol agreement and joint header inclusion |
 | Vector corpora | `testdata/` | Checked-in KAT/ACVP inputs with provenance and hashes |
 | Fuzz targets | `verification/fuzz/` | Panic-freedom and memory-safety smoke targets |
 | Proof harnesses | `<crate>/kani/` | Bounded Kani proofs for arithmetic, masks, and bounds |
-| Miri | `scripts/check-miri.sh` | UB and provenance checks over a documented subset |
+| Miri | `scripts/check-miri.sh` | UB and provenance checks over selected test binaries; every selected test function runs (no `--skip`), loops are scaled under `cfg(miri)`, and CI runs one job per step (`PQCORE_MIRI_STEP`) |
 | ctgrind | `verification/ct/` + `scripts/check-ctgrind.sh` | Valgrind memory-tag checks for secret-dependent branches |
 | Timing (informational) | `verification/ct/src/bin/timing.rs` | Welch t statistic; noisy, never a proof |
 | Stack measurement | `verification/stack/` + `scripts/check-stack.sh` | Worst-case ML-KEM stack by child-process bisection |
@@ -98,6 +99,7 @@ the consuming expectations change in the same review.
 | Portable vs lane-structured bit-identity | `crates/simd/pqcore-slhdsa-simd/tests/differential.rs` |
 | Kernel instruction counts | `docs/BENCHMARKS.md` (SLH-DSA kernel backends) |
 | CT counts and ctgrind scenarios | `verification/ct` (`slhdsa-kernel`, `slhdsa-simd-kernel`; both gated) |
+| Bounded scalar proofs | `crates/algos/pqcore-slhdsa/kani/proofs.rs` (18 harnesses) |
 
 The full corpus runs once, concurrently, with per-operation sharding:
 

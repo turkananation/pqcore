@@ -560,9 +560,9 @@ fn probe_pkg_config_peer(name: &'static str, package: &str) -> PeerAvailability 
 ///
 /// One row is written per peer and algorithm family, so a peer that is
 /// installed while an algorithm is missing never collapses into a single
-/// "peer unavailable" row. Native peers have no byte-level adapter in this
-/// harness revision, so even a successful capability probe is recorded as
-/// `UNAVAILABLE` with that exact distinction - never as a pass.
+/// "peer unavailable" row. Byte-level adapter rows are recorded separately by
+/// [`crate::native_bytes`] when an adapter is built; the capability rows here
+/// stay `UNAVAILABLE` with that exact distinction - never a pass.
 pub fn record_availability(matrix: &mut Matrix, peers: &[PeerAvailability]) {
     for peer in peers {
         for algorithm in &peer.algorithms {

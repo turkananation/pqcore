@@ -105,6 +105,7 @@ pub trait LmsKernel {
     /// # Errors
     ///
     /// Same as [`Self::tree_hash_batch`].
+    #[allow(clippy::too_many_arguments)]
     fn tree_hash_batch_with<M: MultibufferHash + ?Sized>(
         &self,
         multibuffer: &M,
@@ -294,11 +295,7 @@ fn hash_four<M: MultibufferHash + ?Sized>(
 }
 
 /// Collects the next [`HASH_LANES`] indices still active at `position`.
-fn active_group(
-    steps: &[u8],
-    position: u8,
-    cursor: &mut usize,
-) -> ([usize; HASH_LANES], usize) {
+fn active_group(steps: &[u8], position: u8, cursor: &mut usize) -> ([usize; HASH_LANES], usize) {
     let mut group = [0_usize; HASH_LANES];
     let mut length = 0_usize;
     while length < HASH_LANES {
@@ -315,6 +312,38 @@ fn active_group(
         }
     }
     (group, length)
+}
+
+/// Hashes one group of parts with the four-way backend, or per lane when the
+/// group is short.
+fn hash_parts_group<M: MultibufferHash + ?Sized>(
+    multibuffer: &M,
+    hash: LmsHash,
+    n: usize,
+    parts: &[[&[u8]; 5]; HASH_LANES],
+    digest: &mut [[u8; MAX_N]; HASH_LANES],
+    length: usize,
+) -> Result<()> {
+    if length == HASH_LANES {
+        let messages: [&[&[u8]]; HASH_LANES] = parts.each_ref().map(|parts| parts.as_slice());
+        let output_refs: [&mut [u8]; HASH_LANES] = digest
+            .each_mut()
+            .map(|output| output.get_mut(..n).unwrap_or(&mut []));
+        hash_four(multibuffer, hash, messages, output_refs)
+    } else {
+        for lane in 0..length {
+            let out = digest
+                .get_mut(lane)
+                .and_then(|output| output.get_mut(..n))
+                .unwrap_or(&mut []);
+            hash_parts(
+                hash,
+                parts.get(lane).map(|parts| parts.as_slice()).unwrap_or(&[]),
+                out,
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// Hashes one wave of chain steps, four lanes at a time.
@@ -357,34 +386,33 @@ fn chain_group<M: MultibufferHash + ?Sized>(
         [
             id.as_slice(),
             q_bytes.as_slice(),
-            chain_bytes.get(lane).map(|bytes| bytes.as_slice()).unwrap_or(&[]),
-            position_bytes.get(lane).map(|bytes| bytes.as_slice()).unwrap_or(&[]),
+            chain_bytes
+                .get(lane)
+                .map(|bytes| bytes.as_slice())
+                .unwrap_or(&[]),
+            position_bytes
+                .get(lane)
+                .map(|bytes| bytes.as_slice())
+                .unwrap_or(&[]),
             value,
         ]
     });
-    if group.len() == HASH_LANES {
-        let messages: [&[&[u8]]; HASH_LANES] = parts.each_ref().map(|parts| parts.as_slice());
-        let output_refs: [&mut [u8]; HASH_LANES] = outputs
-            .each_mut()
-            .map(|output| output.get_mut(..n).unwrap_or(&mut []));
-        hash_four(multibuffer, params.hash(), messages, output_refs)?;
-    } else {
-        for (lane, _) in group.iter().enumerate() {
-            let out = outputs
-                .get_mut(lane)
-                .and_then(|output| output.get_mut(..n))
-                .unwrap_or(&mut []);
-            hash_parts(
-                params.hash(),
-                parts.get(lane).map(|parts| parts.as_slice()).unwrap_or(&[]),
-                out,
-            )?;
-        }
-    }
+    hash_parts_group(multibuffer, params.hash(), n, &parts, outputs, group.len())?;
+    copy_lane_digests(group, outputs, values, n);
+    Ok(())
+}
+
+/// Copies the lane digests back into the chain values.
+fn copy_lane_digests(
+    group: &[usize],
+    digests: &[[u8; MAX_N]; HASH_LANES],
+    values: &mut [u8],
+    n: usize,
+) {
     for (lane, index) in group.iter().enumerate() {
-        let source = outputs
+        let source = digests
             .get(lane)
-            .and_then(|output| output.get(..n))
+            .and_then(|digest| digest.get(..n))
             .unwrap_or(&[]);
         if let Some(target) = values
             .get_mut(index.saturating_mul(n)..)
@@ -393,7 +421,6 @@ fn chain_group<M: MultibufferHash + ?Sized>(
             target.copy_from_slice(source);
         }
     }
-    Ok(())
 }
 
 /// Batched LM-OTS chain advance over a multi-buffer hash backend.
@@ -454,6 +481,71 @@ fn chain_batch_multibuffer<M: MultibufferHash + ?Sized>(
     Ok(())
 }
 
+/// Hashes one group of Merkle tree nodes into `outputs`.
+#[allow(clippy::too_many_arguments)]
+fn tree_group<M: MultibufferHash + ?Sized>(
+    multibuffer: &M,
+    params: LmOtsParams,
+    id: &[u8; 16],
+    index: usize,
+    length: usize,
+    nodes: &[u32],
+    domains: &[u16],
+    children: &[u8],
+    half: usize,
+    digest: &mut [[u8; MAX_N]; HASH_LANES],
+    outputs: &mut [u8],
+) -> Result<()> {
+    let n = params.n();
+    let node_bytes: [[u8; 4]; HASH_LANES] = core::array::from_fn(|lane| {
+        nodes
+            .get(index.wrapping_add(lane))
+            .copied()
+            .unwrap_or(0)
+            .to_be_bytes()
+    });
+    let domain_bytes: [[u8; 2]; HASH_LANES] = core::array::from_fn(|lane| {
+        domains
+            .get(index.wrapping_add(lane))
+            .copied()
+            .unwrap_or(0)
+            .to_be_bytes()
+    });
+    let parts: [[&[u8]; 5]; HASH_LANES] = core::array::from_fn(|lane| {
+        let offset = index.wrapping_add(lane).saturating_mul(n);
+        [
+            id,
+            node_bytes
+                .get(lane)
+                .map(|bytes| bytes.as_slice())
+                .unwrap_or(&[]),
+            domain_bytes
+                .get(lane)
+                .map(|bytes| bytes.as_slice())
+                .unwrap_or(&[]),
+            children
+                .get(offset..)
+                .and_then(|rest| rest.get(..n))
+                .unwrap_or(&[]),
+            children
+                .get(half.saturating_add(offset)..)
+                .and_then(|rest| rest.get(..n))
+                .unwrap_or(&[]),
+        ]
+    });
+    hash_parts_group(multibuffer, params.hash(), n, &parts, digest, length)?;
+    for lane in 0..length {
+        let offset = index.wrapping_add(lane).saturating_mul(n);
+        if let (Some(target), Some(source)) = (
+            outputs.get_mut(offset..).and_then(|rest| rest.get_mut(..n)),
+            digest.get(lane).and_then(|output| output.get(..n)),
+        ) {
+            target.copy_from_slice(source);
+        }
+    }
+    Ok(())
+}
+
 /// Batched Merkle tree-node hashing over a multi-buffer hash backend.
 fn tree_hash_batch_multibuffer<M: MultibufferHash + ?Sized>(
     multibuffer: &M,
@@ -481,61 +573,19 @@ fn tree_hash_batch_multibuffer<M: MultibufferHash + ?Sized>(
     let mut index = 0_usize;
     while index < count {
         let length = HASH_LANES.min(count.wrapping_sub(index));
-        let node_bytes: [[u8; 4]; HASH_LANES] = core::array::from_fn(|lane| {
-            nodes
-                .get(index.wrapping_add(lane))
-                .copied()
-                .unwrap_or(0)
-                .to_be_bytes()
-        });
-        let domain_bytes: [[u8; 2]; HASH_LANES] = core::array::from_fn(|lane| {
-            domains
-                .get(index.wrapping_add(lane))
-                .copied()
-                .unwrap_or(0)
-                .to_be_bytes()
-        });
-        let parts: [[&[u8]; 5]; HASH_LANES] = core::array::from_fn(|lane| {
-            let offset = index.wrapping_add(lane).saturating_mul(n);
-            [
-                id,
-                node_bytes.get(lane).map(|bytes| bytes.as_slice()).unwrap_or(&[]),
-                domain_bytes.get(lane).map(|bytes| bytes.as_slice()).unwrap_or(&[]),
-                children.get(offset..).and_then(|rest| rest.get(..n)).unwrap_or(&[]),
-                children
-                    .get(half.saturating_add(offset)..)
-                    .and_then(|rest| rest.get(..n))
-                    .unwrap_or(&[]),
-            ]
-        });
-        if length == HASH_LANES {
-            let messages: [&[&[u8]]; HASH_LANES] = parts.each_ref().map(|parts| parts.as_slice());
-            let output_refs: [&mut [u8]; HASH_LANES] = digest
-                .each_mut()
-                .map(|output| output.get_mut(..n).unwrap_or(&mut []));
-            hash_four(multibuffer, params.hash(), messages, output_refs)?;
-        } else {
-            for lane in 0..length {
-                let out = digest
-                    .get_mut(lane)
-                    .and_then(|output| output.get_mut(..n))
-                    .unwrap_or(&mut []);
-                hash_parts(
-                    params.hash(),
-                    parts.get(lane).map(|parts| parts.as_slice()).unwrap_or(&[]),
-                    out,
-                )?;
-            }
-        }
-        for lane in 0..length {
-            let offset = index.wrapping_add(lane).saturating_mul(n);
-            if let (Some(target), Some(source)) = (
-                outputs.get_mut(offset..).and_then(|rest| rest.get_mut(..n)),
-                digest.get(lane).and_then(|output| output.get(..n)),
-            ) {
-                target.copy_from_slice(source);
-            }
-        }
+        tree_group(
+            multibuffer,
+            params,
+            id,
+            index,
+            length,
+            nodes,
+            domains,
+            children,
+            half,
+            &mut digest,
+            outputs,
+        )?;
         index = index.wrapping_add(HASH_LANES);
     }
     pqcore_secret::zeroize_volatile(digest.as_flattened_mut());
@@ -617,7 +667,15 @@ mod tests {
             let mut batched = scalar;
             assert!(
                 kernel
-                    .chain_batch(params, &id, 3, &chains, &starts, &steps, &mut scalar)
+                    .chain_batch(
+                        params,
+                        &id,
+                        3,
+                        &chains,
+                        &starts,
+                        &steps,
+                        scalar.get_mut(..n * 5).unwrap_or(&mut []),
+                    )
                     .is_ok()
             );
             assert!(
@@ -630,7 +688,7 @@ mod tests {
                         &chains,
                         &starts,
                         &steps,
-                        &mut batched,
+                        batched.get_mut(..n * 5).unwrap_or(&mut []),
                     )
                     .is_ok()
             );
@@ -655,7 +713,14 @@ mod tests {
             let mut batched = scalar;
             assert!(
                 kernel
-                    .tree_hash_batch(params, &id, &nodes, &domains, &children, &mut scalar)
+                    .tree_hash_batch(
+                        params,
+                        &id,
+                        &nodes,
+                        &domains,
+                        children.get(..n * 10).unwrap_or(&[]),
+                        scalar.get_mut(..n * 5).unwrap_or(&mut []),
+                    )
                     .is_ok()
             );
             assert!(
@@ -666,8 +731,8 @@ mod tests {
                         &id,
                         &nodes,
                         &domains,
-                        &children,
-                        &mut batched,
+                        children.get(..n * 10).unwrap_or(&[]),
+                        batched.get_mut(..n * 5).unwrap_or(&mut []),
                     )
                     .is_ok()
             );

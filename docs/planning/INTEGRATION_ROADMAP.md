@@ -45,9 +45,9 @@ case-insensitively, with no depth limit. The only matches were the two
 | Path | `/home/turkananation/Projects/Rust/pqcore` |
 | Language | Rust, edition 2024, pinned toolchain (`rust-toolchain.toml`), workspace `rust-version = "1.100"`, resolver 3 |
 | Purpose | Pure-Rust post-quantum cryptography workspace with a single cryptographic boundary (`pqcore-module`), platform adapters, algorithm crates, SIMD/backend crates, hardware kernel seam, C ABI, tools, and registry pipeline. |
-| Current interfaces | C ABI v1 (`include/pqcore.h`, 32 exported functions after the M1 service export; 13 at the M0 survey; `pqcore_abi_version`); module lifecycle, SHA-256 / DRBG, and ML-KEM/ML-DSA services over FFI; internal `Operational` typestate services for all hashes, HMAC, ML-KEM, and ML-DSA (SLH-DSA is implemented as an algorithm crate); `KernelAccelerator` / `NttKernel` hardware seam in `pqcore-hw-backend`; `Entropy` trait; `StateStore` scaffold for stateful signatures. |
+| Current interfaces | C ABI v1 (`include/pqcore.h`, 36 exported functions after the stateful-verification export; 13 at the M0 survey; `pqcore_abi_version`); module lifecycle, SHA-256 / DRBG, and ML-KEM/ML-DSA services over FFI; internal `Operational` typestate services for all hashes, HMAC, ML-KEM, and ML-DSA (SLH-DSA is implemented as an algorithm crate); `KernelAccelerator` / `NttKernel` hardware seam in `pqcore-hw-backend`; `Entropy` trait; `StateStore` scaffold for stateful signatures. |
 | License | Apache-2.0 (README: provisional; decision D-P1 remains open) |
-| Maturity | Active development, many commits. 34 workspace members (33 crates plus `xtask`). Registry has 40 algorithms, all rows `draft`. 474 workspace tests reported, 68 Kani harnesses verified across nine crates, 45 ctgrind scenarios, 21 gated Callgrind scenarios, Miri subset, Wycheproof corpora, SLH-DSA ACVP sample corpus, HQC KATs. Size budgets pass (`pqcore-hash` .text 34,825 B against the recalibrated 36,864 B cap). No RTL, no co-simulation harness, no masked implementation. |
+| Maturity | Active development, many commits. 34 workspace members (33 crates plus `xtask`). Registry has 40 algorithms, all rows `draft`. 474 workspace tests reported, 68 Kani harnesses verified across nine crates, 45 ctgrind scenarios, 21 gated Callgrind scenarios, Miri all-step pass (9 steps, 40m25s), Wycheproof corpora, SLH-DSA ACVP sample corpus, HQC KATs. Size budgets pass (`pqcore-hash` .text 37,017 B against the recalibrated 38,912 B cap). No RTL, no co-simulation harness, no masked implementation. |
 | Build/test | `cargo fmt`, `clippy -D warnings`, `cargo test --workspace --all-targets`, doc tests, `cargo doc -D warnings`, `scripts/check-{no-std,no-alloc,unsafe,hygiene,size,headers,ffi-smoke,miri,ctgrind,ct-counts,portability,stack,reproducible}.sh`, `cargo run -p xtask -- {registry-check,deps,hw-lint,trace,verify}`, Kani per crate. Release profile uses `panic = "abort"`, fat LTO, overflow checks. |
 | Key docs | `README.md`, `PQCORE_SCAFFOLD.md` (authoritative requirements), `docs/REQUIREMENTS.md`, `docs/hw/KERNEL_SPEC.md`, `docs/ZEROIZATION.md`, `docs/CT_REVIEW.md`, `docs/trades/0001-hardware-route.md`, `hw/{golden,rtl,cosim}/README.md`, `verification/evidence/README.md`. |
 
@@ -370,7 +370,7 @@ All four C ABIs share the same shape:
 | Header | `include/pqcore.h` | `include/pqverify.h` | `include/pqforge_hal.h` | `include/pqfoundry.h` |
 | Version function | `pqcore_abi_version` | `pqverify_abi_version` | `pqforge_hal_abi_version` | `pqfoundry_abi_version` |
 | ABI value | 1 | 1 | 1 | 1 |
-| Exported functions | 32 | 8 | 12 | 11 |
+| Exported functions | 36 | 8 | 12 | 11 |
 | Handle | `pqcore_module_t` (`uint64_t`) | `pqverify_engine_t *` | `pqforge_accelerator_t` (`uint64_t`) | `pqfoundry_ceremony_t` (`uint64_t`) |
 | Handle table | generation-checked | opaque pointer | 16 live, generation-checked | 16 live, generation-checked |
 | Error type | `pqcore_error_t` (8 B) | `pqverify_error_t` (8 B) | `pqforge_error_t` (8 B) | `pqfoundry_error_t` (8 B) |
