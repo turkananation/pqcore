@@ -16,6 +16,15 @@ description = "Safe lane-structured ML-KEM polynomial backend, bit-identical to 
 name = "pqcore_mlkem_simd"
 path = "src/lib.rs"
 
+[[bin]]
+name = "mlkem_bench"
+path = "src/bin/mlkem_bench.rs"
+required-features = ["bench"]
+
+[features]
+# Enables the host-only `mlkem_bench` binary; the library never needs it.
+bench = []
+
 [dependencies]
 pqcore-types.workspace = true
 pqcore-math.workspace = true

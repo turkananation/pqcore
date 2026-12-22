@@ -60,5 +60,5 @@ and is not a proof; ctgrind covers the exercised secret-marked scenarios only,
 and the Callgrind count comparison is equally dynamic evidence for the
 exercised inputs. Disassembly review of hot paths is a review activity, not an
 automated gate; the 2026-12-20 multi-target review is recorded in
-`docs/CT_REVIEW.md` for commit `8f6e5e0`. Side-channel resistance in hardware
+`docs/CT_REVIEW.md` for commit `c91eeef`. Side-channel resistance in hardware
 is out of scope.

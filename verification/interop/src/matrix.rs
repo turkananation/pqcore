@@ -151,6 +151,30 @@ impl Matrix {
             .count()
     }
 
+    /// Renders the matrix as a machine-readable JSON array.
+    pub fn to_json(&self) -> String {
+        let mut out = String::from("[\n");
+        for (index, row) in self.rows.iter().enumerate() {
+            out.push_str(&format!(
+                "  {{\"implementation\": {}, \"algorithm\": {}, \"parameter_set\": {}, \
+                 \"direction\": {}, \"status\": {}, \"detail\": {}}}{}\n",
+                json_string(row.implementation),
+                json_string(row.algorithm),
+                json_string(row.parameter_set),
+                json_string(row.direction),
+                json_string(row.status.label()),
+                json_string(row.status.detail()),
+                if index.wrapping_add(1) == self.rows.len() {
+                    ""
+                } else {
+                    ","
+                },
+            ));
+        }
+        out.push_str("]\n");
+        out
+    }
+
     /// Renders the matrix as a GitHub-flavored Markdown table.
     pub fn to_markdown(&self) -> String {
         let mut out = String::from(
@@ -176,6 +200,26 @@ fn escape_cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
 
+fn json_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len().wrapping_add(2));
+    out.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            control if u32::from(control) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", u32::from(control)));
+            }
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +238,25 @@ mod tests {
         assert_eq!(matrix.failures().count(), 1);
         let markdown = matrix.to_markdown();
         assert!(markdown.contains("| peer | ML-KEM | ML-KEM-512 | decaps | FAIL | mismatch |"));
+
+        let json = matrix.to_json();
+        assert!(json.starts_with("[\n"));
+        assert!(json.contains("\"status\": \"PASS\""));
+        assert!(json.contains("\"detail\": \"no PQ backend\""));
+        assert!(json.trim_end().ends_with(']'));
+    }
+
+    #[test]
+    fn json_escapes_control_characters() {
+        let mut matrix = Matrix::new();
+        matrix.record(
+            "peer",
+            "ML-KEM",
+            "ML-KEM-512",
+            "encaps",
+            Status::Fail("quote \" and \\ and\ttab".into()),
+        );
+        let json = matrix.to_json();
+        assert!(json.contains("quote \\\" and \\\\ and\\ttab"));
     }
 }

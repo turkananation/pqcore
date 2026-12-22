@@ -30,8 +30,8 @@ No third-party crate is inside the boundary.
 | pqcore-mlkem | pqcore-types, pqcore-ct, pqcore-secret, pqcore-hash, pqcore-math |
 | pqcore-mldsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
 | pqcore-slhdsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
-| pqcore-lms | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
-| pqcore-xmss | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
+| pqcore-lms | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret, pqcore-abi |
+| pqcore-xmss | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret, pqcore-abi |
 | pqcore-fndsa | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
 | pqcore-hqc | pqcore-types, pqcore-ct, pqcore-hash, pqcore-secret |
 | pqcore-platform-std | pqcore-types, pqcore-drbg, pqcore-module, pqcore-entropy |

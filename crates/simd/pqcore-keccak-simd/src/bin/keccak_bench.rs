@@ -24,6 +24,7 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use pqcore_hash::keccak::{State, keccak_f1600};
+use pqcore_hash::multibuffer::{MultibufferHash, PortableMultibuffer};
 use pqcore_hash::{
     CShake, KeccakKernel, Kmac, ParallelHash, SHAKE128_RATE, SHAKE256_RATE, TupleHash,
 };
@@ -110,6 +111,35 @@ fn case_keccak_x4(repetitions: u32) -> u64 {
         }
     }
     checksum
+}
+
+/// Four-lane SHAKE256 over one 1024-byte message per lane.
+fn shake256_multibuffer<B: MultibufferHash>(backend: &B, repetitions: u32) -> u64 {
+    let input = message();
+    let parts: [&[u8]; 1] = [&input];
+    let messages: [&[&[u8]]; 4] = [&parts; 4];
+    let mut checksum = 0_u64;
+    for _ in 0..repetitions {
+        let mut outputs = [[0_u8; 32]; 4];
+        let refs: [&mut [u8]; 4] = outputs.each_mut().map(|output| output.as_mut_slice());
+        if backend.shake256(messages, refs).is_err() {
+            return 0;
+        }
+        for output in &outputs {
+            checksum ^= hex_word(output);
+        }
+    }
+    checksum
+}
+
+#[inline(never)]
+fn case_shake256_mb_portable(repetitions: u32) -> u64 {
+    shake256_multibuffer(&PortableMultibuffer, repetitions)
+}
+
+#[inline(never)]
+fn case_shake256_mb_simd(repetitions: u32) -> u64 {
+    shake256_multibuffer(&SimdKeccakKernel::new(), repetitions)
 }
 
 fn message() -> [u8; MESSAGE_BYTES] {
@@ -417,6 +447,20 @@ const CASES: &[Case] = &[
         repetitions: 100,
         operations: 1,
         run: case_parallelhash256_x4,
+    },
+    Case {
+        name: "shake256-mb-portable-1024",
+        symbol: "case_shake256_mb_portable",
+        repetitions: 200,
+        operations: 1,
+        run: case_shake256_mb_portable,
+    },
+    Case {
+        name: "shake256-mb-simd-1024",
+        symbol: "case_shake256_mb_simd",
+        repetitions: 200,
+        operations: 1,
+        run: case_shake256_mb_simd,
     },
 ];
 

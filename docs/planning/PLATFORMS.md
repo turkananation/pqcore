@@ -1132,10 +1132,10 @@ its row in the evidence plan proves at that milestone.
 7. **Mobile/store policy and export compliance.** Apple and Google rules
    change. Mitigation: keep integration layers replaceable; treat legal
    determinations as external.
-8. **Embedded size and stack.** A 40 KiB module text budget plus DRBG and
-   workspace may not fit a small part. Mitigation: measure per board, offer
-   low-memory variants later (`PQC-PORT-005`), and fail the link rather than
-   overrun RAM.
+8. **Embedded size and stack.** A 40 KiB module text budget, a 64 KiB stack
+   budget, plus DRBG and workspace may not fit a small part. Mitigation:
+   measure per board, offer low-memory variants later (`PQC-PORT-005`), and
+   fail the link rather than overrun RAM.
 9. **WASM host trust.** Entropy is only as good as the host. Mitigation:
    state it, test the callback contract, and make no host-trust claim.
 10. **Header/packaging drift.** A stale header or SONAME can ship a wrong ABI.

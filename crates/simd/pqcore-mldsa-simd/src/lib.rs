@@ -3,13 +3,13 @@
 //! This crate is a separate, `no_std`, allocation-free, safe-Rust backend for
 //! the [`pqcore_mldsa::MlDsaKernel`] contract. It batches independent
 //! butterflies and coefficient-wise operations into fixed-size lane groups so
-//! compilers can auto-vectorize the arithmetic. It contains no
-//! architecture-specific intrinsics and no `unsafe`, and no speedup or
-//! side-channel claim is made. The evidence in this pass is bit-identical
-//! differential testing against the portable scalar reference kernel.
+//! compilers can auto-vectorize the arithmetic, and an isolated `intrinsics`
+//! module provides explicit AVX2 kernels on x86_64 with the lane code as the
+//! scalar fallback. No speedup or side-channel claim is made. The evidence is
+//! bit-identical differential testing against the portable scalar reference
+//! kernel.
 
 #![no_std]
-#![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -27,6 +27,8 @@ use pqcore_mldsa::reduce::{
     sub_mod_q,
 };
 use pqcore_types::Result;
+
+mod intrinsics;
 
 /// Width of one lane group.
 ///
@@ -74,6 +76,14 @@ fn butterfly_chunk<const EARLY: bool>(
 }
 
 fn butterfly_block<const EARLY: bool>(even: &mut [i32], odd: &mut [i32], twiddle: i32) {
+    let accelerated = if EARLY {
+        intrinsics::butterfly_forward(even, odd, twiddle)
+    } else {
+        intrinsics::butterfly_inverse(even, odd, twiddle)
+    };
+    if accelerated {
+        return;
+    }
     let (even_chunks, even_tail) = even.as_chunks_mut::<LANES>();
     let (odd_chunks, odd_tail) = odd.as_chunks_mut::<LANES>();
     for (even_chunk, odd_chunk) in even_chunks.iter_mut().zip(odd_chunks.iter_mut()) {
@@ -108,6 +118,13 @@ fn inverse_layer(poly: &mut Poly, length: usize, zetas: &mut impl Iterator<Item 
 
 fn scale(value: i32) -> i32 {
     mul_mod(INV_256, value)
+}
+
+fn scale_poly(poly: &mut Poly) {
+    if intrinsics::scale(poly, INV_256) {
+        return;
+    }
+    map_poly(poly, scale);
 }
 
 /// Applies `map` to every coefficient in lane-group order.
@@ -147,11 +164,14 @@ impl MlDsaKernel for SimdMlDsaKernel {
             inverse_layer(poly, length, &mut zetas);
             length = length.wrapping_shl(1);
         }
-        map_poly(poly, scale);
+        scale_poly(poly);
         Ok(())
     }
 
     fn pointwise_mul(&self, output: &mut Poly, left: &Poly, right: &Poly) -> Result<()> {
+        if intrinsics::pointwise_mul(output, left, right) {
+            return Ok(());
+        }
         let (left_chunks, left_tail) = left.as_chunks::<LANES>();
         let (right_chunks, right_tail) = right.as_chunks::<LANES>();
         let (output_chunks, output_tail) = output.as_chunks_mut::<LANES>();
@@ -173,17 +193,23 @@ impl MlDsaKernel for SimdMlDsaKernel {
     }
 
     fn reduce(&self, poly: &mut Poly) -> Result<()> {
-        map_poly(poly, reduce32);
+        if !intrinsics::reduce(poly) {
+            map_poly(poly, reduce32);
+        }
         Ok(())
     }
 
     fn caddq(&self, poly: &mut Poly) -> Result<()> {
-        map_poly(poly, to_canonical);
+        if !intrinsics::caddq(poly) {
+            map_poly(poly, to_canonical);
+        }
         Ok(())
     }
 
     fn csubq(&self, poly: &mut Poly) -> Result<()> {
-        map_poly(poly, subtract_q);
+        if !intrinsics::csubq(poly) {
+            map_poly(poly, subtract_q);
+        }
         Ok(())
     }
 }

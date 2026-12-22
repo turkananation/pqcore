@@ -26,6 +26,7 @@ members = [
     "crates/simd/pqcore-mldsa-simd",
     "crates/simd/pqcore-keccak-simd",
     "crates/simd/pqcore-hqc-simd",
+    "crates/simd/pqcore-hash-simd",
     "crates/simd/pqcore-fndsa-simd",
     "crates/simd/pqcore-lms-simd",
     "crates/simd/pqcore-xmss-simd",

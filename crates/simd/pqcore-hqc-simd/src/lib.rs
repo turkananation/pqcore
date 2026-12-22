@@ -9,7 +9,6 @@
 //! [`pqcore_hqc::PortableHqcKernel`] for all three parameter sets.
 
 #![no_std]
-#![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -21,6 +20,7 @@
 )]
 
 mod gf;
+mod intrinsics;
 mod mul;
 mod rm;
 

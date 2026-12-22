@@ -19,10 +19,14 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use pqcore_abi::{
+    KeyClass, KeyHandle, ReservationAuthority, ReservationSnapshot, ReservationToken,
+    ReservedSignature,
+};
 use pqcore_lms::hss::HssSpec;
 use pqcore_lms::hss::MAX_LEVELS;
 use pqcore_lms::params::{LmOtsParams, LmsHash, LmsSpec};
-use pqcore_lms::state::{HssSigner, RECORD_BYTES, StatefulSigner};
+use pqcore_lms::state::{HssSigner, RECORD_BYTES, ReservationBinding, StatefulSigner};
 use pqcore_secret::SecretBytes;
 use pqcore_types::traits::{Rbg, StateStore};
 use pqcore_types::{Error, Result};
@@ -148,6 +152,28 @@ fn seeds() -> [SecretBytes<32>; MAX_LEVELS] {
 
 const KEY_ID: [u8; 32] = [0xA5; 32];
 const DEVICE_KEY: [u8; 32] = [0x5A; 32];
+const EPOCH: u64 = 7;
+
+fn key_handle() -> KeyHandle {
+    KeyHandle::new(KeyClass::Lms, 1, 0).expect("LMS key handle")
+}
+
+fn binding() -> ReservationBinding {
+    ReservationBinding::new(key_handle(), EPOCH).expect("reservation binding")
+}
+
+/// Issues the token for the signer's next durable reservation.
+///
+/// Each call models the external authority at the journal's current
+/// generation; the authority's durable counter is what the signer must match.
+fn token_for(signer: &HssSigner<MemoryStore, CountingRbg>) -> ReservationToken {
+    let mut authority = ReservationAuthority::provision(key_handle(), EPOCH).expect("authority");
+    authority
+        .restore(ReservationSnapshot::new(EPOCH, signer.generation()).expect("snapshot"))
+        .expect("restore");
+    let request = authority.request().expect("request");
+    authority.reserve(request).expect("reserve")
+}
 
 fn provision(store: MemoryStore, spec: HssSpec) -> HssSigner<MemoryStore, CountingRbg> {
     HssSigner::provision(
@@ -158,6 +184,7 @@ fn provision(store: MemoryStore, spec: HssSpec) -> HssSigner<MemoryStore, Counti
         seeds(),
         &KEY_ID,
         &DEVICE_KEY,
+        binding(),
     )
     .expect("provision")
 }
@@ -171,6 +198,7 @@ fn reopen(store: MemoryStore, spec: HssSpec) -> Result<HssSigner<MemoryStore, Co
         seeds(),
         &KEY_ID,
         &DEVICE_KEY,
+        binding(),
     )
 }
 
@@ -179,10 +207,11 @@ fn sign_once(
     ledger: &mut BTreeSet<[u32; MAX_LEVELS]>,
     label: &str,
 ) -> Result<()> {
-    let reserved = signer.reserve()?;
+    let token = token_for(signer);
+    let reserved = signer.reserve(&token)?;
     let index = *reserved.index();
     let mut out = vec![0_u8; 4000];
-    signer.sign_reserved(reserved, b"crash", &mut out)?;
+    signer.release(reserved, b"crash", &mut out)?;
     assert!(
         ledger.insert(index),
         "released OTS index {index:?} twice ({label})"
@@ -223,7 +252,8 @@ fn state_never_reuses_under_crash() {
             if step % 6 == 5 {
                 // CP5/CP6: the reservation is durable, then the process dies
                 // before signing. The reserved index must be burned.
-                let reserved = match signer.reserve() {
+                let token = token_for(&signer);
+                let reserved = match signer.reserve(&token) {
                     Ok(value) => value,
                     Err(_) => break,
                 };
@@ -233,12 +263,11 @@ fn state_never_reuses_under_crash() {
                 let after = store.snapshot();
                 trusted = after;
                 let mut signer = reopen(store.shared(), spec).expect("reopen");
+                let token = token_for(&signer);
                 let mut out = vec![0_u8; 4000];
-                let result = signer.reserve().and_then(|next| {
+                let result = signer.reserve(&token).and_then(|next| {
                     let index = *next.index();
-                    signer
-                        .sign_reserved(next, b"crash", &mut out)
-                        .map(|()| index)
+                    signer.release(next, b"crash", &mut out).map(|()| index)
                 });
                 if let Ok(index) = result {
                     assert_ne!(index, burned);
@@ -270,7 +299,8 @@ fn state_rejects_stale_expected() {
     let spec = small_spec(1, 3);
     let store = MemoryStore::new(FaultMode::None);
     let mut signer = provision(store.shared(), spec);
-    let _ = signer.reserve().expect("first reservation");
+    let token = token_for(&signer);
+    let _ = signer.reserve(&token).expect("first reservation");
     // A second signer opened from the same durable bytes is stale once the
     // first advances the shared store.
     let stale = MemoryStore::new(FaultMode::None);
@@ -309,8 +339,9 @@ fn second_writer_is_rejected() {
         );
     }
     let mut second = reopen(store.shared(), spec).expect("second open");
-    let _ = first.reserve().expect("first reserve");
-    assert!(second.reserve().is_err(), "stale writer must fail");
+    let token = token_for(&first);
+    let _ = first.reserve(&token).expect("first reserve");
+    assert!(second.reserve(&token).is_err(), "stale writer must fail");
 }
 
 // REQ: PQC-ALG-004
@@ -330,6 +361,7 @@ fn copied_state_is_detected() {
         seeds(),
         &KEY_ID,
         &[0x00; 32],
+        binding(),
     );
     assert!(wrong_device.is_err(), "state tag must bind the device key");
 }
@@ -346,7 +378,11 @@ fn exhaustion_before_wrap() {
     assert!(result.is_ok(), "{:?}", result.err());
     let result = sign_once(&mut signer, &mut ledger, &"steady");
     assert!(result.is_ok(), "{:?}", result.err());
-    assert!(signer.reserve().is_err(), "third reservation must fail");
+    let token = token_for(&signer);
+    assert!(
+        signer.reserve(&token).is_err(),
+        "third reservation must fail"
+    );
     assert_eq!(ledger.len(), 2);
 }
 
@@ -362,9 +398,71 @@ fn hss_carry_signs_parent_once() {
         let result = sign_once(&mut signer, &mut ledger, &"steady");
         assert!(result.is_ok(), "{:?}", result.err());
     }
-    assert!(signer.reserve().is_err());
+    let token = token_for(&signer);
+    assert!(signer.reserve(&token).is_err());
     assert_eq!(ledger.len(), 4);
     // Level 0 advanced exactly once, after the bottom tree was exhausted.
     let parents: BTreeSet<u32> = ledger.iter().map(|index| index[0]).collect();
     assert_eq!(parents, BTreeSet::from([0, 1]));
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn signing_without_a_reservation_is_rejected() {
+    let spec = small_spec(1, 2);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store, spec);
+    let token = token_for(&signer);
+    let reserved = signer.reserve(&token).expect("first reservation");
+    let mut out = vec![0_u8; 4000];
+    signer
+        .release(reserved, b"once", &mut out)
+        .expect("first signature");
+    let generation = signer.generation();
+    // The token is spent: presenting it again is not a reservation.
+    assert!(signer.reserve(&token).is_err(), "replayed token must fail");
+    assert_eq!(
+        signer.generation(),
+        generation,
+        "a rejected token must not advance the journal"
+    );
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn token_for_another_key_or_epoch_is_rejected() {
+    let spec = small_spec(1, 2);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store, spec);
+    let generation = signer.generation();
+
+    let foreign_key = KeyHandle::new(KeyClass::Xmss, 1, 0).expect("XMSS key handle");
+    let mut foreign = ReservationAuthority::provision(foreign_key, EPOCH).expect("authority");
+    let request = foreign.request().expect("request");
+    let token = foreign.reserve(request).expect("reserve");
+    assert!(signer.reserve(&token).is_err(), "foreign key must fail");
+
+    let mut other_epoch =
+        ReservationAuthority::provision(key_handle(), EPOCH + 1).expect("authority");
+    let request = other_epoch.request().expect("request");
+    let token = other_epoch.reserve(request).expect("reserve");
+    assert!(signer.reserve(&token).is_err(), "foreign epoch must fail");
+
+    assert_eq!(signer.generation(), generation);
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn abi_token_path_releases_one_signature() {
+    let spec = small_spec(1, 2);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store, spec);
+    let token = token_for(&signer);
+    let mut out = vec![0_u8; 4000];
+    ReservedSignature::sign_reserved(&mut signer, &token, b"abi", &mut out).expect("signature");
+    assert_eq!(signer.generation(), 1);
+    assert!(
+        ReservedSignature::sign_reserved(&mut signer, &token, b"abi", &mut out).is_err(),
+        "the same token must not release a second signature"
+    );
 }

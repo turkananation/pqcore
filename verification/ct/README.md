@@ -19,15 +19,16 @@ HMAC key, hash input) as undefined through a tiny C shim that issues
 `VALGRIND_MAKE_MEM_UNDEFINED`. Under `valgrind --tool=memcheck`, any
 conditional jump or memory address derived from those bytes is an error.
 
-Scenarios (42): `primitives`, `hmac`, `hmac-sha512`, `sha3`, `sha512`,
-`shake`, `shake-incremental`, and `simd`; ML-KEM key generation for 512/768/1024,
-encapsulation, decapsulation for 512/768/1024 with valid and invalid
-ciphertexts, the kernel, public-key validation, and the hardware adapter; ML-DSA
-NTT, SIMD kernel, hardware adapter over the software accelerator, rounding,
-packing, keygen/sign packing, `w1` encoding, mask expansion, public keygen, and
-verification for 44/65/87; the SLH-DSA kernel; the HQC portable kernel, lane
-kernel, and hardware adapter; the FN-DSA kernel and hash-to-point; and the LMS
-and XMSS kernels, each in debug and release builds (84 Valgrind runs total).
+Scenarios (45): `primitives`, `hmac`, `hmac-sha512`, `sha3`, `sha512`,
+`shake`, `shake-incremental`, `simd`, and `keccak-simd`; ML-KEM key generation
+for 512/768/1024, encapsulation, decapsulation for 512/768/1024 with valid and
+invalid ciphertexts, the kernel, public-key validation, and the hardware
+adapter; ML-DSA NTT, SIMD kernel, hardware adapter over the software
+accelerator, rounding, packing, keygen/sign packing, `w1` encoding, mask
+expansion, public keygen, and verification for 44/65/87; the SLH-DSA kernel;
+the HQC portable kernel, lane kernel, and hardware adapter; the FN-DSA kernel
+and hash-to-point; and the LMS and XMSS kernels, portable and lane backends,
+each in debug and release builds (90 Valgrind runs total).
 ML-DSA signing and sampling loops, the HQC fixed-weight sampler, and FN-DSA
 signing, key generation, and codecs are documented variable-time or
 aggregate-validity operations and are not marked as gated secret inputs.
@@ -47,11 +48,12 @@ lives outside the workspace and is never linked into the module.
 Valgrind Callgrind with `--branch-sim=yes` and a collection toggle around the
 measured operation, so setup and teardown are excluded. It compares instruction
 (`Ir`), conditional-branch (`Bc`), and indirect-branch (`Bi`) counts across
-secret classes for 19 gated scenarios: `sha3`, `hmac`, `shake`, `mlkem-ntt`,
+secret classes for 21 gated scenarios: `sha3`, `hmac`, `shake`, `mlkem-ntt`,
 `mlkem-cbd`, `mlkem-keygen`, `mlkem-decaps`, `mldsa-ntt`, `mldsa-rounding`,
 `mldsa-packing`, `mlkem-simd-ntt`, `mldsa-simd-kernel`, `slhdsa-simd-kernel`,
 `mlkem-hw-kernel`, `hqc-kernel`, `hqc-simd-kernel`, `fndsa-simd-kernel`,
-`lms-kernel`, and `xmss-kernel`. Four scenarios are recorded but not gated
+`lms-kernel`, `lms-simd-kernel`, `xmss-kernel`, and `xmss-simd-kernel`. Four
+scenarios are recorded but not gated
 because their variability is intentional or their inputs are public:
 `mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, and `mldsa-verify`.
 
@@ -82,5 +84,5 @@ target. Miri checks UB but does not model timing. The timing binary reports
 informational Welch t statistics and is noisy; it is not a constant-time
 proof. The Callgrind count comparison is likewise dynamic evidence for the
 exercised inputs only. The multi-target disassembly review is recorded in
-`docs/CT_REVIEW.md` for commit `8f6e5e0`; it is static evidence, not a gate or
+`docs/CT_REVIEW.md` for commit `c91eeef`; it is static evidence, not a gate or
 a proof. Side-channel resistance in hardware is out of scope.

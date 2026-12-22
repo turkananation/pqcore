@@ -273,3 +273,253 @@ defaults because they change reproducibility.
   deterministic Callgrind counts, never wall-clock time.
 - These measurements say nothing about side-channel resistance. Constant-time
   evidence is tracked separately in `docs/CT_REVIEW.md`.
+
+## Explicit SIMD intrinsics (P1)
+
+Added 2026-12-22. The isolated `intrinsics` modules of `pqcore-keccak-simd`,
+`pqcore-mlkem-simd`, and `pqcore-mldsa-simd` now contain explicit AVX2
+kernels on x86_64, selected by a cached CPUID/XGETBV check with the existing
+lane/scalar code as fallback. `pqcore-keccak-simd` also contains an aarch64
+NEON two-buffer kernel, which is compile-checked for
+`aarch64-unknown-linux-gnu` but could not be executed on this x86_64 host.
+NEON is mandatory on aarch64, so no runtime check is needed there.
+
+Environment: linux x86_64, Intel(R) Core(TM) i3-5005U CPU @ 2.00GHz,
+rustc 1.100.0 (0ef1bc386 2026-11-09), Valgrind 3.22.0 (Callgrind), measured
+2026-12-22. The host is shared, so only the deterministic instruction counts
+are reported here; no wall-clock claim is made.
+
+Commands from the repository root:
+
+```bash
+# Keccak multi-buffer permutation counts.
+CARGO_PROFILE_RELEASE_DEBUG=false \
+  cargo run --release -p pqcore-keccak-simd --features bench --bin keccak_bench -- callgrind keccak-permute
+
+# ML-KEM and ML-DSA kernel counts.
+cargo run --release --manifest-path verification/bench/Cargo.toml -- callgrind mlkem-kernel
+cargo run --release --manifest-path verification/bench/Cargo.toml -- callgrind mldsa-kernel
+```
+
+### Keccak-f[1600] multi-buffer
+
+`Ir/state` divides the measured region by the repetitions and the states per
+repetition.
+
+| case | Ir | Bc | Bi | Ir/state | ratio vs scalar |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `keccak-permute-scalar` | 7,079,067 | 25,001 | 0 | 7,079 | 1.00x |
+| `keccak-permute-x2` | 13,604,110 | 30,001 | 1,000 | 6,802 | 1.04x |
+| `keccak-permute-x4` (AVX2) | 6,894,253 | 26,005 | 0 | 1,723 | 4.11x |
+
+The x4 kernel is the first measured multi-buffer win: the AVX2 permutation of
+four states costs about the same as one scalar permutation. The x2 case stays
+on the generic lane-major scalar loop on x86_64 (on aarch64 it runs the NEON
+kernel); the 1.04x difference is the lane-major loop shape, not a vector win.
+ParallelHash inner blocks are batched four at a time, so they use the x4
+kernel. The `keccak_bench gate` regression gate compares x4 against scalar per
+state and passes (4.109x).
+
+ParallelHash of 1024 bytes in 64-byte blocks, same host:
+
+| case | Ir | Bc | Bi | Ir delta |
+| --- | ---: | ---: | ---: | ---: |
+| `parallelhash128-1024x64` (portable) | 21,101,003 | 1,568,112 | 3,501 | - |
+| `parallelhash128-x4-1024x64` (AVX2) | 12,144,442 | 1,537,117 | 3,201 | -42.4% |
+| `parallelhash256-1024x64` (portable) | 26,447,013 | 2,182,613 | 3,501 | - |
+| `parallelhash256-x4-1024x64` (AVX2) | 17,492,142 | 2,151,417 | 3,201 | -33.9% |
+
+### ML-KEM-512 polynomial kernel (portable vs AVX2)
+
+`Ir`/`Bc`/`Bi` for the whole measured region, 100 operations per sample.
+
+| operation | Ir portable | Bc portable | Bi | Ir AVX2 | Bc AVX2 | Bi | Ir delta | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ntt` | 2,670,526 | 116,802 | 1 | 1,673,055 | 103,506 | 1 | -37.4% | 1.60x |
+| `inv-ntt` | 2,992,526 | 110,402 | 1 | 1,695,956 | 86,106 | 1 | -43.3% | 1.76x |
+| `base-mul-add` | 906,828 | 3,302 | 1 | 109,162 | 1,806 | 1 | -88.0% | 8.31x |
+| `reduce` | 227,734 | 3,302 | 1 | 37,156 | 1,806 | 1 | -83.7% | 6.13x |
+| `add-assign` | 86,928 | 3,302 | 1 | 22,562 | 206 | 1 | -74.0% | 3.85x |
+| `sub-assign` | 86,927 | 3,302 | 1 | 14,259 | 206 | 1 | -83.6% | 6.10x |
+| `sample-cbd` | 157,330 | 3,302 | 1 | 157,330 | 3,302 | 1 | 0.0% | 1.00x |
+
+`sample-cbd` deliberately delegates to the portable implementation and is
+unchanged.
+
+#### NTT branch regression and gate
+
+The first AVX2 NTT measured 1,815,766 Ir but **128,106 Bc** against 116,802
+portable: the feature probe, shape checks, and dispatch ran once per butterfly
+block (255 per NTT). Support is now probed once per transform and the vector
+layer loop runs without per-block checks, giving 1,673,055 Ir and 103,506 Bc
+(both below portable). The gate is enforced by `mlkem_bench gate`
+(`scripts/check-simd-counts.sh`), which fails when any AVX2 kernel operation
+exceeds the portable implementation in Ir or Bc:
+
+```bash
+CARGO_PROFILE_RELEASE_DEBUG=false cargo run --release -p pqcore-mlkem-simd \
+  --features bench --bin mlkem_bench -- gate
+# gate mlkem-kernel-ntt: portable Ir 2688644 Bc 120008 Bi 1 | avx2 Ir 1780436 Bc 106705 Bi 0
+# gate mlkem-kernel-inv-ntt: portable Ir 3013645 Bc 113608 Bi 1 | avx2 Ir 1788336 Bc 89305 Bi 0
+# gate mlkem-kernel-base-mul-add: portable Ir 964995 Bc 6522 Bi 3 | avx2 Ir 176935 Bc 5027 Bi 3
+# gate mlkem-kernel-reduce: portable Ir 295934 Bc 6508 Bi 1 | avx2 Ir 106086 Bc 5013 Bi 1
+# gate mlkem-kernel-add-assign: portable Ir 155243 Bc 6515 Bi 2 | avx2 Ir 90895 Bc 3421 Bi 2
+# gate mlkem-kernel-sub-assign: portable Ir 155242 Bc 6515 Bi 2 | avx2 Ir 82594 Bc 3421 Bi 2
+# gate mlkem-kernel-sample-cbd: portable Ir 318802 Bc 4109 Bi 1 | avx2 Ir 318802 Bc 4109 Bi 1
+# mlkem gate: passed (every AVX2 case has Ir and Bc at or below portable)
+```
+
+### ML-DSA-44 polynomial kernel (portable vs AVX2)
+
+| operation | Ir portable | Bc portable | Bi | Ir AVX2 | Bc AVX2 | Bi | Ir delta | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ntt` | 8,637,826 | 563,902 | 1 | 4,518,557 | 248,206 | 1 | -47.7% | 1.91x |
+| `inv-ntt` | 9,866,726 | 589,502 | 1 | 4,672,955 | 226,006 | 1 | -52.6% | 2.11x |
+| `pointwise-mul` | 661,630 | 28,302 | 201 | 105,062 | 3,406 | 1 | -84.1% | 6.30x |
+| `reduce` | 86,928 | 3,302 | 1 | 20,656 | 206 | 1 | -76.2% | 4.21x |
+| `caddq` | 282,128 | 25,702 | 1 | 17,556 | 206 | 1 | -93.8% | 16.07x |
+| `csubq` | 307,728 | 25,702 | 1 | 20,756 | 206 | 1 | -93.3% | 14.83x |
+
+### Correctness and constant-time evidence
+
+- Every intrinsic path is differentially tested against the portable kernel
+  by the existing randomized and edge-case corpora, plus new in-module tests:
+  vector modular arithmetic against the scalar functions on edge-value grids
+  and randomized full-range pairs, ML-KEM reduction over a deterministic
+  coefficient corpus, and butterfly blocks compared coefficient by
+  coefficient.
+- Valgrind Memcheck (ctgrind) scenarios `keccak-simd`, `simd`,
+  `mlkem-kernel`, and `mldsa-simd` report no secret-dependent branches or
+  addresses in both debug and release builds. AVX2 detection itself was
+  verified to succeed under Valgrind, so the intrinsic paths are the ones
+  exercised.
+- Release disassembly of the Keccak bench contains the expected AVX2
+  instructions (`vpxor`, `vpaddq`, `vpsllq`, `vpandn`, `vpermq`). A non-LTO
+  aarch64 object of the same crate contains Advanced SIMD instructions
+  (`eor v.16b`, `ushl v.2d`, `movi`, `orr v`), confirming the NEON path is
+  code-generated even though it could not be executed here.
+- Kani 0.68 can model the AVX2 intrinsics, but its stdarch model implements them
+  with checked `simd_add`/`simd_mul` operations, so a harness over the kernels'
+  intentional wrapping lanes fails even with `--no-overflow-checks`. No Kani
+  harness is committed for the intrinsic bodies; the arithmetic identities are
+  covered by the scalar unit tests above instead.
+- These counts are dynamic evidence for fixed inputs, not a constant-time
+  proof and not a side-channel claim.
+
+### aarch64 NEON kernels executed under qemu-aarch64
+
+NEON kernels now exist for Keccak (two-buffer), ML-KEM and ML-DSA (all
+operations mirrored from AVX2, with vector-width 8 and 4 respectively). They
+are executed under emulation, not merely compiled:
+
+```bash
+QEMU_LD_PREFIX=/usr/aarch64-linux-gnu \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER=qemu-aarch64 \
+cargo test --target aarch64-unknown-linux-gnu -p pqcore-keccak-simd \
+  -p pqcore-mlkem-simd -p pqcore-mldsa-simd --offline
+```
+
+All suites pass under qemu-aarch64 (qemu 8.2.2): Keccak 13 tests (including
+the NEON-vs-scalar unit test), ML-KEM 7 tests (including new NEON arithmetic,
+reduction, and base-multiply unit tests), ML-DSA 3 tests, and SLH-DSA 7 tests
+(the four-way SHAKE sponge test and 6 differential tests). Callgrind counts are
+not recorded for the emulated NEON path; the x86_64 AVX2 counts above are the
+deterministic instruction-count evidence, and NEON has executable
+differential/KAT evidence only. The NEON fix found by these tests (a
+`VSHL`-based rotate that shifted the wrong direction) was caught by the
+qemu-aarch64 differential run.
+
+### HQC polynomial multiplication (PCLMULQDQ)
+
+`pqcore-hqc-simd` now uses `PCLMULQDQ` for the Karatsuba base case: one
+64x64 carry-less multiply replaces the 64-iteration bit loop. The path is
+runtime CPUID-detected with the portable schoolbook as fallback, isolated in
+`src/intrinsics/`, and bit-identical by construction (both XOR-accumulate).
+
+Measured on the release differential test for HQC-256 with Callgrind
+(`callgrind_annotate --inclusive=yes`), HqcKernel::mul inclusive:
+
+| backend | Ir | Bc | Bi |
+| --- | ---: | ---: | ---: |
+| portable | 1,278,364,284 | 143,612,556 | 8,772 |
+| PCLMULQDQ | 40,273,230 | 8,134,154 | 8,772 |
+
+That is -96.9% instructions (31.7x) and -94.3% branches (17.7x). This is an
+instruction-count result under Callgrind, not a wall-clock or side-channel
+claim. All HQC differential tests pass for the three parameter sets.
+
+### SLH-DSA four-way SHAKE (pqcore-slhdsa-simd)
+
+The SLH-DSA SIMD kernel now batches the WOTS+ chain `F` hashes four at a time
+through the Keccak x4 kernel: `pqcore-slhdsa-simd` depends on
+`pqcore-keccak-simd` and drives a four-lane SHAKE256 sponge
+(`src/multibuffer.rs`) whose per-lane output is unit-tested against
+`pqcore_hash::Shake256`. Tree and FORS hashing still call the portable `H`/`T`.
+
+Callgrind on the existing `slhdsa_bench wots-shake` case, one iteration
+(whole-process counts, identical startup on both sides):
+
+| backend | Ir | Bc | Bi |
+| --- | ---: | ---: | ---: |
+| portable | 8,364,803 | 657,632 | 2,571 |
+| four-way SHAKE | 3,111,692 | 222,684 | 1,457 |
+
+That is -62.8% instructions (2.69x), -66.1% branches, and -43.3% indirect
+branches. The SHA-2 family and tree cases do not use the four-way path.
+
+### Four-way SHA-2 and SHAKE256 multi-buffer
+
+`pqcore-hash-simd` implements `pqcore_hash::multibuffer::MultibufferHash`
+with a four-way SHA-256/SHA-512 driver: AVX2 on x86_64 behind a cached
+CPUID/XGETBV probe, NEON on aarch64, and the portable per-lane hashers
+elsewhere. `pqcore-keccak-simd` implements the same trait for SHAKE256 by
+driving the existing x4 Keccak permutation (AVX2 on x86_64, NEON on
+aarch64). Every lane is differentially tested against the one-shot hasher
+over empty, block-boundary, multi-part, mixed-length, and randomized
+messages, so the contract is bit-identical output, not approximate equality.
+
+Commands from the repository root:
+
+```bash
+CARGO_PROFILE_RELEASE_DEBUG=false \
+  cargo run --release -p pqcore-hash-simd --features bench --bin hash_bench -- callgrind
+CARGO_PROFILE_RELEASE_DEBUG=false \
+  cargo run --release -p pqcore-keccak-simd --features bench --bin keccak_bench -- callgrind shake256-mb
+```
+
+Four lanes, 1024-byte messages per lane, SHAKE256 output 32 bytes, 200
+repetitions, Callgrind collection window around the case body only:
+
+| case | Ir | Bc | Bi | Ir delta |
+| --- | ---: | ---: | ---: | ---: |
+| `sha256-mb-portable-1024` | 83,545,111 | 4,341,213 | 801 | - |
+| `sha256-mb-simd-1024` (AVX2) | 33,930,740 | 2,962,617 | 1 | -59.4% (2.46x) |
+| `sha512-mb-portable-1024` | 61,399,111 | 4,057,213 | 1,601 | - |
+| `sha512-mb-simd-1024` (AVX2) | 27,586,538 | 2,813,617 | 201 | -55.1% (2.23x) |
+| `shake256-mb-portable-1024` | 72,340,314 | 7,698,613 | 1,601 | - |
+| `shake256-mb-simd-1024` (AVX2) | 25,066,940 | 2,604,817 | 201 | -65.3% (2.89x) |
+
+These are deterministic Callgrind instruction counts on one host, not
+wall-clock timings and not a side-channel claim: fewer instructions for these
+inputs do not prove data-independent behaviour for every input, and
+Callgrind does not model caches, branch predictors, or speculation. Both
+crates are `no_std`. `pqcore-hash-simd` builds for
+riscv32imac-unknown-none-elf, thumbv7em-none-eabihf, and
+aarch64-unknown-linux-gnu; the NEON kernels were executed under
+qemu-aarch64 but not measured, so the table above is the AVX2 host only.
+
+### Remaining gaps
+
+- LMS/XMSS hash batching: `pqcore-hash` now defines the `MultibufferHash`
+  trait and `pqcore-hash-simd`/`pqcore-keccak-simd` provide 4-way SHA-2 and
+  SHAKE256 backends, but the `pqcore-lms`/`pqcore-xmss` kernel APIs still do
+  not accept `&impl MultibufferHash`. Both crates had uncommitted working
+  tree changes when this was measured, so the wiring was left to their
+  owners; the integration point is the WOTS+/tree hashing calls in
+  `LmsKernel`/`XmssKernel`. The hash share is the dominant cost; the
+  portable hash calls remain.
+- HQC has no NEON path: aarch64 polynomial multiply would need `PMULL` from
+  the optional crypto extension, which is not part of the baseline and has no
+  `no_std` runtime probe here.
+- `sample_cbd` and the ML-KEM `permute_x2` case on x86_64 are unchanged.

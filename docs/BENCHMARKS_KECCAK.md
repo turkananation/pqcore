@@ -218,3 +218,22 @@ claimed from wall-clock numbers.
   deterministic Callgrind counts, never wall-clock time.
 - These measurements say nothing about side-channel resistance. Constant-time
   evidence is tracked separately in `docs/CT_REVIEW.md`.
+
+## Update 2026-12-22: explicit AVX2 x4 kernel
+
+`pqcore-keccak-simd` now has an isolated AVX2 four-buffer kernel (runtime
+CPUID-detected, scalar fallback). Re-measured on the same host with the same
+commands:
+
+| case | Ir | Bc | Bi | Ir/state | ratio vs scalar |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `keccak-permute-scalar` | 7,079,067 | 25,001 | 0 | 7,079 | 1.00x |
+| `keccak-permute-x2` | 13,604,110 | 30,001 | 1,000 | 6,802 | 1.04x |
+| `keccak-permute-x4` | 6,894,253 | 26,005 | 0 | 1,723 | 4.11x |
+
+ParallelHash instruction counts: `parallelhash128-x4-1024x64` 12,144,442 vs
+21,101,003 portable (-42.4%) and `parallelhash256-x4-1024x64` 17,492,142 vs
+26,447,013 (-33.9%). The tables and discussion above are kept as the earlier
+measurement record. The x2 case remains on the scalar loop on x86_64; on
+aarch64 it uses a NEON kernel that is compile-checked but was not executed on
+this x86_64 host. No side-channel claim is made.

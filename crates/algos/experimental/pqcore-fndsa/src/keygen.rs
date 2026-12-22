@@ -7,7 +7,8 @@
 //! norm and the coefficient bounds are within the standard's limits.
 //!
 //! All arithmetic is integer: 31-bit-word big integers for the exact CRT/NTRU
-//! layers and [`Fp`] fixed point for the FFT-accelerated Babai reduction.
+//! layers and [`Fp`](crate::fp::Fp) fixed point for the FFT-accelerated Babai
+//! reduction.
 
 use crate::bigint::{
     M31, modp_add, modp_intt2_ext, modp_mkgm2, modp_montymul, modp_ntt2_ext, modp_poly_rec_res,

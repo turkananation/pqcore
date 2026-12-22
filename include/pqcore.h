@@ -258,6 +258,27 @@ typedef struct pqcore_service_output_t {
 } pqcore_service_output_t;
 
 /**
+ * Caller-owned input buffer descriptor.
+ *
+ * The callee only reads the first `len` bytes and never frees the buffer.
+ * `reserved` must be zero.
+ */
+typedef struct pqcore_const_buffer_t {
+    /**
+     * Readable data pointer, non-null whenever `len` is non-zero.
+     */
+    const uint8_t *data;
+    /**
+     * Buffer length in bytes.
+     */
+    uint32_t len;
+    /**
+     * Reserved; must be zero.
+     */
+    uint32_t reserved;
+} pqcore_const_buffer_t;
+
+/**
  * Caller-owned output buffer descriptor.
  *
  * The callee borrows the buffer for the duration of one call and never
@@ -278,27 +299,6 @@ typedef struct pqcore_buffer_t {
      */
     uint32_t reserved;
 } pqcore_buffer_t;
-
-/**
- * Caller-owned input buffer descriptor.
- *
- * The callee only reads the first `len` bytes and never frees the buffer.
- * `reserved` must be zero.
- */
-typedef struct pqcore_const_buffer_t {
-    /**
-     * Readable data pointer, non-null whenever `len` is non-zero.
-     */
-    const uint8_t *data;
-    /**
-     * Buffer length in bytes.
-     */
-    uint32_t len;
-    /**
-     * Reserved; must be zero.
-     */
-    uint32_t reserved;
-} pqcore_const_buffer_t;
 
 #ifdef __cplusplus
 extern "C" {
@@ -395,6 +395,20 @@ struct pqcore_error_t pqcore_module_sha256(pqcore_module_t handle,
                                            struct pqcore_service_output_t *service_out);
 
 /**
+ * Computes SHA3-256 over `input_data`.
+ *
+ * # Safety
+ *
+ * `input_data` must be valid for `input_len` reads, `digest_out` must be valid
+ * for 32 writes, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_module_sha3_256(pqcore_module_t handle,
+                                             const uint8_t *input_data,
+                                             uint32_t input_len,
+                                             uint8_t *digest_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
  * Generates random bytes from the module DRBG.
  *
  * # Safety
@@ -433,6 +447,38 @@ struct pqcore_error_t pqcore_module_zeroize(pqcore_module_t handle);
  * `out` must be non-null and valid for writing one `pqcore_error_t`.
  */
 struct pqcore_error_t pqcore_module_last_error(pqcore_module_t handle, struct pqcore_error_t *out);
+
+/**
+ * Verifies a single-level LMS signature over `message`.
+ *
+ * `public_key` and `signature` are RFC 8554 encoded LMS values.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_lms_verify(pqcore_module_t handle,
+                                        struct pqcore_const_buffer_t public_key,
+                                        struct pqcore_const_buffer_t message,
+                                        struct pqcore_const_buffer_t signature,
+                                        struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a multi-level HSS signature over `message`.
+ *
+ * `public_key` and `signature` are RFC 8554 HSS encoded values.
+ *
+ * # Safety
+ *
+ * Every descriptor must reference a live buffer of its stated length, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hss_verify(pqcore_module_t handle,
+                                        struct pqcore_const_buffer_t public_key,
+                                        struct pqcore_const_buffer_t message,
+                                        struct pqcore_const_buffer_t signature,
+                                        struct pqcore_service_output_t *service_out);
 
 /**
  * Generates an ML-DSA-44 key pair from the module DRBG.

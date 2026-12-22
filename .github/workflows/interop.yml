@@ -1,0 +1,213 @@
+name: Interop
+
+# Third workflow matrix, after ci.yml and platforms.yml.
+#
+# Runs the host-only interoperability harness in verification/interop. This is
+# functional byte-contract evidence, not validation: no ACVP, CMVP or FIPS
+# 140-3 claim is made, every registry row stays `draft`, and non-approved
+# algorithms (HQC, FrodoKEM) remain outside the approved-mode boundary.
+#
+# One job per peer; each job provisions that peer, runs the matching harness
+# slice, and uploads its Markdown/JSON matrix plus the harness log. A peer that
+# cannot run on a hosted runner is recorded as UNAVAILABLE with an exact reason
+# by the harness itself - never as a pass.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  INTEROP_PREFIX: ${{ github.workspace }}/dist/interop
+
+jobs:
+  interop:
+    name: Interop (${{ matrix.peer }})
+    runs-on: ubuntu-latest
+    # Includes a pinned OpenSSL/AWS-LC/BoringSSL source build and the SLH-DSA
+    # `s` parameter sets.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # --slow includes the SLH-DSA `s` parameter sets; no parameter set is
+          # left out of the interop matrix.
+          - peer: rustcrypto
+            args: --rustcrypto-only --no-native --slow
+          - peer: dart
+            args: --dart-only --no-native --slow
+          - peer: openssl
+            args: --openssl-only --slow
+          - peer: wolfssl
+            args: --native-only
+          - peer: aws-lc
+            args: --native-only
+          - peer: boringssl
+            args: --native-only
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install packaged peers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev libwolfssl-dev pkg-config
+
+      - name: Set up Go (AWS-LC/BoringSSL source builds)
+        if: matrix.peer == 'aws-lc' || matrix.peer == 'boringssl'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 'stable'
+
+      - name: Build pinned OpenSSL
+        if: matrix.peer == 'openssl'
+        run: packaging/interop/install.sh openssl --prefix "$INTEROP_PREFIX"
+
+      - name: Point the harness at the built OpenSSL
+        if: matrix.peer == 'openssl'
+        run: |
+          echo "PQCORE_OPENSSL=$INTEROP_PREFIX/openssl/bin/openssl" >> "$GITHUB_ENV"
+          echo "PQCORE_OPENSSL_DIR=$INTEROP_PREFIX/openssl" >> "$GITHUB_ENV"
+
+      - name: Build AWS-LC
+        if: matrix.peer == 'aws-lc'
+        run: packaging/interop/install.sh aws-lc --prefix "$INTEROP_PREFIX"
+
+      - name: Build BoringSSL
+        if: matrix.peer == 'boringssl'
+        run: packaging/interop/install.sh boringssl --prefix "$INTEROP_PREFIX"
+
+      - name: Export peer pkg-config path
+        if: matrix.peer == 'aws-lc' || matrix.peer == 'boringssl'
+        run: echo "PKG_CONFIG_PATH=$INTEROP_PREFIX/${{ matrix.peer }}/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Set up Dart
+        if: matrix.peer == 'dart'
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+        with:
+          sdk: 3.14.0
+
+      - name: Check out Dart pqcrypto peer
+        if: matrix.peer == 'dart'
+        env:
+          # Default to the known peer repository: a peer is never skipped just
+          # because a repository variable was not configured.
+          PQCORE_DART_PQCRYPTO_REPOSITORY: ${{ vars.PQCORE_DART_PQCRYPTO_REPOSITORY || 'https://github.com/turkananation/pqcrypto.git' }}
+        run: |
+          git clone --depth 1 "$PQCORE_DART_PQCRYPTO_REPOSITORY" "$RUNNER_TEMP/pqcrypto"
+          echo "PQCORE_DART_PQCRYPTO_DIR=$RUNNER_TEMP/pqcrypto" >> "$GITHUB_ENV"
+
+      - name: Explain peers without a byte-level adapter
+        if: matrix.peer == 'wolfssl' || matrix.peer == 'aws-lc' || matrix.peer == 'boringssl'
+        run: |
+          # These peers are discovery-only in this harness revision: wolfSSL
+          # and AWS-LC/BoringSSL expose standardized PQC APIs (probed per
+          # algorithm), but only OpenSSL has a byte-level adapter. The harness
+          # records UNAVAILABLE with the exact version and reason - never a
+          # pass.
+          echo "::notice::matrix peer ${{ matrix.peer }} is discovery-only; UNAVAILABLE is recorded, not a pass."
+
+      - name: Probe peer capabilities
+        working-directory: verification/interop
+        run: |
+          set -o pipefail
+          cargo run --release --locked -- --detect \
+            2>&1 | tee "$RUNNER_TEMP/interop-detect-${{ matrix.peer }}.log"
+
+      - name: Run interop harness
+        working-directory: verification/interop
+        run: |
+          set -o pipefail
+          cargo run --release --locked -- ${{ matrix.args }} \
+            2>&1 | tee "$RUNNER_TEMP/interop-${{ matrix.peer }}.log"
+
+      # The test targets are separate from the runner binary; run them too so
+      # no test in this workspace is left out of the matrix.
+      - name: Run interop test targets
+        working-directory: verification/interop
+        run: |
+          cargo test --release --locked --lib --test native
+          case "${{ matrix.peer }}" in
+            rustcrypto) cargo test --release --locked --test rustcrypto ;;
+            dart) cargo test --release --locked --test dart ;;
+          esac
+
+      - name: Upload matrix result and log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interop-${{ matrix.peer }}
+          path: |
+            verification/interop/target/interop-matrix.md
+            verification/interop/target/interop-matrix.json
+            ${{ runner.temp }}/interop-${{ matrix.peer }}.log
+            ${{ runner.temp }}/interop-detect-${{ matrix.peer }}.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    name: Aggregate interop matrix
+    needs: interop
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download matrix fragments
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: interop-*
+          path: fragments
+
+      - name: Merge fragments
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          rows = {}
+          logs = []
+          for path in sorted(Path("fragments").rglob("interop-matrix.json")):
+              for row in json.loads(path.read_text()):
+                  key = (row["implementation"], row["algorithm"],
+                         row["parameter_set"], row["direction"])
+                  rows.setdefault(key, row)
+          for path in sorted(Path("fragments").rglob("*.log")):
+              logs.append(f"## {path.name}\n\n```\n{path.read_text()}\n```\n")
+
+          merged = [rows[key] for key in sorted(rows)]
+          out = Path("combined")
+          out.mkdir(exist_ok=True)
+          (out / "interop-matrix.json").write_text(json.dumps(merged, indent=2) + "\n")
+          counts = {}
+          for row in merged:
+              counts[row["status"]] = counts.get(row["status"], 0) + 1
+          summary = ", ".join(f"{k}: {v}" for k, v in sorted(counts.items()))
+          (out / "interop-summary.md").write_text(
+              "# Interop matrix summary\n\n"
+              f"{len(merged)} distinct rows ({summary}).\n\n"
+              "Interop is functional evidence only, not validation; see "
+              "verification/interop/README.md for the FIPS boundary.\n\n"
+              + "".join(logs)
+          )
+          print(summary)
+          PY
+
+      - name: Upload aggregate matrix
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interop-matrix
+          path: combined
+          if-no-files-found: error
+          retention-days: 14

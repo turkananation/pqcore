@@ -4,8 +4,12 @@
 //! authentication paths are recomputable from the key seeds. [`Journal`]
 //! writes and syncs the successor index through [`StateStore::advance`]
 //! before handing out a [`ReservedIndex`], which has no public constructor
-//! and is neither `Clone` nor `Copy`.
+//! and is neither `Clone` nor `Copy`. Every reservation also consumes a
+//! [`pqcore_abi::ReservationToken`], bound to the signer's
+//! [`ReservationBinding`] and to the exact journal generation, so a replayed
+//! or skipped token is rejected before the durable advance.
 
+use pqcore_abi::{KeyHandle, ReservationToken, ReservedSignature};
 use pqcore_ct::eq_bytes;
 use pqcore_hash::hmac_sha256;
 use pqcore_secret::{SecretBytes, zeroize_volatile};
@@ -34,6 +38,45 @@ const DETAIL_STATE: u32 = 0x0370;
 const DETAIL_EXHAUSTED: u32 = 0x0371;
 const DETAIL_STORE: u32 = 0x0372;
 const DETAIL_TAG: u32 = 0x0373;
+const DETAIL_TOKEN: u32 = 0x0374;
+
+/// Reservation identity accepted by a signer.
+///
+/// A [`ReservationToken`] is only valid for this key and epoch, and only at the
+/// exact reservation ordinal recorded in the journal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReservationBinding {
+    key: KeyHandle,
+    epoch: u64,
+}
+
+impl ReservationBinding {
+    /// Creates a binding.
+    ///
+    /// # Errors
+    ///
+    /// Rejects the "no key" handle and epoch zero, matching the authority's
+    /// provisioning rules.
+    pub const fn new(key: KeyHandle, epoch: u64) -> Result<Self> {
+        if key.is_none() {
+            return Err(Error::invalid_argument(DETAIL_TOKEN));
+        }
+        if epoch == 0 {
+            return Err(Error::invalid_argument(DETAIL_TOKEN));
+        }
+        Ok(Self { key, epoch })
+    }
+
+    /// Returns the bound key handle.
+    pub const fn key(self) -> KeyHandle {
+        self.key
+    }
+
+    /// Returns the bound ceremony epoch.
+    pub const fn epoch(self) -> u64 {
+        self.epoch
+    }
+}
 
 /// Monotonic leaf-index counter that never wraps.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -226,6 +269,7 @@ impl StateRecord {
 pub struct ReservedIndex {
     index: u64,
     generation: u64,
+    token_index: u64,
     auth_leaf: u32,
     auth_tree: u64,
     auth: [u8; crate::traversal::AUTH_BYTES],
@@ -240,6 +284,11 @@ impl ReservedIndex {
     /// Durable generation.
     pub const fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Authority index of the token that authorized this reservation.
+    pub const fn token_index(&self) -> u64 {
+        self.token_index
     }
 
     /// Leaf the reserved authentication path belongs to.
@@ -264,6 +313,7 @@ impl core::fmt::Debug for ReservedIndex {
             .debug_struct("ReservedIndex")
             .field("index", &self.index)
             .field("generation", &self.generation)
+            .field("token_index", &self.token_index)
             .finish_non_exhaustive()
     }
 }
@@ -272,6 +322,7 @@ impl core::fmt::Debug for ReservedIndex {
 pub struct Journal<S: StateStore> {
     store: S,
     device_key: SecretBytes<32>,
+    binding: ReservationBinding,
     expected: [u8; RECORD_BYTES],
     durable: StateRecord,
     counter: IndexCounter,
@@ -288,6 +339,7 @@ impl<S: StateStore> Journal<S> {
         key_id: &[u8; 32],
         device_key: &[u8; 32],
         height: u32,
+        binding: ReservationBinding,
     ) -> Result<Self> {
         let mut bytes = [0_u8; RECORD_BYTES];
         if store.read(&mut bytes)? != RECORD_BYTES {
@@ -301,6 +353,7 @@ impl<S: StateStore> Journal<S> {
         Ok(Self {
             store,
             device_key: SecretBytes::from_array(*device_key),
+            binding,
             expected: bytes,
             durable: record,
             counter,
@@ -312,6 +365,7 @@ impl<S: StateStore> Journal<S> {
     /// # Errors
     ///
     /// Rejects a non-empty store or a failed write.
+    #[allow(clippy::too_many_arguments)]
     pub fn provision(
         mut store: S,
         key_id: &[u8; 32],
@@ -320,6 +374,7 @@ impl<S: StateStore> Journal<S> {
         auth_leaf: u32,
         auth_tree: u64,
         auth: &[u8],
+        binding: ReservationBinding,
     ) -> Result<Self> {
         let counter = IndexCounter::new(height)?;
         let mut initial_auth = [0_u8; crate::traversal::AUTH_BYTES];
@@ -347,6 +402,7 @@ impl<S: StateStore> Journal<S> {
         Ok(Self {
             store,
             device_key: SecretBytes::from_array(*device_key),
+            binding,
             expected: encoded,
             durable: record,
             counter,
@@ -394,15 +450,22 @@ impl<S: StateStore> Journal<S> {
 
     /// Durably advances the index and returns the reserved value.
     ///
+    /// The token must be the next one issued by the durable authority: its
+    /// index equals the current journal generation, so a replayed or skipped
+    /// token is rejected before any advance.
+    ///
     /// # Errors
     ///
-    /// Fails closed on exhaustion or a failed durable write.
+    /// Fails closed on a foreign or stale token, exhaustion, or a failed
+    /// durable write.
     pub fn reserve(
         &mut self,
+        token: &ReservationToken,
         auth_leaf: u32,
         auth_tree: u64,
         auth: &[u8],
     ) -> Result<ReservedIndex> {
+        self.check_token(token)?;
         let reserved = self.counter.index();
         let next = self.counter.next()?;
         let generation = self
@@ -437,10 +500,41 @@ impl<S: StateStore> Journal<S> {
         Ok(ReservedIndex {
             index: reserved,
             generation,
+            token_index: token.index(),
             auth_leaf: reserved_auth_leaf,
             auth_tree: reserved_auth_tree,
             auth: reserved_auth,
         })
+    }
+
+    /// Rejects a token that is not the next durable reservation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::InvalidArgument`] for a foreign key or epoch and
+    /// [`ErrorCode::InvalidState`] for a replayed, stale, or skipped token.
+    ///
+    /// [`ErrorCode::InvalidArgument`]: pqcore_types::ErrorCode::InvalidArgument
+    /// [`ErrorCode::InvalidState`]: pqcore_types::ErrorCode::InvalidState
+    fn check_token(&self, token: &ReservationToken) -> Result<()> {
+        if token.key() != self.binding.key() {
+            return Err(Error::invalid_argument(DETAIL_TOKEN));
+        }
+        if token.epoch() != self.binding.epoch() {
+            return Err(Error::invalid_argument(DETAIL_TOKEN));
+        }
+        if token.index() != self.durable.generation {
+            return Err(Error::invalid_state(DETAIL_TOKEN));
+        }
+        let expected = self
+            .durable
+            .generation
+            .checked_add(1)
+            .ok_or(Error::overflow(DETAIL_TOKEN))?;
+        if token.sequence() != expected {
+            return Err(Error::invalid_state(DETAIL_TOKEN));
+        }
+        Ok(())
     }
 }
 
@@ -449,19 +543,20 @@ pub trait StatefulSigner {
     /// Signature output.
     type Signature: ?Sized;
 
-    /// Reserves the next index durably.
+    /// Reserves the next index durably for a valid authority token.
     ///
     /// # Errors
     ///
-    /// Fails closed when state cannot be made durable.
-    fn reserve(&mut self) -> Result<ReservedIndex>;
+    /// Fails closed when the token does not match or state cannot be made
+    /// durable.
+    fn reserve(&mut self, token: &ReservationToken) -> Result<ReservedIndex>;
 
     /// Signs with a reservation.
     ///
     /// # Errors
     ///
     /// Rejects foreign reservations and signing failures.
-    fn sign_reserved(
+    fn release(
         &mut self,
         reserved: ReservedIndex,
         message: &[u8],
@@ -551,12 +646,14 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
         key: SecretKey,
         key_id: &[u8; 32],
         device_key: &[u8; 32],
+        binding: ReservationBinding,
     ) -> Result<Self> {
         let journal = Journal::open(
             store,
             key_id,
             device_key,
             u32::try_from(spec.height).map_err(|_| Error::invalid_argument(DETAIL_STATE))?,
+            binding,
         )?;
         let traversal = XmssTraversal::new(spec, key.seed.get(..spec.hash.n()).unwrap_or(&[]));
         let mut signer = Self {
@@ -582,6 +679,7 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
         key: SecretKey,
         key_id: &[u8; 32],
         device_key: &[u8; 32],
+        binding: ReservationBinding,
     ) -> Result<Self> {
         let mut traversal = XmssTraversal::new(spec, key.seed.get(..spec.hash.n()).unwrap_or(&[]));
         let n = spec.hash.n();
@@ -603,6 +701,7 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
             0,
             0,
             &auth,
+            binding,
         )?;
         Ok(Self {
             journal,
@@ -632,10 +731,16 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
     ///
     /// # Errors
     ///
-    /// Fails closed when the reservation cannot be made durable.
-    pub fn sign(&mut self, message: &[u8], out: &mut [u8]) -> Result<usize> {
-        let reserved = self.reserve()?;
-        self.sign_reserved(reserved, message, out)?;
+    /// Fails closed when the token does not match or the reservation cannot be
+    /// made durable.
+    pub fn sign(
+        &mut self,
+        token: &ReservationToken,
+        message: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize> {
+        let reserved = self.reserve(token)?;
+        self.release(reserved, message, out)?;
         Ok(self.spec.signature_bytes())
     }
 }
@@ -643,20 +748,15 @@ impl<S: StateStore, R: Rbg> XmssSigner<S, R> {
 impl<S: StateStore, R: Rbg> StatefulSigner for XmssSigner<S, R> {
     type Signature = [u8];
 
-    fn reserve(&mut self) -> Result<ReservedIndex> {
+    fn reserve(&mut self, token: &ReservationToken) -> Result<ReservedIndex> {
         let next = self.journal.next_index()?;
         self.configure(next)?;
         let auth = self.auth_for(next)?;
         let (tree, leaf) = self.shape(next)?;
-        self.journal.reserve(leaf, tree, &auth)
+        self.journal.reserve(token, leaf, tree, &auth)
     }
 
-    fn sign_reserved(
-        &mut self,
-        reserved: ReservedIndex,
-        message: &[u8],
-        out: &mut [u8],
-    ) -> Result<()> {
+    fn release(&mut self, reserved: ReservedIndex, message: &[u8], out: &mut [u8]) -> Result<()> {
         let (tree, leaf) = self.shape(reserved.index())?;
         let n = self.spec.hash.n();
         let height = self.spec.tree_height();
@@ -688,6 +788,21 @@ impl<S: StateStore, R: Rbg> StatefulSigner for XmssSigner<S, R> {
                 out,
             )
         }
+    }
+}
+
+impl<S: StateStore, R: Rbg> ReservedSignature for XmssSigner<S, R> {
+    type Signature = [u8];
+    type Error = Error;
+
+    fn sign_reserved(
+        &mut self,
+        token: &ReservationToken,
+        message: &[u8],
+        out: &mut [u8],
+    ) -> core::result::Result<(), Error> {
+        let reserved = StatefulSigner::reserve(self, token)?;
+        StatefulSigner::release(self, reserved, message, out)
     }
 }
 

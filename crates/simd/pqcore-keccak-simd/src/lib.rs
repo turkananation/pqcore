@@ -8,12 +8,12 @@
 //! lane-major buffer and run each round over adjacent lane groups, which the
 //! compiler can auto-vectorize.
 //!
-//! It contains no architecture-specific intrinsics and no `unsafe`. No
-//! speedup or side-channel claim is made; the evidence is bit-identical
-//! differential testing against the scalar permutation.
+//! The `intrinsics` module adds explicit AVX2 (x86_64) and NEON (aarch64)
+//! kernels behind safe dispatch with a scalar fallback; it is the only module
+//! containing `unsafe`. No speedup or side-channel claim is made; the evidence
+//! is bit-identical differential testing against the scalar permutation.
 
 #![no_std]
-#![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -29,9 +29,12 @@ use pqcore_hash::keccak::{STATE_LANES, State, keccak_f1600};
 use pqcore_secret::zeroize_volatile_u64;
 use pqcore_types::Result;
 
+mod intrinsics;
+pub mod multibuffer;
+
 const ROUNDS: usize = 24;
 
-const ROUND_CONSTANTS: [u64; ROUNDS] = [
+pub(crate) const ROUND_CONSTANTS: [u64; ROUNDS] = [
     0x0000_0000_0000_0001,
     0x0000_0000_0000_8082,
     0x8000_0000_0000_808A,
@@ -205,12 +208,23 @@ fn lanes_to_states<const N: usize>(lanes: &[[u64; N]; STATE_LANES], states: [&mu
 
 fn permute_batch<const W: usize>(states: [&mut State; W]) -> Result<()> {
     let mut lanes = states_to_lanes(&states);
-    permute_direct(&mut lanes)?;
+    permute_lanes_dispatch(&mut lanes)?;
     lanes_to_states(&lanes, states);
     for lane in lanes.iter_mut() {
         zeroize_volatile_u64(lane);
     }
     Ok(())
+}
+
+/// Runs the widest available kernel for `lanes`, falling back to scalar.
+fn permute_lanes_dispatch<const WIDTH: usize>(
+    lanes: &mut [[u64; WIDTH]; STATE_LANES],
+) -> Result<()> {
+    let flat = lanes.as_flattened_mut();
+    if intrinsics::permute_lanes4(flat) || intrinsics::permute_lanes2(flat) {
+        return Ok(());
+    }
+    permute_direct(lanes)
 }
 
 impl KeccakKernel for SimdKeccakKernel {
@@ -231,7 +245,7 @@ impl KeccakKernel for SimdKeccakKernel {
         &self,
         lanes: &mut [[u64; WIDTH]; STATE_LANES],
     ) -> Result<()> {
-        permute_direct(lanes)
+        permute_lanes_dispatch(lanes)
     }
 }
 

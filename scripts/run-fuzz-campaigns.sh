@@ -25,6 +25,11 @@ export RUSTFLAGS="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4
 -Ccodegen-units=1"
 
 default_targets=(
+    hash_sponge
+    ntt_kernel
+    hqc_keygen
+    hqc_encaps
+    hqc_decaps
     mlkem_decaps
     mlkem_keygen
     mlkem_encaps
@@ -38,6 +43,7 @@ default_targets=(
     xmss_verify
     xmssmt_verify
     hbs_state_decode
+    ffi_pointers
     ffi_services
 )
 
@@ -62,5 +68,28 @@ for target in "${targets[@]}"; do
     "verification/fuzz/target/x86_64-unknown-linux-gnu/release/$target" \
         "-max_total_time=$seconds"
 done
+
+# FN-DSA is an experimental crate with its own fuzz workspace; run its targets
+# with the same instrumented flags so no fuzz target is left out of the gate.
+fndsa_campaign() {
+    local fuzz_dir="crates/algos/experimental/pqcore-fndsa/fuzz"
+    [[ -f "$fuzz_dir/Cargo.toml" ]] || return 0
+    local fndsa_targets=(verify_512 decode_signature hash_to_point)
+    local build_args=()
+    local target
+    for target in "${fndsa_targets[@]}"; do
+        build_args+=(--bin "$target")
+    done
+    cargo +nightly-2026-08-21 build --manifest-path "$fuzz_dir/Cargo.toml" \
+        --target x86_64-unknown-linux-gnu --release "${build_args[@]}"
+    for target in "${fndsa_targets[@]}"; do
+        "$fuzz_dir/target/x86_64-unknown-linux-gnu/release/$target" \
+            "-max_total_time=$seconds"
+    done
+}
+
+if [[ "$#" -eq 0 ]]; then
+    fndsa_campaign
+fi
 
 echo "fuzz campaigns: passed ($seconds seconds per target)"

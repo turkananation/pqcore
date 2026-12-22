@@ -22,9 +22,12 @@
     clippy::indexing_slicing
 )]
 
+mod multibuffer;
+
 use pqcore_slhdsa::SlhDsaParams;
 use pqcore_slhdsa::address::Address;
 use pqcore_slhdsa::kernel::{PortableSlhDsaKernel, SlhDsaKernel, WotsChainBatch};
+use pqcore_slhdsa::params::HashFamily;
 use pqcore_types::error::{Error, Result};
 
 /// Number of independent buffers processed per lane group.
@@ -300,12 +303,50 @@ impl Lanes {
         pk_seed: &[u8],
         starts: &[u32],
         steps: &[u32],
-        group: usize,
+        base: usize,
         group_len: usize,
     ) -> Result<()> {
-        let n = P::N;
         let mut position = 0_u32;
+        let chains = (starts, steps);
         while position < self.longest {
+            self.step::<P>(portable, pk_seed, chains, base, group_len, position)?;
+            position = position.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    /// Hashes one chain position for every lane in the group.
+    fn step<P: SlhDsaParams>(
+        &mut self,
+        portable: &PortableSlhDsaKernel,
+        pk_seed: &[u8],
+        chains: (&[u32], &[u32]),
+        group: usize,
+        group_len: usize,
+        position: u32,
+    ) -> Result<()> {
+        let (starts, steps) = chains;
+        for lane in 0..group_len {
+            let index = group.wrapping_add(lane);
+            if position >= steps.get(index).copied().unwrap_or(0) {
+                continue;
+            }
+            let Some(lane_address) = self.addresses.get_mut(lane) else {
+                return Err(Error::internal(DETAIL_LENGTH));
+            };
+            lane_address.set_hash(
+                starts
+                    .get(index)
+                    .copied()
+                    .unwrap_or(0)
+                    .wrapping_add(position),
+            );
+        }
+        let mut hashed_four_way = false;
+        if P::FAMILY == HashFamily::Shake && multibuffer::available() {
+            hashed_four_way = self.try_hash_four_way::<P>(pk_seed)?;
+        }
+        if !hashed_four_way {
             for lane in 0..group_len {
                 let index = group.wrapping_add(lane);
                 if position >= steps.get(index).copied().unwrap_or(0) {
@@ -314,41 +355,48 @@ impl Lanes {
                 let Some(lane_address) = self.addresses.get_mut(lane) else {
                     return Err(Error::internal(DETAIL_LENGTH));
                 };
-                lane_address.set_hash(
-                    starts
-                        .get(index)
-                        .copied()
-                        .unwrap_or(0)
-                        .wrapping_add(position),
-                );
                 let source = self
                     .current
                     .get(lane)
-                    .and_then(|buffer| buffer.get(..n))
+                    .and_then(|buffer| buffer.get(..P::N))
                     .unwrap_or(&[]);
                 let target = self
                     .next
                     .get_mut(lane)
-                    .and_then(|buffer| buffer.get_mut(..n))
+                    .and_then(|buffer| buffer.get_mut(..P::N))
                     .unwrap_or(&mut []);
                 portable.f::<P>(pk_seed, lane_address, source, target)?;
             }
-            for lane in 0..group_len {
-                let index = group.wrapping_add(lane);
-                if position < steps.get(index).copied().unwrap_or(0)
-                    && let (Some(target), Some(source)) = (
-                        self.current
-                            .get_mut(lane)
-                            .and_then(|buffer| buffer.get_mut(..n)),
-                        self.next.get(lane).and_then(|buffer| buffer.get(..n)),
-                    )
-                {
-                    target.copy_from_slice(source);
-                }
+        }
+        for lane in 0..group_len {
+            let index = group.wrapping_add(lane);
+            if position < steps.get(index).copied().unwrap_or(0)
+                && let (Some(target), Some(source)) = (
+                    self.current
+                        .get_mut(lane)
+                        .and_then(|buffer| buffer.get_mut(..P::N)),
+                    self.next.get(lane).and_then(|buffer| buffer.get(..P::N)),
+                )
+            {
+                target.copy_from_slice(source);
             }
-            position = position.wrapping_add(1);
         }
         Ok(())
+    }
+
+    /// Hashes the four lane buffers with the four-way SHAKE sponge.
+    fn try_hash_four_way<P: SlhDsaParams>(&mut self, pk_seed: &[u8]) -> Result<bool> {
+        let n = P::N;
+        let messages = self
+            .current
+            .each_ref()
+            .map(|buffer| buffer.get(..n).unwrap_or(&[]));
+        let addresses = self.addresses.each_ref();
+        let outputs = self
+            .next
+            .each_mut()
+            .map(|buffer| buffer.get_mut(..n).unwrap_or(&mut []));
+        multibuffer::tweakable_f_x4(pk_seed, addresses, messages, outputs)
     }
 
     fn emit(&self, outputs: &mut [u8], group: usize, group_len: usize) {

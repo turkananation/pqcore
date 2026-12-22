@@ -141,10 +141,10 @@ run_step "Reproducible FFI build" scripts/check-reproducible.sh
 run_step "cargo-deny" cargo deny check
 run_step "ctgrind" scripts/check-ctgrind.sh
 run_step "ct counts (Callgrind)" scripts/check-ct-counts.sh
-run_step "Kani (math, hash, ct, secret, ML-DSA)" check_kani
+run_step "Kani (every crate with harnesses)" check_kani
 run_step "Miri" scripts/check-miri.sh
 run_step "Bounded fuzz campaigns" scripts/run-fuzz-campaigns.sh
-run_step "Timing statistics (informational)" \
+run_step "Timing statistics" \
     cargo run --release --bin timing --manifest-path verification/ct/Cargo.toml --locked
 
 echo

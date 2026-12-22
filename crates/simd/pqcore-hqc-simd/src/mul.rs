@@ -205,6 +205,9 @@ fn schoolbook(result: &mut [u64], left: &[u64], right: &[u64]) -> Result<()> {
     if right.len() != words || result.len() < words.checked_mul(2).ok_or_else(length_error)? {
         return Err(length_error());
     }
+    if crate::intrinsics::schoolbook_xor(result, left, right) {
+        return Ok(());
+    }
     for slot in result.iter_mut() {
         *slot = 0;
     }
@@ -212,7 +215,6 @@ fn schoolbook(result: &mut [u64], left: &[u64], right: &[u64]) -> Result<()> {
         let target = result.get_mut(index..).ok_or_else(length_error)?;
         for bit in 0..64_u32 {
             let mask = 0_u64.wrapping_sub((left_word >> bit) & 1);
-            let high_shift = 64_u32.wrapping_sub(bit);
             let chunks = right.as_chunks::<LANES>();
             for (chunk_index, right_lane) in chunks.0.iter().enumerate() {
                 let base = chunk_index.wrapping_mul(LANES);
@@ -226,7 +228,7 @@ fn schoolbook(result: &mut [u64], left: &[u64], right: &[u64]) -> Result<()> {
                         *slot = if bit == 0 {
                             0
                         } else {
-                            value.wrapping_shr(high_shift) & mask
+                            value.wrapping_shr(64_u32.wrapping_sub(bit)) & mask
                         };
                     }
                 }
@@ -247,7 +249,7 @@ fn schoolbook(result: &mut [u64], left: &[u64], right: &[u64]) -> Result<()> {
                 let high = if bit == 0 {
                     0
                 } else {
-                    value.wrapping_shr(high_shift) & mask
+                    value.wrapping_shr(64_u32.wrapping_sub(bit)) & mask
                 };
                 if let Some(slot) = target.get_mut(position) {
                     *slot ^= low;

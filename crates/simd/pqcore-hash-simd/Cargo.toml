@@ -1,0 +1,34 @@
+[package]
+name = "pqcore-hash-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqcore-hash-simd"
+keywords.workspace = true
+categories.workspace = true
+description = "Four-way SHA-2 multi-buffer backend for PQCore."
+
+[lib]
+name = "pqcore_hash_simd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hash_bench"
+path = "src/bin/hash_bench.rs"
+required-features = ["bench"]
+
+[features]
+# Enables the host-only `hash_bench` binary; the library never needs it.
+bench = []
+
+[dependencies]
+pqcore-hash.workspace = true
+pqcore-secret.workspace = true
+pqcore-types.workspace = true
+
+[lints]
+workspace = true

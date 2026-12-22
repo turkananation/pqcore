@@ -26,6 +26,7 @@ pub mod entropy;
 pub mod error;
 pub mod ffi;
 pub mod handle;
+pub mod lms;
 pub mod mldsa;
 pub mod mlkem;
 mod service;

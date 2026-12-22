@@ -26,6 +26,8 @@
 pub mod dart;
 pub mod matrix;
 pub mod native;
+#[cfg(pqcore_openssl_adapter)]
+pub mod openssl;
 pub mod rustcrypto;
 
 pub use matrix::{Matrix, Row, Status};

@@ -3,13 +3,13 @@
 //! This crate is a separate, `no_std`, allocation-free, safe-Rust backend for
 //! the [`pqcore_math::MlKemKernel`] contract. It batches independent
 //! butterflies and multiply-accumulate pairs into fixed-size lane groups so
-//! compilers can auto-vectorize the arithmetic. It does not yet contain
-//! architecture-specific intrinsics, and no speedup or side-channel claim is
-//! made; the evidence in this pass is bit-identical differential testing
-//! against the portable scalar reference kernel.
+//! compilers can auto-vectorize the arithmetic, and an isolated `intrinsics`
+//! module provides explicit AVX2 kernels on x86_64 with the lane code as the
+//! scalar fallback. No speedup or side-channel claim is made; the evidence is
+//! bit-identical differential testing against the portable scalar reference
+//! kernel.
 
 #![no_std]
-#![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -26,9 +26,11 @@ use pqcore_math::mlkem::{
 use pqcore_math::{MlKemKernel, PortableMlKemKernel};
 use pqcore_types::error::Result;
 
+mod intrinsics;
+
 const LANES: usize = 4;
-const INV128: u16 = 3303;
-const ZETAS: [u16; 128] = [
+pub(crate) const INV128: u16 = 3303;
+pub(crate) const ZETAS: [u16; 128] = [
     1, 1729, 2580, 3289, 2642, 630, 1897, 848, 1062, 1919, 193, 797, 2786, 3260, 569, 1746, 296,
     2447, 1339, 1476, 3046, 56, 2240, 1333, 1426, 2094, 535, 2882, 2393, 2879, 1974, 821, 289, 331,
     3253, 1756, 1197, 2304, 2277, 2055, 650, 1977, 2513, 632, 2865, 33, 1320, 1915, 2319, 1435,
@@ -39,7 +41,7 @@ const ZETAS: [u16; 128] = [
     1026, 1143, 2150, 2775, 886, 1722, 1212, 1874, 1029, 2110, 2935, 885, 2154,
 ];
 
-const GAMMAS: [u16; 128] = [
+pub(crate) const GAMMAS: [u16; 128] = [
     17, 3312, 2761, 568, 583, 2746, 2649, 680, 1637, 1692, 723, 2606, 2288, 1041, 1100, 2229, 1409,
     1920, 2662, 667, 3281, 48, 233, 3096, 756, 2573, 2156, 1173, 3015, 314, 3050, 279, 1703, 1626,
     1651, 1678, 2789, 540, 1789, 1540, 1847, 1482, 952, 2377, 1461, 1868, 2687, 642, 939, 2390,
@@ -100,7 +102,17 @@ fn butterfly_block<const EARLY: bool>(even: &mut [u16], odd: &mut [u16], zeta: u
     }
 }
 
-fn forward_layer(poly: &mut Poly, length: usize, zetas: &mut impl Iterator<Item = u16>) {
+fn forward_layer(
+    poly: &mut Poly,
+    length: usize,
+    zetas: &mut impl Iterator<Item = u16>,
+    vectorized: bool,
+) {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    if intrinsics::forward_layer(poly, length, zetas, vectorized) {
+        return;
+    }
+    let _ = vectorized;
     let step = length.wrapping_mul(2);
     for block in poly.chunks_mut(step) {
         let zeta = zetas.next().unwrap_or(0);
@@ -109,7 +121,17 @@ fn forward_layer(poly: &mut Poly, length: usize, zetas: &mut impl Iterator<Item 
     }
 }
 
-fn inverse_layer(poly: &mut Poly, length: usize, zetas: &mut impl Iterator<Item = u16>) {
+fn inverse_layer(
+    poly: &mut Poly,
+    length: usize,
+    zetas: &mut impl Iterator<Item = u16>,
+    vectorized: bool,
+) {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    if intrinsics::inverse_layer(poly, length, zetas, vectorized) {
+        return;
+    }
+    let _ = vectorized;
     let step = length.wrapping_mul(2);
     for block in poly.chunks_mut(step) {
         let zeta = zetas.next().unwrap_or(0);
@@ -120,20 +142,32 @@ fn inverse_layer(poly: &mut Poly, length: usize, zetas: &mut impl Iterator<Item 
 
 impl MlKemKernel for SimdMlKemKernel {
     fn ntt(&self, poly: &mut Poly) -> Result<()> {
+        let accelerated = intrinsics::accelerated_available();
         let mut zetas = ZETAS.iter().skip(1).copied();
         let mut length = 128_usize;
         while length >= 2 {
-            forward_layer(poly, length, &mut zetas);
+            forward_layer(
+                poly,
+                length,
+                &mut zetas,
+                accelerated && length >= intrinsics::vector_width(),
+            );
             length = length.wrapping_shr(1);
         }
         Ok(())
     }
 
     fn inv_ntt(&self, poly: &mut Poly) -> Result<()> {
+        let accelerated = intrinsics::accelerated_available();
         let mut zetas = ZETAS.iter().skip(1).rev().copied();
         let mut length = 2_usize;
         while length <= 128 {
-            inverse_layer(poly, length, &mut zetas);
+            inverse_layer(
+                poly,
+                length,
+                &mut zetas,
+                accelerated && length >= intrinsics::vector_width(),
+            );
             length = length.wrapping_mul(2);
         }
         scale_poly(poly);
@@ -141,6 +175,9 @@ impl MlKemKernel for SimdMlKemKernel {
     }
 
     fn base_mul_add(&self, accumulator: &mut Poly, left: &Poly, right: &Poly) -> Result<()> {
+        if intrinsics::base_mul_add(accumulator, left, right) {
+            return Ok(());
+        }
         let left_pairs = left.as_chunks::<2>().0;
         let right_pairs = right.as_chunks::<2>().0;
         let output_pairs = accumulator.as_chunks_mut::<2>().0;
@@ -156,16 +193,24 @@ impl MlKemKernel for SimdMlKemKernel {
     }
 
     fn reduce(&self, poly: &mut Poly) -> Result<()> {
-        reduce_poly(poly);
+        if !intrinsics::reduce(poly) {
+            reduce_poly(poly);
+        }
         Ok(())
     }
 
     fn add_assign(&self, poly: &mut Poly, addend: &Poly) -> Result<()> {
-        PortableMlKemKernel::new().add_assign(poly, addend)
+        if !intrinsics::add_assign(poly, addend) {
+            PortableMlKemKernel::new().add_assign(poly, addend)?;
+        }
+        Ok(())
     }
 
     fn sub_assign(&self, poly: &mut Poly, subtrahend: &Poly) -> Result<()> {
-        PortableMlKemKernel::new().sub_assign(poly, subtrahend)
+        if !intrinsics::sub_assign(poly, subtrahend) {
+            PortableMlKemKernel::new().sub_assign(poly, subtrahend)?;
+        }
+        Ok(())
     }
 
     fn sample_cbd(&self, bytes: &[u8], eta: u32, poly: &mut Poly) -> Result<()> {
@@ -184,6 +229,9 @@ fn multiply_pair(output: &mut [u16; 2], left: &[u16; 2], right: &[u16; 2], gamma
 }
 
 fn scale_poly(poly: &mut Poly) {
+    if intrinsics::scale(poly, INV128) {
+        return;
+    }
     for value in poly.iter_mut() {
         *value = field_mul(*value, INV128);
     }

@@ -11,19 +11,21 @@ use std::fs;
 use std::process::ExitCode;
 
 use pqcore_ct::{eq_bytes, eq_mask_u8, lt_mask_u32, select_u8, select_u32};
-use pqcore_hash::{Sha3_256, Sha512, Shake256, hmac_sha256, hmac_sha512};
 use pqcore_fndsa::codec::{
     comp_decode, comp_encode, modq_decode, modq_encode, trim_i8_decode, trim_i8_encode,
 };
 use pqcore_fndsa::fp::{Fp, fp_of};
 use pqcore_fndsa::hash::hash_to_point_ct;
 use pqcore_fndsa::kernel::{FnDsaKernel, PortableFnDsaKernel};
+use pqcore_hash::{KeccakKernel, Sha3_256, Sha512, Shake256, hmac_sha256, hmac_sha512};
 use pqcore_hqc::{Hqc128, HqcKernel, HqcParams, PortableHqcKernel};
 use pqcore_hqc_simd::SimdHqcKernel;
 use pqcore_hw_backend::mldsa::{HwMlDsaKernel, SoftwareMlDsaAccelerator};
 use pqcore_hw_backend::mlkem::{HwMlKemKernel, SoftwareMlKemAccelerator};
+use pqcore_keccak_simd::SimdKeccakKernel;
 use pqcore_lms::kernel::{LmsKernel, PortableLmsKernel};
 use pqcore_lms::params::{LmOtsParams, LmsHash};
+use pqcore_lms_simd::SimdLmsKernel;
 use pqcore_math::mlkem::{
     POLY_BYTES as KEM_POLY_BYTES, Poly as KemPoly, base_mul_add, decode_compressed,
     decode_poly_12_lenient, encode_compressed_unchecked, encode_poly_12, field_add, field_mul,
@@ -47,15 +49,16 @@ use pqcore_mldsa_simd::SimdMlDsaKernel;
 use pqcore_mlkem::{MlKem512, MlKem768, MlKem1024};
 use pqcore_mlkem_simd::SimdMlKemKernel;
 use pqcore_secret::SecretBytes;
-use pqcore_slhdsa::SlhDsaSha2_128f;
 use pqcore_slhdsa::address::{Address as SlhDsaAddress, AddressType as SlhDsaAddressType};
 use pqcore_slhdsa::kernel::SlhDsaKernel;
+use pqcore_slhdsa::{SlhDsaSha2_128f, SlhDsaShake128f};
 use pqcore_slhdsa_simd::SimdSlhDsaKernel;
 use pqcore_types::Result;
 use pqcore_types::error::Error;
 use pqcore_xmss::address::Address as XmssAddress;
 use pqcore_xmss::kernel::{PortableXmssKernel, XmssKernel};
 use pqcore_xmss::params::XmssHash;
+use pqcore_xmss_simd::SimdXmssKernel;
 
 unsafe extern "C" {
     fn pqcore_ct_make_undefined(address: *mut u8, length: usize);
@@ -130,6 +133,33 @@ fn run_simd() -> Result<()> {
     let mut other = seed;
     mark_undefined_u16(&mut other);
     simd.base_mul_add(&mut actual, &other, &other)?;
+    Ok(())
+}
+
+fn mark_undefined_u64(words: &mut [u64]) {
+    let bytes = words.as_mut_ptr().cast::<u8>();
+    // SAFETY: the u64 slice is valid for `words.len() * 8` writable bytes.
+    let length = words.len().wrapping_mul(8);
+    unsafe { pqcore_ct_make_undefined(bytes, length) }
+}
+
+fn run_keccak_simd() -> Result<()> {
+    let kernel = SimdKeccakKernel::new();
+    let mut states = [[0_u64; 25]; 4];
+    for (group, state) in states.iter_mut().enumerate() {
+        for (lane, slot) in state.iter_mut().enumerate() {
+            *slot = u64::try_from(group.wrapping_mul(25).wrapping_add(lane)).unwrap_or(0);
+        }
+        mark_undefined_u64(state);
+    }
+    let [first, second, third, fourth] = states.each_mut();
+    kernel.permute_x4([first, second, third, fourth])?;
+    let mut pair = [[0_u64; 25]; 2];
+    for state in pair.iter_mut() {
+        mark_undefined_u64(state);
+    }
+    let [first, second] = pair.each_mut();
+    kernel.permute_x2([first, second])?;
     Ok(())
 }
 
@@ -310,6 +340,17 @@ fn run_slhdsa_kernel() -> Result<()> {
         outputs: &mut outputs,
     };
     kernel.wots_chain_batch::<SlhDsaSha2_128f>(&pk_seed, &wots_address, &mut batch)?;
+
+    // Same batch through the SHAKE family, which uses the four-way SHAKE sponge.
+    let mut shake_outputs = vec![0_u8; count.wrapping_mul(n)];
+    let mut shake_batch = pqcore_slhdsa::kernel::WotsChainBatch {
+        inputs: &inputs,
+        chains: &chains,
+        starts: &starts,
+        steps: &steps,
+        outputs: &mut shake_outputs,
+    };
+    kernel.wots_chain_batch::<SlhDsaShake128f>(&pk_seed, &wots_address, &mut shake_batch)?;
 
     let mut left = vec![0_u8; count.wrapping_mul(n)];
     let mut right = vec![0_u8; count.wrapping_mul(n)];
@@ -826,7 +867,6 @@ fn run_shake() -> Result<()> {
     Ok(())
 }
 
-
 /// Marks every byte of a word array as undefined while preserving its value.
 fn taint_words<T: Copy>(values: &mut [T]) {
     let width = core::mem::size_of::<T>();
@@ -846,8 +886,10 @@ fn run_fndsa_kernel() -> Result<()> {
     let mut coefficients = [0_u16; 32];
     let mut other_coefficients = [0_u16; 32];
     for index in 0..n {
-        coefficients[index] = u16::try_from(index.wrapping_mul(7).wrapping_add(3) % 12_289).unwrap_or(0);
-        other_coefficients[index] = u16::try_from(index.wrapping_mul(11).wrapping_add(5) % 12_289).unwrap_or(0);
+        coefficients[index] =
+            u16::try_from(index.wrapping_mul(7).wrapping_add(3) % 12_289).unwrap_or(0);
+        other_coefficients[index] =
+            u16::try_from(index.wrapping_mul(11).wrapping_add(5) % 12_289).unwrap_or(0);
     }
     taint_words(coefficients.get_mut(..n).unwrap_or(&mut []));
     taint_words(other_coefficients.get_mut(..n).unwrap_or(&mut []));
@@ -862,8 +904,18 @@ fn run_fndsa_kernel() -> Result<()> {
     let mut values = [0 as Fp; 32];
     let mut other_values = [0 as Fp; 32];
     for index in 0..n {
-        values[index] = fp_of(i64::try_from(index).unwrap_or(0).wrapping_mul(11).wrapping_sub(5));
-        other_values[index] = fp_of(i64::try_from(index).unwrap_or(0).wrapping_mul(3).wrapping_add(1));
+        values[index] = fp_of(
+            i64::try_from(index)
+                .unwrap_or(0)
+                .wrapping_mul(11)
+                .wrapping_sub(5),
+        );
+        other_values[index] = fp_of(
+            i64::try_from(index)
+                .unwrap_or(0)
+                .wrapping_mul(3)
+                .wrapping_add(1),
+        );
     }
     taint_words(values.get_mut(..n).unwrap_or(&mut []));
     taint_words(other_values.get_mut(..n).unwrap_or(&mut []));
@@ -874,8 +926,14 @@ fn run_fndsa_kernel() -> Result<()> {
         other_values.get(..n).unwrap_or(&[]),
         logn,
     )?;
-    kernel.add_assign(values.get_mut(..n).unwrap_or(&mut []), other_values.get(..n).unwrap_or(&[]))?;
-    kernel.sub_assign(values.get_mut(..n).unwrap_or(&mut []), other_values.get(..n).unwrap_or(&[]))?;
+    kernel.add_assign(
+        values.get_mut(..n).unwrap_or(&mut []),
+        other_values.get(..n).unwrap_or(&[]),
+    )?;
+    kernel.sub_assign(
+        values.get_mut(..n).unwrap_or(&mut []),
+        other_values.get(..n).unwrap_or(&[]),
+    )?;
 
     Ok(())
 }
@@ -932,8 +990,10 @@ fn run_fndsa_hash() -> Result<()> {
 }
 
 /// Runs the LMS hash and chain/tree batch kernels on secret-marked inputs.
-fn run_lms_kernel() -> Result<()> {
-    let kernel = PortableLmsKernel::new();
+///
+/// Only the constant-time kernel operations are tainted; the stateful
+/// index/traversal paths are not exercised here.
+fn run_lms_kernel_with(kernel: &impl LmsKernel) -> Result<()> {
     let params = LmOtsParams::new(LmsHash::Sha256, 8);
     let n = params.n();
     let id = [0x5A_u8; 16];
@@ -942,7 +1002,15 @@ fn run_lms_kernel() -> Result<()> {
     let steps = [5_u8; 4];
     let mut values = [0_u8; 4 * 32];
     mark_undefined(&mut values[..4 * n]);
-    kernel.chain_batch(params, &id, 1, &chains, &starts, &steps, &mut values[..4 * n])?;
+    kernel.chain_batch(
+        params,
+        &id,
+        1,
+        &chains,
+        &starts,
+        &steps,
+        &mut values[..4 * n],
+    )?;
     let nodes = [0_u32, 1, 2, 3];
     let domains = [0_u16, 1, 2, 3];
     let mut children = [0_u8; 8 * 32];
@@ -961,9 +1029,19 @@ fn run_lms_kernel() -> Result<()> {
     Ok(())
 }
 
+fn run_lms_kernel() -> Result<()> {
+    run_lms_kernel_with(&PortableLmsKernel::new())
+}
+
+fn run_lms_simd_kernel() -> Result<()> {
+    run_lms_kernel_with(&SimdLmsKernel::new())
+}
+
 /// Runs the XMSS hashing, chain, and tree-node batch kernels on secret input.
-fn run_xmss_kernel() -> Result<()> {
-    let kernel = PortableXmssKernel::new();
+///
+/// Only the constant-time kernel operations are tainted; the stateful
+/// index/traversal paths are not exercised here.
+fn run_xmss_kernel_with(kernel: &impl XmssKernel) -> Result<()> {
     let hash = XmssHash::Sha2_256;
     let n = hash.n();
     let address = XmssAddress::new();
@@ -972,7 +1050,14 @@ fn run_xmss_kernel() -> Result<()> {
     mark_undefined(&mut values[..4 * n]);
     let starts = [0_u32; 4];
     let steps = [5_u32; 4];
-    kernel.chain_batch(hash, address, &seed[..n], &starts, &steps, &mut values[..4 * n])?;
+    kernel.chain_batch(
+        hash,
+        address,
+        &seed[..n],
+        &starts,
+        &steps,
+        &mut values[..4 * n],
+    )?;
     let mut left = [0_u8; 4 * 32];
     let mut right = [0_u8; 4 * 32];
     mark_undefined(&mut left[..4 * n]);
@@ -989,6 +1074,14 @@ fn run_xmss_kernel() -> Result<()> {
     let mut out = [0_u8; 32];
     kernel.f(hash, &seed[..n], &values[..n], &mut out[..n])?;
     Ok(())
+}
+
+fn run_xmss_kernel() -> Result<()> {
+    run_xmss_kernel_with(&PortableXmssKernel::new())
+}
+
+fn run_xmss_simd_kernel() -> Result<()> {
+    run_xmss_kernel_with(&SimdXmssKernel::new())
 }
 
 fn run() -> Result<()> {
@@ -1017,6 +1110,9 @@ fn run() -> Result<()> {
     }
     if run_all || scenario == "simd" {
         run_simd()?;
+    }
+    if run_all || scenario == "keccak-simd" {
+        run_keccak_simd()?;
     }
     if run_all || scenario == "mlkem-encaps-512" {
         run_mlkem_encaps_512()?;
@@ -1120,8 +1216,14 @@ fn run() -> Result<()> {
     if run_all || scenario == "lms-kernel" {
         run_lms_kernel()?;
     }
+    if run_all || scenario == "lms-simd-kernel" {
+        run_lms_simd_kernel()?;
+    }
     if run_all || scenario == "xmss-kernel" {
         run_xmss_kernel()?;
+    }
+    if run_all || scenario == "xmss-simd-kernel" {
+        run_xmss_simd_kernel()?;
     }
     Ok(())
 }

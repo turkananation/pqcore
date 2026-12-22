@@ -47,11 +47,23 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ),
     (
         "pqcore-lms",
-        &["pqcore-types", "pqcore-ct", "pqcore-secret", "pqcore-hash"],
+        &[
+            "pqcore-types",
+            "pqcore-ct",
+            "pqcore-secret",
+            "pqcore-hash",
+            "pqcore-abi",
+        ],
     ),
     (
         "pqcore-xmss",
-        &["pqcore-types", "pqcore-ct", "pqcore-secret", "pqcore-hash"],
+        &[
+            "pqcore-types",
+            "pqcore-ct",
+            "pqcore-secret",
+            "pqcore-hash",
+            "pqcore-abi",
+        ],
     ),
     (
         "pqcore-fndsa",
@@ -142,7 +154,15 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ),
     ("pqcore-mldsa-simd", &["pqcore-types", "pqcore-mldsa"]),
     ("pqcore-fndsa-simd", &["pqcore-types", "pqcore-fndsa"]),
-    ("pqcore-slhdsa-simd", &["pqcore-types", "pqcore-slhdsa"]),
+    (
+        "pqcore-slhdsa-simd",
+        &[
+            "pqcore-types",
+            "pqcore-slhdsa",
+            "pqcore-hash",
+            "pqcore-keccak-simd",
+        ],
+    ),
     ("pqcore-lms-simd", &["pqcore-types", "pqcore-lms"]),
     ("pqcore-xmss-simd", &["pqcore-types", "pqcore-xmss"]),
     (

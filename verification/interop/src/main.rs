@@ -7,13 +7,18 @@
 //! cargo run --release -- --slow     # also SLH-DSA `s` sets (very slow)
 //! cargo run --release -- --dart-only
 //! cargo run --release -- --rustcrypto-only
+//! cargo run --release -- --openssl-only  # requires PQCORE_OPENSSL_DIR at build time
+//! cargo run --release -- --native-only   # peer discovery rows only
+//! cargo run --release -- --no-native     # skip peer discovery rows
 //! cargo run --release -- --detect   # availability only
 //! ```
 //!
-//! The Markdown matrix is printed and written to
-//! `target/interop-matrix.md`. Exit status is non-zero when any executed case
-//! fails.
+//! The Markdown and JSON matrices are printed and written to
+//! `target/interop-matrix.md` and `target/interop-matrix.json`. Exit status is
+//! non-zero when any executed case fails.
 
+#[cfg(pqcore_openssl_adapter)]
+use pqcore_interop::openssl;
 use pqcore_interop::{Matrix, Status, dart, native, rustcrypto};
 
 fn main() {
@@ -29,6 +34,18 @@ fn main() {
                 peer.version.as_deref().unwrap_or("absent"),
                 peer.reason
             );
+            for algorithm in &peer.algorithms {
+                println!(
+                    "  {}: {} - {}",
+                    algorithm.algorithm,
+                    if algorithm.supported {
+                        "supported"
+                    } else {
+                        "unsupported"
+                    },
+                    algorithm.evidence
+                );
+            }
         }
         let dart_peer = dart::detect();
         println!(
@@ -46,8 +63,20 @@ fn main() {
 
     let dart_only = has("--dart-only");
     let rustcrypto_only = has("--rustcrypto-only");
-    let run_rustcrypto = !dart_only;
-    let run_dart = !rustcrypto_only;
+    let openssl_only = has("--openssl-only");
+    let native_only = has("--native-only");
+    let no_native = has("--no-native");
+    let run_rustcrypto = !dart_only && !native_only && !openssl_only;
+    let run_dart = !rustcrypto_only && !native_only && !openssl_only;
+    #[cfg(pqcore_openssl_adapter)]
+    let run_openssl = !rustcrypto_only && !dart_only && !native_only;
+    #[cfg(not(pqcore_openssl_adapter))]
+    if openssl_only {
+        eprintln!(
+            "interop: --openssl-only requested, but this build has no byte-level OpenSSL \
+             adapter (set PQCORE_OPENSSL_DIR to an OpenSSL >= 3.5 prefix and rebuild)"
+        );
+    }
 
     let matrix = pqcore_interop::with_large_stack(move || {
         let mut matrix = Matrix::new();
@@ -56,6 +85,11 @@ fn main() {
             rustcrypto::run_mlkem(&mut matrix);
             rustcrypto::run_mldsa(&mut matrix);
             rustcrypto::run_slhdsa(&mut matrix, slow);
+        }
+
+        #[cfg(pqcore_openssl_adapter)]
+        if run_openssl {
+            openssl::run(&mut matrix, slow);
         }
 
         if run_dart {
@@ -69,20 +103,34 @@ fn main() {
             }
         }
 
-        native::record_availability(&mut matrix, &native::detect());
+        if !no_native {
+            native::record_availability(&mut matrix, &native::detect());
+        }
         matrix
     });
 
     let markdown = matrix.to_markdown();
     println!("{markdown}");
-    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/interop-matrix.md");
-    if let Some(parent) = out.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    let out_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    if let Err(error) = std::fs::create_dir_all(&out_dir) {
+        eprintln!("interop: could not create {}: {error}", out_dir.display());
     }
+    let out = out_dir.join("interop-matrix.md");
     if let Err(error) = std::fs::write(&out, &markdown) {
         eprintln!("interop: could not write {}: {error}", out.display());
     }
+    let json_out = out_dir.join("interop-matrix.json");
+    if let Err(error) = std::fs::write(&json_out, matrix.to_json()) {
+        eprintln!("interop: could not write {}: {error}", json_out.display());
+    }
 
+    eprintln!(
+        "interop: {} pass, {} fail, {} unavailable, {} skipped",
+        matrix.count("PASS"),
+        matrix.count("FAIL"),
+        matrix.count("UNAVAILABLE"),
+        matrix.count("SKIP"),
+    );
     let failed: Vec<_> = matrix
         .rows()
         .iter()

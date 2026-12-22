@@ -22,6 +22,7 @@ pqcore-mlkem-simd
 pqcore-mldsa-simd
 pqcore-slhdsa-simd
 pqcore-keccak-simd
+pqcore-hash-simd
 pqcore-hqc-simd
 pqcore-lms-simd
 pqcore-xmss-simd

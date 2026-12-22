@@ -501,15 +501,17 @@ pub struct ReservedIndex { /* private; !Clone, !Copy, must_use */ }
 
 pub trait StatefulSigner {
     type Signature;
-    /// Durably reserve the next index. Returning commits it forever.
-    fn reserve(&mut self) -> Result<ReservedIndex>;
+    /// Durably reserve the next index for a pqcore-abi reservation token.
+    fn reserve(&mut self, token: &ReservationToken) -> Result<ReservedIndex>;
     /// Sign with a reservation and release the signature.
-    fn sign_reserved(&mut self, index: ReservedIndex,
-                     message: &[u8], out: &mut Self::Signature) -> Result<()>;
+    fn release(&mut self, index: ReservedIndex,
+               message: &[u8], out: &mut Self::Signature) -> Result<()>;
 }
 ```
 
-The typestate makes "sign without reservation" unrepresentable. Software and
+The typestate makes "sign without reservation" unrepresentable, and the token
+binds the reservation to the authority's key, epoch, and journal generation: a
+replayed or skipped token is rejected before the index advances. Software and
 hardware backends implement the same trait, and the same test suite runs
 against both (the hardware one is a software reference today).
 

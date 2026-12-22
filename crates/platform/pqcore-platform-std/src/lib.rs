@@ -2,7 +2,7 @@
 //!
 //! On Unix-like hosts entropy comes from `/dev/urandom`. On Windows it comes
 //! from `BCryptGenRandom` through
-//! [`pqcore_entropy::WindowsCsprng`](pqcore_entropy::WindowsCsprng); the
+//! [`pqcore_entropy::WindowsCsprng`]; the
 //! Windows call is the only inventoried `unsafe` boundary in this crate. On
 //! other platforms entropy returns
 //! [`ErrorCode::Unsupported`](pqcore_types::error::ErrorCode::Unsupported).

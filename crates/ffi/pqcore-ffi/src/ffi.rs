@@ -31,7 +31,7 @@ fn to_c(result: Result<()>) -> PqcoreError {
 /// # Safety
 ///
 /// `out` must be valid for writing one `T`.
-unsafe fn write_result<T>(result: Result<T>, out: *mut T) -> PqcoreError {
+pub(crate) unsafe fn write_result<T>(result: Result<T>, out: *mut T) -> PqcoreError {
     match result {
         Ok(value) => {
             // SAFETY: the caller guarantees `out` is valid for one write.
@@ -368,6 +368,52 @@ pub unsafe extern "C" fn pqcore_module_sha256(
     }
 }
 
+/// Computes SHA3-256 over `input_data`.
+///
+/// # Safety
+///
+/// `input_data` must be valid for `input_len` reads, `digest_out` must be valid
+/// for 32 writes, and `service_out` must be valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_sha3_256(
+    handle: PqcoreModule,
+    input_data: *const u8,
+    input_len: u32,
+    digest_out: *mut u8,
+    service_out: *mut PqcoreServiceOutput,
+) -> PqcoreError {
+    if digest_out.is_null() || service_out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let length = match usize::try_from(input_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    // SAFETY: the caller guarantees `input_data` validity; the helper checks null.
+    let input = match unsafe { input(input_data, length) } {
+        Ok(input) => input,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    let result = with_entry(handle, |entry| {
+        let mut operational = entry.module.operational()?;
+        let mut digest = [0_u8; 32];
+        let service = operational.sha3_256(input, &mut digest)?;
+        Ok((PqcoreServiceOutput::from_service(service), digest))
+    });
+    match result {
+        Ok((service, digest)) => {
+            // SAFETY: `digest_out` is non-null and valid for 32 writes.
+            let written = unsafe { write_bytes(digest_out, &digest) };
+            if !written.is_ok() {
+                return written;
+            }
+            // SAFETY: `service_out` is non-null and valid for one write.
+            unsafe { write_result(Ok(service), service_out) }
+        }
+        Err(error) => PqcoreError::from_error(error),
+    }
+}
+
 /// Generates random bytes from the module DRBG.
 ///
 /// # Safety
@@ -375,8 +421,7 @@ pub unsafe extern "C" fn pqcore_module_sha256(
 /// `out` must be valid for `out_len` writes and `service_out` must be valid for
 /// one write.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pqcore_module_random_bytes(
-    handle: PqcoreModule,
+pub unsafe extern "C" fn pqcore_module_random_bytes(    handle: PqcoreModule,
     out: *mut u8,
     out_len: u32,
     service_out: *mut PqcoreServiceOutput,

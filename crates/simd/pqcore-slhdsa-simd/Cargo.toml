@@ -26,6 +26,8 @@ required-features = ["bench"]
 bench = []
 
 [dependencies]
+pqcore-hash.workspace = true
+pqcore-keccak-simd = { path = "../pqcore-keccak-simd", version = "=0.1.0" }
 pqcore-slhdsa.workspace = true
 pqcore-types.workspace = true
 

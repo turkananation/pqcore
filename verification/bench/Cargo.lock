@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "pqcore-abi"
+version = "0.1.0"
+
+[[package]]
 name = "pqcore-bench"
 version = "0.0.0"
 dependencies = [
@@ -74,6 +78,7 @@ dependencies = [
 name = "pqcore-lms"
 version = "0.1.0"
 dependencies = [
+ "pqcore-abi",
  "pqcore-ct",
  "pqcore-hash",
  "pqcore-secret",
@@ -158,6 +163,7 @@ version = "0.1.0"
 name = "pqcore-xmss"
 version = "0.1.0"
 dependencies = [
+ "pqcore-abi",
  "pqcore-ct",
  "pqcore-hash",
  "pqcore-secret",

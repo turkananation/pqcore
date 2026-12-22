@@ -203,11 +203,10 @@ jobs:
         run: rustup show
       - name: Tests (host slice)
         run: cargo test -p pqcore-ffi -p pqcore-entropy -p pqcore-platform-std --locked
-      - name: Tests (other slice, best effort under Rosetta)
-        continue-on-error: true
+      - name: Tests (other slice under Rosetta)
         run: |
           if [[ "$(uname -m)" == "arm64" ]]; then
-            softwareupdate --install-rosetta --agree-to-license || true
+            softwareupdate --install-rosetta --agree-to-license
             rustup target add x86_64-apple-darwin
             cargo test -p pqcore-ffi --target x86_64-apple-darwin --locked
           else
@@ -329,21 +328,25 @@ jobs:
 
   # cost: hosting only - the device/lab matrix is listed, never faked.
   device-required:
-    name: Device and lab matrix (not run)
+    name: Device and lab matrix (not executed - hardware required)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Explain
         run: |
-          echo "These rows need hardware or paid infrastructure and are not run:"
-          echo "  - iOS device tests, notarization (Apple Developer Program)"
+          echo "not executed - hardware required:"
+          echo "  - iOS device tests (Apple device)"
           echo "  - Windows ARM64 execution (ARM64 Windows device)"
-          echo "  - Android arm64/armv7 and emulator runs (device/emulator)"
-          echo "  - aarch64/riscv64/s390x execution (qemu with sysroot or hardware)"
+          echo "  - Android arm64/armv7 runs (device)"
           echo "  - board TRNG/QRNG, flash, MPU, power behaviour (board)"
           echo "  - entropy assessment (SP 800-90B laboratory)"
-          echo "  - 16 KB Android page behaviour (Android 15+ device/emulator)"
-          echo "  - code signing certificates and store submission (paid accounts)"
+          echo "  - 16 KB Android page behaviour (Android 15+ device)"
+          echo "not executed - external credentials or paid infrastructure required:"
+          echo "  - notarization and code signing (Apple Developer Program)"
+          echo "  - store submission (paid accounts)"
+          echo "not executed - hosted-runner capability missing (not hardware):"
+          echo "  - Android x86_64 emulator runs (GitHub-hosted runners have no /dev/kvm)"
+          echo "  - aarch64/riscv64/s390x execution (no cross sysroot toolchain provisioned; compile-only is gated)"
 
   # Combines every per-platform artifact into one bundle for release consumers.
   release-bundle:

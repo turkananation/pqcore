@@ -21,6 +21,7 @@ scenarios=(
     shake
     shake-incremental
     simd
+    keccak-simd
     mlkem-keygen-512
     mlkem-keygen-768
     mlkem-keygen-1024
@@ -54,7 +55,9 @@ scenarios=(
     fndsa-kernel
     fndsa-hash
     lms-kernel
+    lms-simd-kernel
     xmss-kernel
+    xmss-simd-kernel
 )
 
 for profile in debug release; do

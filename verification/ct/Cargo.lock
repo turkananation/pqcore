@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "pqcore-abi"
+version = "0.1.0"
+
+[[package]]
 name = "pqcore-ct"
 version = "0.1.0"
 
@@ -17,7 +21,9 @@ dependencies = [
  "pqcore-hqc",
  "pqcore-hqc-simd",
  "pqcore-hw-backend",
+ "pqcore-keccak-simd",
  "pqcore-lms",
+ "pqcore-lms-simd",
  "pqcore-math",
  "pqcore-mldsa",
  "pqcore-mldsa-simd",
@@ -28,6 +34,7 @@ dependencies = [
  "pqcore-slhdsa-simd",
  "pqcore-types",
  "pqcore-xmss",
+ "pqcore-xmss-simd",
 ]
 
 [[package]]
@@ -92,12 +99,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-keccak-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-lms"
 version = "0.1.0"
 dependencies = [
+ "pqcore-abi",
  "pqcore-ct",
  "pqcore-hash",
  "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-lms-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-lms",
  "pqcore-types",
 ]
 
@@ -167,6 +192,8 @@ dependencies = [
 name = "pqcore-slhdsa-simd"
 version = "0.1.0"
 dependencies = [
+ "pqcore-hash",
+ "pqcore-keccak-simd",
  "pqcore-slhdsa",
  "pqcore-types",
 ]
@@ -179,8 +206,17 @@ version = "0.1.0"
 name = "pqcore-xmss"
 version = "0.1.0"
 dependencies = [
+ "pqcore-abi",
  "pqcore-ct",
  "pqcore-hash",
  "pqcore-secret",
  "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-xmss-simd"
+version = "0.1.0"
+dependencies = [
+ "pqcore-types",
+ "pqcore-xmss",
 ]

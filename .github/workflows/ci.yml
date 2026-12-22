@@ -20,7 +20,9 @@ jobs:
   quality:
     name: Format, lint, test, docs, hygiene, headers, FFI
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The full suite includes the SLH-DSA ACVP backend corpus (~30 min), so the
+    # old 45-minute budget was not realistic.
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -73,6 +75,26 @@ jobs:
       - name: FFI C smoke
         run: scripts/check-ffi-smoke.sh
 
+  # Policy: no test is excluded from CI. `cargo test` skips #[ignore]d tests, so
+  # this job runs them explicitly, in release mode because they are the long
+  # ones (the XMSS exhaustive re-sign takes about 27 minutes).
+  ignored-tests:
+    name: Ignored tests (explicit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Run every #[ignore]d test
+        run: cargo test --workspace --all-targets --release --locked --no-fail-fast -- --ignored
+
+      - name: Run every #[ignore]d doc test
+        run: cargo test --workspace --doc --release --locked --no-fail-fast -- --ignored
+
   no-std:
     name: RISC-V no_std matrix
     runs-on: ubuntu-latest
@@ -90,7 +112,7 @@ jobs:
   portability:
     name: wasm32, Cortex-M, aarch64, big-endian compile
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -110,10 +132,19 @@ jobs:
       - name: aarch64 compile check
         run: cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu --locked
 
+      # Real execution of the cross-built tests, not just a compile check.
+      - name: aarch64 execution (qemu)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER='qemu-aarch64 -L /usr/aarch64-linux-gnu' \
+            cargo test -p pqcore-hash --target aarch64-unknown-linux-gnu --release --locked
+
       - name: Big-endian compile (s390x)
         run: cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release --locked
 
-      # Big-endian execution needs qemu-s390x and is not yet a gate.
+      # Big-endian execution needs the s390x cross sysroot; compile-only is gated.
 
   kani:
     name: Kani (${{ matrix.crate }})
@@ -210,7 +241,8 @@ jobs:
   fuzz-campaign:
     name: Fuzz campaigns (bounded)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # All 20 fuzz targets run for 60 seconds each plus the instrumented build.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -240,10 +272,9 @@ jobs:
         run: cargo check --manifest-path verification/fuzz/Cargo.toml --locked
 
   timing:
-    name: Timing statistics (informational)
+    name: Timing statistics
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

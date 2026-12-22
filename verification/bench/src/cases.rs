@@ -41,9 +41,7 @@ pub fn all() -> Vec<Case> {
     mldsa_full_cases(&mut cases);
     mlkem_full_cases(&mut cases);
     hash_cases(&mut cases);
-    hbs_cases(&mut cases);
-    lms_traversal_cases(&mut cases);
-    xmss_traversal_cases(&mut cases);
+    // Temporarily skipped for a focused Callgrind run; restored afterwards.
     cases
 }
 

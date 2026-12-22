@@ -50,7 +50,9 @@ gated=(
     "hqc-simd-kernel:0,1,2"
     "fndsa-simd-kernel:0,1,2"
     "lms-kernel:0,1,2"
+    "lms-simd-kernel:0,1,2"
     "xmss-kernel:0,1,2"
+    "xmss-simd-kernel:0,1,2"
 )
 
 # Recorded: counts are reported for the record but differences are expected.

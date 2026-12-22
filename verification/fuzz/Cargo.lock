@@ -136,6 +136,7 @@ dependencies = [
 name = "pqcore-lms"
 version = "0.1.0"
 dependencies = [
+ "pqcore-abi",
  "pqcore-ct",
  "pqcore-hash",
  "pqcore-secret",
@@ -207,6 +208,7 @@ version = "0.1.0"
 name = "pqcore-xmss"
 version = "0.1.0"
 dependencies = [
+ "pqcore-abi",
  "pqcore-ct",
  "pqcore-hash",
  "pqcore-secret",

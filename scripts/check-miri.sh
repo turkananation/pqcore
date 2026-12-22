@@ -23,7 +23,12 @@ run() {
 # Boundary and secret-handling crates.
 run -p pqcore-ct -p pqcore-secret -p pqcore-types
 run -p pqcore-drbg -p pqcore-registry
-run -p pqcore-hash
+# The SP 800-185 inner-digest cross-check performs roughly 3,000 sponge
+# comparisons and the million-byte SHA3 known-answer test absorbs 1,000
+# blocks; interpreted under Miri both are hours, so they are excluded.
+run -p pqcore-hash -- \
+    --skip inner_digests_match_scalar_sponge \
+    --skip sha3_256_million_byte_message_matches_known_answer
 
 # The full Barrett envelope test iterates 16 million values; Miri covers the
 # remaining kernel tests.

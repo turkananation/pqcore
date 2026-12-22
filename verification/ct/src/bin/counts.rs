@@ -24,6 +24,7 @@ use pqcore_hqc_simd::SimdHqcKernel;
 use pqcore_hw_backend::mlkem::{HwMlKemKernel, SoftwareMlKemAccelerator};
 use pqcore_lms::kernel::{LmsKernel, PortableLmsKernel};
 use pqcore_lms::params::{LmOtsParams, LmsHash};
+use pqcore_lms_simd::SimdLmsKernel;
 use pqcore_math::MlKemKernel;
 use pqcore_math::mlkem::{Poly as KemPoly, inv_ntt as kem_inv_ntt, ntt as kem_ntt, sample_cbd};
 use pqcore_mldsa::MlDsaKernel;
@@ -47,6 +48,7 @@ use pqcore_types::error::Error;
 use pqcore_xmss::address::Address as XmssAddress;
 use pqcore_xmss::kernel::{PortableXmssKernel, XmssKernel};
 use pqcore_xmss::params::XmssHash;
+use pqcore_xmss_simd::SimdXmssKernel;
 
 const DETAIL_SCENARIO: u32 = 0x0CC1;
 
@@ -477,6 +479,54 @@ fn run(scenario: &str, variant: u32) -> Result<()> {
                 )?;
                 let mut out = [0_u8; 32];
                 kernel.f(hash, &seed, &values[..n], &mut out[..n])
+            })?;
+            black_box(outputs[0]);
+        }
+        "lms-simd-kernel" => {
+            let kernel = SimdLmsKernel::new();
+            let params = LmOtsParams::new(LmsHash::Sha256, 8);
+            let n = params.n();
+            // Public inputs are identical for every variant; only the secret
+            // payload (chain values, tree children) changes.
+            let id = [0x5A_u8; 16];
+            let chains = [0_u16, 1, 2, 3];
+            let starts = [0_u8; 4];
+            let steps = [5_u8; 4];
+            let nodes = [0_u32, 1, 2, 3];
+            let domains = [0_u16, 1, 2, 3];
+            let mut values = fill(variant.wrapping_add(2), 4_usize.wrapping_mul(n));
+            let children = fill(variant.wrapping_add(3), 8_usize.wrapping_mul(n));
+            let mut outputs = vec![0_u8; 4_usize.wrapping_mul(n)];
+            measure(|| -> Result<()> {
+                kernel.chain_batch(params, &id, 1, &chains, &starts, &steps, &mut values)?;
+                kernel.tree_hash_batch(params, &id, &nodes, &domains, &children, &mut outputs)?;
+                let mut digest = [0_u8; 32];
+                kernel.hash(params, &[&id, &values[..8]], &mut digest[..n])
+            })?;
+            black_box(outputs[0]);
+        }
+        "xmss-simd-kernel" => {
+            let kernel = SimdXmssKernel::new();
+            let hash = XmssHash::Sha2_256;
+            let n = hash.n();
+            // Public inputs (address, seed, start positions, step counts) are
+            // identical for every variant; only secret chain values and tree
+            // children change.
+            let address = XmssAddress::new();
+            let seed = [0x42_u8; 32];
+            let starts = [0_u32; 4];
+            let steps = [5_u32; 4];
+            let mut values = fill(variant.wrapping_add(2), 4_usize.wrapping_mul(n));
+            let left = fill(variant.wrapping_add(3), 4_usize.wrapping_mul(n));
+            let right = fill(variant.wrapping_add(4), 4_usize.wrapping_mul(n));
+            let mut ltree = vec![0_u8; 4_usize.wrapping_mul(n)];
+            let mut outputs = vec![0_u8; 4_usize.wrapping_mul(n)];
+            measure(|| -> Result<()> {
+                kernel.chain_batch(hash, address, &seed[..n], &starts, &steps, &mut values)?;
+                kernel.ltree_batch(hash, address, &left, &right, &seed[..n], &mut ltree)?;
+                kernel.tree_hash_batch(hash, address, &left, &right, &seed[..n], &mut outputs)?;
+                let mut out = [0_u8; 32];
+                kernel.f(hash, &seed[..n], &values[..n], &mut out[..n])
             })?;
             black_box(outputs[0]);
         }

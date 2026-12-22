@@ -10,8 +10,8 @@ fully replaces.
 | --- | --- | --- |
 | Source rules | `pqcore-ct`, review | Branch-free masks/selects; no secret-dependent indices |
 | Mask identities | Kani (`pqcore-ct/kani`) | Equality, less-than, select, and `eq_bytes` are correct for all inputs |
-| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (42 scenarios x debug/release, 84 Valgrind runs) |
-| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 19 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
+| Branch flow | ctgrind (`scripts/check-ctgrind.sh`) | No conditional jump or address depends on marked secret bytes in the exercised scenarios (45 scenarios x debug/release, 90 Valgrind runs) |
+| Instruction/branch counts | `scripts/check-ct-counts.sh` | Callgrind with branch simulation: identical Ir/Bc/Bi across secret classes for 21 gated scenarios; 4 recorded but not gated (`mldsa-expand-mask`, `mldsa-keygen`, `mldsa-sign`, `mldsa-verify`). Dynamic evidence for exercised inputs, not a proof |
 | UB / provenance | Miri (`scripts/check-miri.sh`) | No undefined behavior in the documented subset |
 | Timing | `verification/ct` timing binary | Informational Welch t statistic; noisy, never a proof |
 | Codegen | This checklist | Human review of the emitted instructions for secret paths |
@@ -48,7 +48,7 @@ challenge, which are published in the signature.
 
 Evidence codes: **C** ctgrind scenario, **N** Callgrind Ir/Bc/Bi count
 comparison, **K** Kani harness, **T** informational timing harness, **D**
-manual disassembly review (recorded below for commit `8f6e5e0`).
+manual disassembly review (recorded below for commit `c91eeef`).
 
 | Operation | Secret class | Claim | Evidence | Known exception or limit |
 | --- | --- | --- | --- | --- |
@@ -123,7 +123,7 @@ establish constant time for all inputs, compilers, or targets.
 
 | Field | Value |
 | --- | --- |
-| Reviewed commit | `8f6e5e0` (current HEAD) |
+| Reviewed commit | `c91eeef` (current HEAD) |
 | Reviewer | SubQ Savant 1.4 Free (AI agent), requested and supervised by the repository owner |
 | Date | 2026-12-21 |
 | Rust toolchain | rustc 1.100.0 (0ef1bc386 2026-11-09) |
@@ -208,8 +208,8 @@ variable-time paths.
 | SLH-DSA kernel | `slhdsa-kernel` |
 | HQC kernels and hardware adapter | `hqc-kernel`, `hqc-simd`, `hqc-hw-software` |
 | FN-DSA NTT/FFT kernel and hash-to-point | `fndsa-kernel`, `fndsa-hash` |
-| LMS kernel | `lms-kernel` |
-| XMSS kernel | `xmss-kernel` |
+| LMS/XMSS kernels and lane backends | `lms-kernel`, `lms-simd-kernel`, `xmss-kernel`, `xmss-simd-kernel` |
+| Keccak lane kernel | `keccak-simd` |
 
 Not covered: full secret-tainted ML-DSA keygen and signing (intentional
 rejection sampling makes them fail ctgrind by design), `sk_decode`, the
@@ -253,7 +253,7 @@ evidence, not a proof.
   valid for the commit and toolchain recorded.
 - Microarchitectural effects (caches, branch predictors, speculative
   execution) are not visible in static disassembly.
-- The multi-target review recorded above covers commit `8f6e5e0` with rustc
+- The multi-target review recorded above covers commit `c91eeef` with rustc
   1.100.0 only; compiler codegen changes with any toolchain upgrade, so the
   review must be repeated for a new toolchain. It is a static review, not a
   proof.

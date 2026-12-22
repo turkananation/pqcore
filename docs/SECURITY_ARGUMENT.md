@@ -76,7 +76,7 @@ resist key-recovery side channels.
 
 | Obligation | Evidence | Status |
 | --- | --- | --- |
-| No secret-dependent branches in exercised paths | ctgrind over 42 scenarios x 2 profiles (hashes, ML-KEM all levels valid/invalid plus kernel/validation, SIMD, ML-DSA NTT/rounding/packing and keygen/sign/verify paths, SLH-DSA, HQC, FN-DSA kernel/hash, and LMS/XMSS kernel paths); Callgrind instruction/branch counts identical across secret classes for 19 gated scenarios | Dynamic evidence for those inputs, not a proof |
+| No secret-dependent branches in exercised paths | ctgrind over 45 scenarios x 2 profiles (hashes, ML-KEM all levels valid/invalid plus kernel/validation, SIMD, ML-DSA NTT/rounding/packing and keygen/sign/verify paths, SLH-DSA, HQC, FN-DSA kernel/hash, and LMS/XMSS kernel paths); Callgrind instruction/branch counts identical across secret classes for 21 gated scenarios | Dynamic evidence for those inputs, not a proof |
 | Mask/select identities | Kani harnesses in `pqcore-ct/kani` | Proved for the helpers |
 | Secret zeroization | `docs/ZEROIZATION.md`, Miri, unit tests | Audited and tested, residual risks listed |
 | Timing independence for all inputs/targets | Informational Welch t harness (`verification/ct`) | **Absent as a proof**; timing harness is noisy and informational only |

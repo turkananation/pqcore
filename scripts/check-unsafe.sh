@@ -4,10 +4,27 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-# PQC-RES-001: unsafe is allowed only in pqcore-secret, platform crates, and
-# pqcore-ffi, with an inventory. pqcore-platform-std has one inventoried Windows
+# PQC-RES-001: unsafe is allowed only in pqcore-secret, platform crates,
+# pqcore-ffi, and the isolated `intrinsics` modules of the explicit-SIMD
+# backends, with an inventory. pqcore-platform-std has one inventoried Windows
 # CNG call; every other crate stays unsafe-free.
 boundary_crates=("pqcore-secret" "pqcore-ffi" "pqcore-platform-std")
+
+# Explicit-SIMD crates: `unsafe` is confined to src/intrinsics/ with SAFETY
+# comments and safe wrappers; the rest of each crate stays safe. Their lib.rs
+# therefore does not carry the crate-level forbid attribute.
+intrinsics_crates=("pqcore-keccak-simd" "pqcore-mlkem-simd" "pqcore-mldsa-simd" "pqcore-hqc-simd")
+
+is_intrinsics_crate() {
+    local name="$1"
+    local crate
+    for crate in "${intrinsics_crates[@]}"; do
+        if [[ "$name" == "$crate" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
 
 is_boundary_crate() {
     local name="$1"
@@ -26,7 +43,11 @@ is_allowed_location() {
         crates/secret/pqcore-secret/src/lib.rs:*|\
         crates/ffi/pqcore-ffi/src/ffi.rs:*|\
         crates/ffi/pqcore-ffi/tests/*|\
-        crates/platform/pqcore-platform-std/src/windows.rs:*)
+        crates/platform/pqcore-platform-std/src/windows.rs:*|\
+        crates/simd/pqcore-keccak-simd/src/intrinsics/*|\
+        crates/simd/pqcore-mlkem-simd/src/intrinsics/*|\
+        crates/simd/pqcore-mldsa-simd/src/intrinsics/*|\
+        crates/simd/pqcore-hqc-simd/src/intrinsics/*)
             return 0
             ;;
         *)
@@ -46,7 +67,7 @@ while IFS= read -r -d '' manifest; do
         status=1
         continue
     fi
-    if is_boundary_crate "$crate_name"; then
+    if is_boundary_crate "$crate_name" || is_intrinsics_crate "$crate_name"; then
         continue
     fi
     if ! grep -q '^#!\[forbid(unsafe_code)\]' "$lib"; then
@@ -54,6 +75,16 @@ while IFS= read -r -d '' manifest; do
         status=1
     fi
 done < <(find crates -mindepth 2 -maxdepth 4 -name Cargo.toml -print0 | sort -z)
+
+for intrinsics_file in $(find crates/simd/pqcore-keccak-simd/src/intrinsics \
+    crates/simd/pqcore-mlkem-simd/src/intrinsics \
+    crates/simd/pqcore-mldsa-simd/src/intrinsics \
+    crates/simd/pqcore-hqc-simd/src/intrinsics -name '*.rs' | sort); do
+    if grep -qE '\bunsafe\b' "$intrinsics_file" && ! grep -q '// SAFETY:' "$intrinsics_file"; then
+        echo "missing SAFETY documentation: $intrinsics_file" >&2
+        status=1
+    fi
+done
 
 for required in crates/secret/pqcore-secret/src/lib.rs crates/ffi/pqcore-ffi/src/ffi.rs; do
     if [[ ! -f "$required" ]]; then

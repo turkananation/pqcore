@@ -20,6 +20,7 @@ pub mod bits;
 pub mod hmac;
 pub mod keccak;
 pub mod keccak_kernel;
+pub mod multibuffer;
 pub mod sha2;
 pub mod sp800_185;
 

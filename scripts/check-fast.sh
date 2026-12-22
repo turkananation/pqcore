@@ -17,6 +17,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 scripts/check-no-alloc.sh
 scripts/check-unsafe.sh
 scripts/check-hygiene.sh
+scripts/check-approved-set.sh
 cargo run -q -p xtask -- registry-check
 cargo run -q -p xtask -- deps
 cargo run -q -p xtask -- sbom --check

@@ -13,10 +13,14 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use pqcore_abi::{
+    KeyClass, KeyHandle, ReservationAuthority, ReservationSnapshot, ReservationToken,
+    ReservedSignature,
+};
 use pqcore_types::traits::{Rbg, StateStore};
 use pqcore_types::{Error, Result};
 use pqcore_xmss::params::{XmssHash, XmssSpec};
-use pqcore_xmss::state::{RECORD_BYTES, StatefulSigner, XmssSigner};
+use pqcore_xmss::state::{RECORD_BYTES, ReservationBinding, StatefulSigner, XmssSigner};
 use pqcore_xmss::xmss::SecretKey;
 
 #[derive(Clone)]
@@ -111,6 +115,7 @@ impl Rbg for CountingRbg {
 
 const KEY_ID: [u8; 32] = [0x11; 32];
 const DEVICE_KEY: [u8; 32] = [0x22; 32];
+const EPOCH: u64 = 7;
 
 fn spec() -> XmssSpec {
     XmssSpec::new(0x01, XmssHash::Sha2_256, 3, 1)
@@ -120,23 +125,58 @@ fn key() -> SecretKey {
     SecretKey::new(0, &[0x33; 32], &[0x44; 32], &[0x55; 32], &[0x66; 32])
 }
 
+fn key_handle() -> KeyHandle {
+    KeyHandle::new(KeyClass::Xmss, 1, 0).expect("XMSS key handle")
+}
+
+fn binding() -> ReservationBinding {
+    ReservationBinding::new(key_handle(), EPOCH).expect("reservation binding")
+}
+
+/// Issues the token for the signer's next durable reservation.
+fn token_for(signer: &XmssSigner<MemoryStore, CountingRbg>) -> ReservationToken {
+    let mut authority = ReservationAuthority::provision(key_handle(), EPOCH).expect("authority");
+    authority
+        .restore(ReservationSnapshot::new(EPOCH, signer.generation()).expect("snapshot"))
+        .expect("restore");
+    let request = authority.request().expect("request");
+    authority.reserve(request).expect("reserve")
+}
+
 fn provision(store: MemoryStore) -> XmssSigner<MemoryStore, CountingRbg> {
-    XmssSigner::provision(store, CountingRbg(0), spec(), key(), &KEY_ID, &DEVICE_KEY)
-        .expect("provision")
+    XmssSigner::provision(
+        store,
+        CountingRbg(0),
+        spec(),
+        key(),
+        &KEY_ID,
+        &DEVICE_KEY,
+        binding(),
+    )
+    .expect("provision")
 }
 
 fn reopen(store: MemoryStore) -> Result<XmssSigner<MemoryStore, CountingRbg>> {
-    XmssSigner::open(store, CountingRbg(0), spec(), key(), &KEY_ID, &DEVICE_KEY)
+    XmssSigner::open(
+        store,
+        CountingRbg(0),
+        spec(),
+        key(),
+        &KEY_ID,
+        &DEVICE_KEY,
+        binding(),
+    )
 }
 
 fn sign_once(
     signer: &mut XmssSigner<MemoryStore, CountingRbg>,
     ledger: &mut BTreeSet<u64>,
 ) -> Result<()> {
-    let reserved = signer.reserve()?;
+    let token = token_for(signer);
+    let reserved = signer.reserve(&token)?;
     let index = reserved.index();
     let mut out = vec![0_u8; spec().signature_bytes()];
-    signer.sign_reserved(reserved, b"crash", &mut out)?;
+    signer.release(reserved, b"crash", &mut out)?;
     assert!(ledger.insert(index), "released index {index} twice");
     Ok(())
 }
@@ -169,17 +209,19 @@ fn state_never_reuses_under_crash() {
                 Err(_) => break,
             };
             if step % 5 == 4 {
-                let reserved = match signer.reserve() {
+                let token = token_for(&signer);
+                let reserved = match signer.reserve(&token) {
                     Ok(value) => value,
                     Err(_) => break,
                 };
                 let burned = reserved.index();
                 drop(reserved);
                 let mut second = reopen(store.shared()).expect("reopen");
-                if let Ok(reserved) = second.reserve() {
+                let token = token_for(&second);
+                if let Ok(reserved) = second.reserve(&token) {
                     let index = reserved.index();
                     let mut out = vec![0_u8; spec().signature_bytes()];
-                    if second.sign_reserved(reserved, b"crash", &mut out).is_ok() {
+                    if second.release(reserved, b"crash", &mut out).is_ok() {
                         assert_ne!(index, burned);
                         assert!(ledger.insert(index));
                     }
@@ -203,8 +245,9 @@ fn second_writer_is_rejected() {
     let store = MemoryStore::new(FaultMode::None);
     let mut first = provision(store.shared());
     let mut second = reopen(store.shared()).expect("second open");
-    let _ = first.reserve().expect("first reserve");
-    assert!(second.reserve().is_err());
+    let token = token_for(&first);
+    let _ = first.reserve(&token).expect("first reserve");
+    assert!(second.reserve(&token).is_err());
 }
 
 // REQ: PQC-ALG-004
@@ -216,7 +259,16 @@ fn copied_state_is_detected() {
     let copied = MemoryStore::new(FaultMode::None);
     copied.restore(&bytes);
     assert!(
-        XmssSigner::open(copied, CountingRbg(0), spec(), key(), &KEY_ID, &[0x99; 32],).is_err()
+        XmssSigner::open(
+            copied,
+            CountingRbg(0),
+            spec(),
+            key(),
+            &KEY_ID,
+            &[0x99; 32],
+            binding(),
+        )
+        .is_err()
     );
 }
 
@@ -229,10 +281,69 @@ fn exhaustion_before_wrap() {
     for _ in 0..8 {
         assert!(sign_once(&mut signer, &mut ledger).is_ok());
     }
-    assert!(signer.reserve().is_err());
+    let token = token_for(&signer);
+    assert!(signer.reserve(&token).is_err());
     assert_eq!(ledger.len(), 8);
     assert_eq!(
         ledger.iter().copied().collect::<Vec<_>>(),
         (0..8).collect::<Vec<_>>()
+    );
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn signing_without_a_reservation_is_rejected() {
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store);
+    let token = token_for(&signer);
+    let reserved = signer.reserve(&token).expect("first reservation");
+    let mut out = vec![0_u8; spec().signature_bytes()];
+    signer
+        .release(reserved, b"once", &mut out)
+        .expect("first signature");
+    let generation = signer.generation();
+    // The token is spent: presenting it again is not a reservation.
+    assert!(signer.reserve(&token).is_err(), "replayed token must fail");
+    assert_eq!(
+        signer.generation(),
+        generation,
+        "a rejected token must not advance the journal"
+    );
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn token_for_another_key_or_epoch_is_rejected() {
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store);
+    let generation = signer.generation();
+
+    let foreign_key = KeyHandle::new(KeyClass::Lms, 1, 0).expect("LMS key handle");
+    let mut foreign = ReservationAuthority::provision(foreign_key, EPOCH).expect("authority");
+    let request = foreign.request().expect("request");
+    let token = foreign.reserve(request).expect("reserve");
+    assert!(signer.reserve(&token).is_err(), "foreign key must fail");
+
+    let mut other_epoch =
+        ReservationAuthority::provision(key_handle(), EPOCH + 1).expect("authority");
+    let request = other_epoch.request().expect("request");
+    let token = other_epoch.reserve(request).expect("reserve");
+    assert!(signer.reserve(&token).is_err(), "foreign epoch must fail");
+
+    assert_eq!(signer.generation(), generation);
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn abi_token_path_releases_one_signature() {
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store);
+    let token = token_for(&signer);
+    let mut out = vec![0_u8; spec().signature_bytes()];
+    ReservedSignature::sign_reserved(&mut signer, &token, b"abi", &mut out).expect("signature");
+    assert_eq!(signer.generation(), 1);
+    assert!(
+        ReservedSignature::sign_reserved(&mut signer, &token, b"abi", &mut out).is_err(),
+        "the same token must not release a second signature"
     );
 }
