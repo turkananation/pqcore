@@ -28,7 +28,7 @@ Projects/Rust/
 default `c++`), archives the constant exports and links them into the test
 binary.
 
-Run it with:
+Run the checks with:
 
 ```bash
 cargo test --release --manifest-path verification/conformance/Cargo.toml
