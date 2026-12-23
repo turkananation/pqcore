@@ -200,8 +200,8 @@ unsafe fn keygen<P: MlKemParams>(
         Ok(buffer) => buffer,
         Err(error) => return PqcoreError::from_error(error),
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         P::keygen(&mut operational, &mut *ek_out, &mut *dk_out)
     }) {
         Ok(service) => {
@@ -247,8 +247,8 @@ unsafe fn encaps<P: MlKemParams>(
         Ok(buffer) => buffer,
         Err(error) => return PqcoreError::from_error(error),
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         P::encaps(&mut operational, ek_in, &mut *ct_out, &mut *ss_out)
     }) {
         Ok(service) => {
@@ -294,8 +294,8 @@ unsafe fn decaps<P: MlKemParams>(
         Ok(buffer) => buffer,
         Err(error) => return PqcoreError::from_error(error),
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         P::decaps(&mut operational, dk_in, ct_in, &mut *ss_out)
     }) {
         Ok(service) => {

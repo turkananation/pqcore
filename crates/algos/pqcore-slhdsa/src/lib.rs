@@ -252,6 +252,49 @@ impl PreHash {
         }
     }
 
+    /// Returns the collision strength in bits.
+    ///
+    /// SHAKE128 and SHAKE256 are used with their FIPS 205 fixed output
+    /// lengths, so their collision strength equals their capacity bound.
+    pub const fn security_bits(self) -> usize {
+        match self {
+            Self::Sha224 | Self::Sha512_224 | Self::Sha3_224 => 112,
+            Self::Sha256 | Self::Sha512_256 | Self::Sha3_256 | Self::Shake128 => 128,
+            Self::Sha384 | Self::Sha3_384 => 192,
+            Self::Sha512 | Self::Sha3_512 | Self::Shake256 => 256,
+        }
+    }
+
+    /// Returns whether this pre-hash meets FIPS 205 Section 10.2 for a
+    /// parameter set of NIST `category` (1, 3, or 5).
+    pub const fn is_allowed_for(self, category: u8) -> bool {
+        let required = match category {
+            1 => 128,
+            3 => 192,
+            _ => 256,
+        };
+        self.security_bits() >= required
+    }
+
+    /// Resolves the final byte of the FIPS 205 DER OID.
+    pub const fn from_oid_last(last: u8) -> Option<Self> {
+        match last {
+            0x01 => Some(Self::Sha256),
+            0x02 => Some(Self::Sha384),
+            0x03 => Some(Self::Sha512),
+            0x04 => Some(Self::Sha224),
+            0x05 => Some(Self::Sha512_224),
+            0x06 => Some(Self::Sha512_256),
+            0x07 => Some(Self::Sha3_224),
+            0x08 => Some(Self::Sha3_256),
+            0x09 => Some(Self::Sha3_384),
+            0x0A => Some(Self::Sha3_512),
+            0x0B => Some(Self::Shake128),
+            0x0C => Some(Self::Shake256),
+            _ => None,
+        }
+    }
+
     /// Computes `PH(M)` into `out`.
     ///
     /// # Errors

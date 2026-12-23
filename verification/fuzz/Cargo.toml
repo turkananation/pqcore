@@ -12,7 +12,7 @@ libfuzzer-sys = "=0.4.13"
 pqcore-ffi = { path = "../../crates/ffi/pqcore-ffi" }
 pqcore-hash = { path = "../../crates/core/pqcore-hash" }
 pqcore-hqc = { path = "../../crates/algos/experimental/pqcore-hqc" }
-pqcore-lms = { path = "../../crates/algos/pqcore-lms" }
+pqcore-lms = { path = "../../crates/algos/pqcore-lms", features = ["signing"] }
 pqcore-math = { path = "../../crates/core/pqcore-math" }
 pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
 pqcore-mlkem = { path = "../../crates/algos/pqcore-mlkem" }

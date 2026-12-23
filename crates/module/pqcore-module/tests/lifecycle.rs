@@ -17,6 +17,14 @@ impl EntropySource for FixedEntropy {
     }
 }
 
+struct FailingEntropy;
+
+impl EntropySource for FailingEntropy {
+    fn fill(&mut self, _out: &mut [u8]) -> Result<()> {
+        Err(pqcore_types::Error::entropy_failure(1))
+    }
+}
+
 fn digest(image: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     if hasher.update(image).is_err() {
@@ -121,6 +129,23 @@ fn random_bytes_require_a_seeded_drbg() -> Result<()> {
         operational.reseed(&mut FixedEntropy)?;
         operational.random_bytes(&mut first)?;
     }
+    Ok(())
+}
+
+// REQ: PQC-FIPS-002
+#[test]
+fn failed_reseed_latches_the_error_state() -> Result<()> {
+    let mut module = initialized()?;
+    {
+        let mut operational = module.operational()?;
+        assert!(operational.reseed(&mut FailingEntropy).is_err());
+    }
+    assert_eq!(module.state(), LifecycleState::Error);
+    assert_eq!(
+        module.error().map(|error| error.code()),
+        Some(ErrorCode::EntropyFailure)
+    );
+    assert!(module.operational().is_err());
     Ok(())
 }
 

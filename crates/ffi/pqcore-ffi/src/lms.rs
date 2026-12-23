@@ -38,8 +38,8 @@ fn verify(
         Err(error) => return PqcoreError::from_error(error),
     };
 
-    let result = with_entry(handle, |entry| {
-        entry.module.operational()?;
+    let result = with_entry(handle, |module| {
+        module.operational()?;
         if hss {
             pqcore_lms::hss_verify(public_key, message, signature)
         } else {

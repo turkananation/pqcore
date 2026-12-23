@@ -28,14 +28,17 @@ use crate::params::LmsSpec;
 use crate::traversal::LmsTraversal;
 use crate::util::{put, slice, u32_be};
 
-/// Journal magic.
-pub const MAGIC: [u8; 8] = *b"PQC-HBS1";
+/// Journal magic (HSS v2 record).
+pub const MAGIC: [u8; 8] = *b"PQC-HBS2";
 /// Journal format version.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
+/// Bytes before the cached parent signatures.
+const CACHE_OFFSET: usize = 8 + 2 + 4 + 32 + 8 + 1 + 32 + 4 + 8 + 800;
 /// Encoded journal record length.
 ///
-/// Header (87) || auth leaf (4) || auth tree (8) || auth path (800) || tag (32).
-pub const RECORD_BYTES: usize = 8 + 2 + 4 + 32 + 8 + 1 + 32 + 4 + 8 + 800 + 32;
+/// Header (87) || auth leaf (4) || auth tree (8) || auth path (800) ||
+/// cached parent signatures || tag (32).
+pub const RECORD_BYTES: usize = CACHE_OFFSET + hss::MAX_CACHE_BYTES + 32;
 /// Parameter identifier for LMS/HSS records.
 pub const PARAMS_LMS: u32 = 1;
 
@@ -206,7 +209,7 @@ impl LevelCounter {
 }
 
 /// HMAC-tagged journal record.
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct StateRecord {
     /// Parameter identifier (1 for LMS/HSS).
     pub params: u32,
@@ -226,6 +229,8 @@ pub struct StateRecord {
     pub auth_tree: u64,
     /// Persisted authentication path for `auth_leaf`.
     pub auth: [u8; crate::traversal::AUTH_BYTES],
+    /// Cached parent signatures and child public keys, one per parent level.
+    pub cache: [u8; hss::MAX_CACHE_BYTES],
 }
 
 impl StateRecord {
@@ -253,6 +258,7 @@ impl StateRecord {
         put(out, 87, &self.auth_leaf.to_be_bytes());
         put(out, 91, &self.auth_tree.to_be_bytes());
         put(out, 99, &self.auth);
+        put(out, CACHE_OFFSET, &self.cache);
         let header = out.get(..TAG_OFFSET).ok_or(Error::internal(DETAIL_STATE))?;
         let tag = hmac_sha256(device_key, header)?;
         put(out, TAG_OFFSET, &tag);
@@ -305,6 +311,10 @@ impl StateRecord {
         ) {
             target.copy_from_slice(source);
         }
+        let mut cache = [0_u8; hss::MAX_CACHE_BYTES];
+        if let Some(source) = crate::util::slice(bytes, CACHE_OFFSET, hss::MAX_CACHE_BYTES) {
+            cache.copy_from_slice(source);
+        }
         Ok(Self {
             params: u32_be(bytes, 10),
             key_id,
@@ -315,6 +325,7 @@ impl StateRecord {
             auth_leaf: u32_be(bytes, 87),
             auth_tree: crate::util::u64_be(bytes, 91),
             auth,
+            cache,
         })
     }
 }
@@ -345,6 +356,7 @@ pub struct ReservedIndex {
     auth_leaf: u32,
     auth_tree: u64,
     auth: [u8; crate::traversal::AUTH_BYTES],
+    cache: [u8; hss::MAX_CACHE_BYTES],
 }
 
 impl ReservedIndex {
@@ -387,6 +399,11 @@ impl ReservedIndex {
     pub fn auth(&self) -> &[u8] {
         &self.auth
     }
+
+    /// Cached parent signatures for the reserved index.
+    pub fn cache(&self) -> &[u8] {
+        &self.cache
+    }
 }
 
 impl core::fmt::Debug for ReservedIndex {
@@ -416,6 +433,17 @@ pub struct Journal<S: StateStore> {
 
 impl<S: StateStore> Journal<S> {
     /// Opens an existing journal.
+    ///
+    /// # Anti-rollback
+    ///
+    /// The HMAC tag authenticates a record but does not establish that it is
+    /// the newest one: an attacker who can restore an older authentic record
+    /// is accepted here. Rollback resistance comes from the external
+    /// reservation authority: its monotonic counter must never go backwards,
+    /// and [`Self::reserve`] rejects a token whose index differs from the
+    /// journal generation. Deployments MUST keep that counter in a separate
+    /// security domain (TPM, secure element, OTP) and document its rollback
+    /// policy; see `docs/planning/LMS_XMSS.md` Section 8.3.
     ///
     /// # Errors
     ///
@@ -467,6 +495,7 @@ impl<S: StateStore> Journal<S> {
         auth_leaf: u32,
         auth_tree: u64,
         auth: &[u8],
+        cache: &[u8],
         binding: ReservationBinding,
     ) -> Result<Self> {
         let counter = LevelCounter::new(heights.len(), heights)?;
@@ -478,6 +507,15 @@ impl<S: StateStore> Journal<S> {
         if let Some(target) = initial_auth.get_mut(..length) {
             target.copy_from_slice(source);
         }
+        let mut initial_cache = [0_u8; hss::MAX_CACHE_BYTES];
+        let cache_slot = initial_cache
+            .get_mut(..cache.len().min(hss::MAX_CACHE_BYTES))
+            .ok_or(Error::invalid_length(DETAIL_STATE))?;
+        cache_slot.copy_from_slice(
+            cache
+                .get(..cache_slot.len())
+                .ok_or(Error::invalid_length(DETAIL_STATE))?,
+        );
         let record = StateRecord {
             params,
             key_id: *key_id,
@@ -489,6 +527,7 @@ impl<S: StateStore> Journal<S> {
             auth_leaf,
             auth_tree,
             auth: initial_auth,
+            cache: initial_cache,
         };
         let mut encoded = [0_u8; RECORD_BYTES];
         record.encode(device_key, &mut encoded)?;
@@ -538,6 +577,11 @@ impl<S: StateStore> Journal<S> {
         &self.durable.auth
     }
 
+    /// Durable parent-signature cache.
+    pub fn cache(&self) -> &[u8] {
+        &self.durable.cache
+    }
+
     /// Returns the next index vector without advancing.
     ///
     /// # Errors
@@ -572,6 +616,7 @@ impl<S: StateStore> Journal<S> {
         auth_leaf: u32,
         auth_tree: u64,
         auth: &[u8],
+        cache: &[u8],
     ) -> Result<ReservedIndex> {
         self.check_token(token)?;
         let reserved = self.counter;
@@ -586,6 +631,12 @@ impl<S: StateStore> Journal<S> {
             .get(..crate::traversal::AUTH_BYTES)
             .ok_or(Error::invalid_length(DETAIL_RESERVATION))?;
         next_auth.copy_from_slice(source);
+        let mut next_cache = [0_u8; hss::MAX_CACHE_BYTES];
+        if let Some(target) = next_cache.get_mut(..cache.len()) {
+            target.copy_from_slice(cache);
+        } else {
+            return Err(Error::invalid_length(DETAIL_RESERVATION));
+        }
         let record = StateRecord {
             params: self.durable.params,
             key_id: self.durable.key_id,
@@ -596,25 +647,24 @@ impl<S: StateStore> Journal<S> {
             auth_leaf,
             auth_tree,
             auth: next_auth,
+            cache: next_cache,
         };
         let mut encoded = [0_u8; RECORD_BYTES];
         record.encode(self.device_key.as_secret_slice(), &mut encoded)?;
         self.store.advance(&self.expected, &encoded)?;
-        let reserved_auth_leaf = self.durable.auth_leaf;
-        let reserved_auth_tree = self.durable.auth_tree;
-        let reserved_auth = self.durable.auth;
+        let previous = core::mem::replace(&mut self.durable, record);
         self.expected = encoded;
-        self.durable = record;
         self.counter = next;
         Ok(ReservedIndex {
             index: *reserved.index(),
             levels: reserved.levels(),
             generation,
             token_index: token.index(),
-            params: self.durable.params,
-            auth_leaf: reserved_auth_leaf,
-            auth_tree: reserved_auth_tree,
-            auth: reserved_auth,
+            params: previous.params,
+            auth_leaf: previous.auth_leaf,
+            auth_tree: previous.auth_tree,
+            auth: previous.auth,
+            cache: previous.cache,
         })
     }
 
@@ -690,13 +740,17 @@ pub trait StatefulSigner {
     ) -> Result<()>;
 }
 
-/// Software HSS signer: durable journal plus per-level seeds and identifiers.
+/// Software HSS signer: durable journal plus root identifier and seed.
+///
+/// Every level's LMS identifier and seed are derived from the root and the
+/// reserved index vector; parent signatures are cached in the journal (v2) so
+/// one parent OTS key signs exactly one digest.
 pub struct HssSigner<S: StateStore, R: Rbg> {
     journal: Journal<S>,
     rbg: R,
     spec: HssSpec,
-    ids: [[u8; 16]; MAX_LEVELS],
-    seeds: [SecretBytes<32>; MAX_LEVELS],
+    root_id: [u8; 16],
+    root_seed: SecretBytes<32>,
     traversal: LmsTraversal,
 }
 
@@ -732,6 +786,13 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
         let level = self.bottom_level();
         let tree = self.tree_number(index, level)?;
         let leaf = index.get(level).copied().unwrap_or(0);
+        let keys = hss::HssKeys::derive(
+            &self.spec,
+            &self.root_id,
+            self.root_seed.as_secret_slice(),
+            index,
+        )?;
+        self.traversal.rekey(keys.id(level)?, keys.seed(level)?)?;
         self.traversal.configure(tree, leaf)
     }
 
@@ -765,6 +826,7 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
                 DETAIL_STATE,
             ));
         }
+        hss::check_cache(self.spec.levels(), &index, self.journal.cache())?;
         Ok(())
     }
 
@@ -772,14 +834,15 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
     ///
     /// # Errors
     ///
-    /// Rejects a journal whose level count or traversal state does not match.
+    /// Rejects a journal whose level count, traversal state, or cached parent
+    /// signatures do not match the derived keys.
     #[allow(clippy::too_many_arguments)]
     pub fn open(
         store: S,
         rbg: R,
         spec: HssSpec,
-        ids: [[u8; 16]; MAX_LEVELS],
-        seeds: [SecretBytes<32>; MAX_LEVELS],
+        root_id: &[u8; 16],
+        root_seed: SecretBytes<32>,
         key_id: &[u8; 32],
         device_key: &[u8; 32],
         binding: ReservationBinding,
@@ -803,20 +866,17 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
         if journal.levels() != spec.levels() {
             return Err(Error::invalid_state(DETAIL_STATE));
         }
-        let bottom = spec.level(spec.levels().saturating_sub(1))?;
-        let id = ids
-            .get(spec.levels().saturating_sub(1))
-            .ok_or(Error::invalid_argument(DETAIL_STATE))?;
-        let seed = seeds
-            .get(spec.levels().saturating_sub(1))
-            .ok_or(Error::invalid_argument(DETAIL_STATE))?;
-        let traversal = LmsTraversal::new(bottom, id, seed.as_secret_slice());
+        let index = *journal.index();
+        let keys = hss::HssKeys::derive(&spec, root_id, root_seed.as_secret_slice(), &index)?;
+        let bottom_level = spec.levels().saturating_sub(1);
+        let bottom = spec.level(bottom_level)?;
+        let traversal = LmsTraversal::new(bottom, keys.id(bottom_level)?, keys.seed(bottom_level)?);
         let mut signer = Self {
             journal,
             rbg,
             spec,
-            ids,
-            seeds,
+            root_id: *root_id,
+            root_seed,
             traversal,
         };
         signer.restore_traversal()?;
@@ -831,10 +891,10 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
     #[allow(clippy::too_many_arguments)]
     pub fn provision(
         store: S,
-        rbg: R,
+        mut rbg: R,
         spec: HssSpec,
-        ids: [[u8; 16]; MAX_LEVELS],
-        seeds: [SecretBytes<32>; MAX_LEVELS],
+        root_id: &[u8; 16],
+        root_seed: SecretBytes<32>,
         key_id: &[u8; 32],
         device_key: &[u8; 32],
         binding: ReservationBinding,
@@ -845,14 +905,12 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
                 *slot = spec.level(level)?.height;
             }
         }
-        let bottom = spec.level(spec.levels().saturating_sub(1))?;
-        let id = ids
-            .get(spec.levels().saturating_sub(1))
-            .ok_or(Error::invalid_argument(DETAIL_STATE))?;
-        let seed = seeds
-            .get(spec.levels().saturating_sub(1))
-            .ok_or(Error::invalid_argument(DETAIL_STATE))?;
-        let mut traversal = LmsTraversal::new(bottom, id, seed.as_secret_slice());
+        let index = [0_u32; MAX_LEVELS];
+        let keys = hss::HssKeys::derive(&spec, root_id, root_seed.as_secret_slice(), &index)?;
+        let bottom_level = spec.levels().saturating_sub(1);
+        let bottom = spec.level(bottom_level)?;
+        let mut traversal =
+            LmsTraversal::new(bottom, keys.id(bottom_level)?, keys.seed(bottom_level)?);
         traversal.configure(0, 0)?;
         let n = bottom.ots.n();
         let height = usize::try_from(bottom.height).unwrap_or(0);
@@ -862,6 +920,9 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
             auth.get_mut(..height.saturating_mul(n))
                 .ok_or(Error::internal(DETAIL_STATE))?,
         )?;
+        let kernel = PortableLmsKernel::new();
+        let mut cache = [0_u8; hss::MAX_CACHE_BYTES];
+        hss::prepare_cache(&kernel, &spec, &keys, &index, &[], &mut rbg, &mut cache)?;
         let journal = Journal::provision(
             store,
             PARAMS_LMS,
@@ -873,14 +934,15 @@ impl<S: StateStore, R: Rbg> HssSigner<S, R> {
             0,
             0,
             &auth,
+            &cache,
             binding,
         )?;
         Ok(Self {
             journal,
             rbg,
             spec,
-            ids,
-            seeds,
+            root_id: *root_id,
+            root_seed,
             traversal,
         })
     }
@@ -923,6 +985,23 @@ impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
 
     fn reserve(&mut self, token: &ReservationToken) -> Result<ReservedIndex> {
         let next = self.journal.next_index()?;
+        let keys = hss::HssKeys::derive(
+            &self.spec,
+            &self.root_id,
+            self.root_seed.as_secret_slice(),
+            &next,
+        )?;
+        let kernel = PortableLmsKernel::new();
+        let mut cache = [0_u8; hss::MAX_CACHE_BYTES];
+        hss::prepare_cache(
+            &kernel,
+            &self.spec,
+            &keys,
+            &next,
+            self.journal.cache(),
+            &mut self.rbg,
+            &mut cache,
+        )?;
         self.configure_traversal(&next)?;
         let auth = self.auth_for(&next)?;
         let level = self.bottom_level();
@@ -931,6 +1010,7 @@ impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
             next.get(level).copied().unwrap_or(0),
             self.tree_number(&next, level)?,
             &auth,
+            &cache,
         )
     }
 
@@ -938,9 +1018,10 @@ impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
         if reserved.params() != PARAMS_LMS || reserved.levels() != self.spec.levels() {
             return Err(Error::invalid_argument(DETAIL_RESERVATION));
         }
+        let index = *reserved.index();
         let level = self.bottom_level();
-        let leaf = reserved.index().get(level).copied().unwrap_or(0);
-        let tree = self.tree_number(reserved.index(), level)?;
+        let leaf = index.get(level).copied().unwrap_or(0);
+        let tree = self.tree_number(&index, level)?;
         let bottom = self.spec.level(level)?;
         let height = usize::try_from(bottom.height).unwrap_or(0);
         let width = height.saturating_mul(bottom.ots.n());
@@ -949,19 +1030,19 @@ impl<S: StateStore, R: Rbg> StatefulSigner for HssSigner<S, R> {
         } else {
             None
         };
-        let mut seed_refs: [&[u8]; MAX_LEVELS] = [&[]; MAX_LEVELS];
-        for (level, secret) in self.seeds.iter().enumerate() {
-            if let Some(slot) = seed_refs.get_mut(level) {
-                *slot = secret.as_secret_slice();
-            }
-        }
+        let keys = hss::HssKeys::derive(
+            &self.spec,
+            &self.root_id,
+            self.root_seed.as_secret_slice(),
+            &index,
+        )?;
         let kernel = PortableLmsKernel::new();
-        let written = hss::sign_with_auth(
+        let written = hss::sign_with_cache(
             &kernel,
             &self.spec,
-            &self.ids,
-            &seed_refs,
-            reserved.index(),
+            &keys,
+            &index,
+            reserved.cache(),
             &mut self.rbg,
             message,
             auth,
@@ -1036,6 +1117,7 @@ mod tests {
             auth_leaf: 3,
             auth_tree: 4,
             auth: [0x5A; crate::traversal::AUTH_BYTES],
+            cache: [0_u8; crate::hss::MAX_CACHE_BYTES],
         }
     }
 

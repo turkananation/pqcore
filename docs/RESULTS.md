@@ -30,7 +30,7 @@ certification result.
 | wasm32 build | `cargo build -p pqcore-hash -p pqcore-math -p pqcore-module --target wasm32-unknown-unknown --release` | pass |
 | Cortex-M build | same for `thumbv7em-none-eabihf` | pass |
 | Big-endian compile | `cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release` | pass (compile only) |
-| Size budgets | `scripts/check-size.sh` | pass: riscv32imac `.text` hash 37,017/38,912 B, math 5,838/8,192 B, drbg 1,804/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 38,418/40,960 B |
+| Size budgets | `scripts/check-size.sh` | pass: riscv32imac `.text` hash 37,017/38,912 B, math 5,838/8,192 B, drbg 1,904/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 60,898/65,536 B |
 | Stack measurement | `scripts/check-stack.sh` | pass: ML-KEM worst-case stack 40,960 B (<= 40 KiB) against the 64 KiB normative embedded budget |
 | Stack measurement (ML-DSA) | `scripts/check-stack-riscv32.sh` | pass: ML-DSA-87 verify RV32IMAC high-water 46,228 B (down from 116,484 B), within the 48 KiB target and the 64 KiB normative embedded budget |
 | Kani (math) | `cargo kani -p pqcore-math` | pass: 9/9 harnesses (Barrett bounds/congruence, NTT roundtrip, ML-KEM field ops, compress/decompress identity, strict 12-bit decode range check, CBD centering at eta 2, lenient 12-bit multiply, compression bounds) |
@@ -41,7 +41,7 @@ certification result.
 | Kani (SLH-DSA) | `cargo kani -p pqcore-slhdsa` | pass: 16/16 harnesses (base2b width/mask and nibble extraction, low-mask, big-endian byte conversion roundtrip, ceil-div rounding, address layout/field roundtrip and type-change tail clearing, WOTS message digits and checksum encoding, XMSS out-of-range leaf rejection, FORS height/index rejection and leaf success, hypertree length rejection, keygen entropy-length rejection, FIPS 205 parameter derivations) |
 | Kani (HQC) | `cargo kani -p pqcore-hqc -Z stubbing` | pass: 5/5 harnesses (monomial multiply rotates, truncation bounds, rotate involution, exact support weight, length validation never panics) |
 | Kani (FN-DSA) | `cargo kani -p pqcore-fndsa` | pass: 2/2 harnesses (`modq` roundtrip, rounding shift error bound) |
-| Kani (LMS) | `cargo kani -p pqcore-lms` | pass: 4/4 harnesses (LM-OTS digits in range, checksum no overflow, level counter never wraps, HSS signature length never overflows) |
+| Kani (LMS) | `cargo kani -p pqcore-lms --features signing` | pass: 4/4 harnesses (LM-OTS digits in range, checksum no overflow, level counter never wraps, HSS signature length never overflows); a default-feature run verifies 3/3 because the level-counter harness needs the `signing` feature |
 | Kani (XMSS) | `cargo kani -p pqcore-xmss` | pass: 3/3 harnesses (WOTS length formula, index bytes represent every index, XMSS^MT index split reconstructs) |
 | Miri | `scripts/check-miri.sh` | pass: 9/9 steps in 2,425 s (40m25s) total with no `--skip`; every selected test function executed, loops scaled under `cfg(miri)`, strict provenance. Longest steps: hash 696 s, ML-DSA 566 s, math-kernel 394 s. CI runs one job per step (`PQCORE_MIRI_STEP`) |
 | ctgrind | `scripts/check-ctgrind.sh` | pass (last recorded): 45 scenarios x debug/release (90 Valgrind runs, no secret-dependent branches); `verification/ct` now defines 46 scenarios |
@@ -113,7 +113,9 @@ model checker cannot finish them; none remain in the tree.
 
 `pqcore-hqc` previously removed three harnesses as intractable within 300 s
 each (Hadamard self-inverse at 128 points, duplicated-RM roundtrip, 128-way peak
-search); the five that remain verify.
+search); the five that remain verify. The `pqcore-lms` level-counter harness
+is compiled only with the `signing` feature, so the default run covers 83 of
+the 84 harnesses.
 
 ## Functional evidence
 
@@ -145,7 +147,7 @@ search); the five that remain verify.
   every checked-in vector, including bit-level messages and truncated outputs.
 - **HMAC_DRBG**: KAT generated independently with Python `hmac`/`hashlib`,
   plus reseed, additional-input, limit, and zeroize tests.
-- **Module**: lifecycle tests, 20 CASTs (SHA-2, all FIPS 202 variants,
+- **Module**: lifecycle tests, 21 CASTs (SHA-2, all FIPS 202 variants,
   HMAC-SHA256, HMAC_DRBG, ML-KEM-512/768/1024, ML-DSA-44/65/87), ML-KEM and
   ML-DSA services, key-generation pairwise consistency tests, and
   integrity/error latching. Every service returns `NonApproved` because every

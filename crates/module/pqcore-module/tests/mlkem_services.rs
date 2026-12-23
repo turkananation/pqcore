@@ -41,7 +41,7 @@ fn initialized_with(declaration: Option<EntropyDeclaration>) -> Result<Module> {
 
 fn declared(bits: u16) -> Result<Option<EntropyDeclaration>> {
     Ok(Some(EntropyDeclaration::new(
-        EntropySourceClass::TestMock,
+        EntropySourceClass::OsCsprng,
         bits,
     )?))
 }
@@ -52,8 +52,8 @@ fn initialized() -> Result<Module> {
 
 // REQ: PQC-FIPS-002
 #[test]
-fn self_test_reports_all_twenty_casts() -> Result<()> {
-    assert_eq!(SELF_TEST_COUNT, 20);
+fn self_test_reports_all_casts() -> Result<()> {
+    assert_eq!(SELF_TEST_COUNT, 21);
     let mut module = initialized()?;
     let mut operational = module.operational()?;
     let service = operational.self_test()?;
@@ -172,6 +172,35 @@ fn keygen_requires_a_sufficient_entropy_declaration() -> Result<()> {
             .map(|error| error.code()),
         Some(ErrorCode::InvalidState)
     );
+    Ok(())
+}
+
+// REQ: PQC-FIPS-009
+#[test]
+fn test_mock_entropy_is_rejected_for_keygen() -> Result<()> {
+    let declaration = EntropyDeclaration::new(EntropySourceClass::TestMock, 256)?;
+    let mut module = initialized_with(Some(declaration))?;
+    let mut operational = module.operational()?;
+    assert_eq!(
+        operational
+            .mlkem512_keygen()
+            .map(|_| ())
+            .err()
+            .map(|error| error.code()),
+        Some(ErrorCode::InvalidArgument),
+        "a deterministic mock must not pass the keygen gate"
+    );
+    Ok(())
+}
+
+// REQ: PQC-FIPS-009
+#[cfg(feature = "test-entropy")]
+#[test]
+fn test_mock_entropy_is_accepted_with_the_test_feature() -> Result<()> {
+    let declaration = EntropyDeclaration::new(EntropySourceClass::TestMock, 256)?;
+    let mut module = initialized_with(Some(declaration))?;
+    let mut operational = module.operational()?;
+    assert!(operational.mlkem512_keygen().is_ok());
     Ok(())
 }
 

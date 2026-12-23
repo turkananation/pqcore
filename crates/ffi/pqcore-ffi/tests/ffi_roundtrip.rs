@@ -1,17 +1,25 @@
 //! C ABI roundtrip tests for the module boundary.
 
-use pqcore_ffi::error::{PQCORE_INTEGRITY_FAILED, PQCORE_INVALID_ARGUMENT, PqcoreError};
+use pqcore_ffi::error::{
+    PQCORE_INTEGRITY_FAILED, PQCORE_INVALID_ARGUMENT, PQCORE_NOT_INITIALIZED, PqcoreError,
+};
 use pqcore_ffi::ffi::{
     pqcore_abi_version, pqcore_module_create, pqcore_module_declare_entropy_source,
     pqcore_module_destroy, pqcore_module_finalize, pqcore_module_instantiate_drbg,
-    pqcore_module_integrity_check, pqcore_module_last_error, pqcore_module_random_bytes,
-    pqcore_module_self_test, pqcore_module_sha256, pqcore_module_state, pqcore_module_zeroize,
+    pqcore_module_integrity_check, pqcore_module_integrity_check_embedded,
+    pqcore_module_last_error, pqcore_module_random_bytes, pqcore_module_self_test,
+    pqcore_module_sha256, pqcore_module_state, pqcore_module_zeroize,
 };
 use pqcore_ffi::mldsa::{pqcore_mldsa44_keygen, pqcore_mldsa44_sign, pqcore_mldsa44_verify};
 use pqcore_ffi::mlkem::{pqcore_mlkem768_decaps, pqcore_mlkem768_encaps, pqcore_mlkem768_keygen};
+use pqcore_ffi::slhdsa::{
+    pqcore_slhdsa128f_keygen, pqcore_slhdsa128f_sign, pqcore_slhdsa128f_verify,
+    pqcore_slhdsa_shake128s_keygen, pqcore_slhdsa_shake128s_sign, pqcore_slhdsa_shake128s_verify,
+};
 use pqcore_ffi::types::{
-    PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_TEST_MOCK, PQCORE_STATE_ERROR,
-    PQCORE_STATE_UNINITIALIZED, PqcoreBuffer, PqcoreConstBuffer, PqcoreModule, PqcoreServiceOutput,
+    PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_OS_CSPRNG, PQCORE_ENTROPY_CLASS_TEST_MOCK,
+    PQCORE_STATE_ERROR, PQCORE_STATE_UNINITIALIZED, PqcoreBuffer, PqcoreConstBuffer, PqcoreModule,
+    PqcoreServiceOutput,
 };
 
 const IMAGE: &[u8] = b"pqcore-ffi-image";
@@ -87,7 +95,7 @@ fn initialized() -> PqcoreModule {
     // SAFETY: `seed` is live for 48 bytes.
     assert!(unsafe { pqcore_module_instantiate_drbg(handle, seed.as_ptr(), 48) }.is_ok());
     assert!(
-        pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_TEST_MOCK, 256).is_ok()
+        pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_OS_CSPRNG, 256).is_ok()
     );
     assert!(pqcore_module_finalize(handle).is_ok());
     handle
@@ -164,6 +172,27 @@ fn module_initializes_and_serves() {
     let replacement = create();
     assert_ne!(replacement, handle, "generation must change on slot reuse");
     assert!(pqcore_module_destroy(replacement).is_ok());
+}
+
+// REQ: PQC-FIPS-003
+#[test]
+fn embedded_integrity_check_fails_closed_without_a_provisioned_digest() {
+    let handle = create();
+    let error = pqcore_module_integrity_check_embedded(handle);
+    assert_eq!(
+        error.code, PQCORE_NOT_INITIALIZED,
+        "an unprovisioned embedded digest must never pass"
+    );
+
+    // The module was not latched by the fail-closed path; a provisioned region
+    // can still run the integrity test.
+    let expected = expected_digest();
+    // SAFETY: the image is live for its length and `expected` is 32 bytes.
+    let error = unsafe {
+        pqcore_module_integrity_check(handle, IMAGE.as_ptr(), image_length(), expected.as_ptr())
+    };
+    assert!(error.is_ok());
+    assert!(pqcore_module_destroy(handle).is_ok());
 }
 
 // REQ: PQC-PORT-007
@@ -351,6 +380,128 @@ fn mldsa_44_services_roundtrip_through_the_c_abi() {
         )
     };
     assert_eq!(error.code, pqcore_ffi::PQCORE_AUTHENTICATION_FAILED);
+
+    secret_key.fill(0);
+    assert!(pqcore_module_destroy(handle).is_ok());
+}
+
+// REQ: PQC-ALG-003
+#[test]
+fn slhdsa_128f_services_roundtrip_through_the_c_abi() {
+    let handle = initialized();
+    let mut public_key = [0_u8; 32];
+    let mut secret_key = [0_u8; 64];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_slhdsa128f_keygen(
+            handle,
+            output_buffer(&mut public_key),
+            output_buffer(&mut secret_key),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 96);
+
+    let mut signature = [0_u8; 17088];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_slhdsa128f_sign(
+            handle,
+            const_buffer(&secret_key),
+            const_buffer(b"slhdsa message"),
+            const_buffer(b""),
+            output_buffer(&mut signature),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 17088);
+
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_slhdsa128f_verify(
+            handle,
+            const_buffer(&public_key),
+            const_buffer(b"slhdsa message"),
+            const_buffer(b""),
+            const_buffer(&signature),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 0);
+
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_slhdsa128f_verify(
+            handle,
+            const_buffer(&public_key),
+            const_buffer(b"tampered"),
+            const_buffer(b""),
+            const_buffer(&signature),
+            &mut output,
+        )
+    };
+    assert_eq!(error.code, pqcore_ffi::PQCORE_AUTHENTICATION_FAILED);
+
+    secret_key.fill(0);
+    assert!(pqcore_module_destroy(handle).is_ok());
+}
+
+// REQ: PQC-ALG-003
+#[test]
+fn slhdsa_shake128s_services_roundtrip_through_the_c_abi() {
+    let handle = initialized();
+    let mut public_key = [0_u8; 32];
+    let mut secret_key = [0_u8; 64];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_slhdsa_shake128s_keygen(
+            handle,
+            output_buffer(&mut public_key),
+            output_buffer(&mut secret_key),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 96);
+
+    let mut signature = [0_u8; 7856];
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_slhdsa_shake128s_sign(
+            handle,
+            const_buffer(&secret_key),
+            const_buffer(b"shake message"),
+            const_buffer(b"ctx"),
+            output_buffer(&mut signature),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 7856);
+
+    let mut output = service();
+    // SAFETY: every descriptor references a live stack buffer of its length.
+    let error = unsafe {
+        pqcore_slhdsa_shake128s_verify(
+            handle,
+            const_buffer(&public_key),
+            const_buffer(b"shake message"),
+            const_buffer(b"ctx"),
+            const_buffer(&signature),
+            &mut output,
+        )
+    };
+    assert!(error.is_ok());
+    assert_eq!(output.written, 0);
 
     secret_key.fill(0);
     assert!(pqcore_module_destroy(handle).is_ok());

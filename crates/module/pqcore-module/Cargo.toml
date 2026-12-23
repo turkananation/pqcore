@@ -25,6 +25,11 @@ pqcore-drbg.workspace = true
 pqcore-registry.workspace = true
 pqcore-mlkem.workspace = true
 pqcore-mldsa.workspace = true
+pqcore-slhdsa.workspace = true
+
+[features]
+# Forwards the test-only acceptance of EntropySourceClass::TestMock.
+test-entropy = ["pqcore-types/test-entropy"]
 
 [lints]
 workspace = true

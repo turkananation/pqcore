@@ -42,6 +42,7 @@ const DETAIL_SEED: u32 = 0x0502;
 const DETAIL_REQUEST: u32 = 0x0503;
 const DETAIL_STATE: u32 = 0x0504;
 const DETAIL_RESEED: u32 = 0x0505;
+const DETAIL_PROCESS: u32 = 0x0506;
 
 pub use pqcore_types::traits::Entropy as EntropySource;
 
@@ -92,6 +93,8 @@ pub struct HmacDrbg {
     value: SecretBytes<HASH_BYTES>,
     requests: u32,
     initialized: bool,
+    process: u64,
+    probe: Option<fn() -> u64>,
 }
 
 impl HmacDrbg {
@@ -102,7 +105,28 @@ impl HmacDrbg {
             value: SecretBytes::zeroed(),
             requests: 0,
             initialized: false,
+            process: 0,
+            probe: None,
         }
+    }
+
+    /// Installs the platform process-identity probe.
+    ///
+    /// When installed, the current identity is recorded at instantiation and
+    /// [`Self::generate`] and [`Self::reseed`] fail closed if it changes, as it
+    /// does in a child after `fork`.
+    pub fn set_process_probe(&mut self, probe: fn() -> u64) {
+        self.probe = Some(probe);
+    }
+
+    /// Fails when the process identity changed since instantiation.
+    fn check_process(&self) -> Result<()> {
+        if let Some(probe) = self.probe
+            && probe() != self.process
+        {
+            return Err(Error::invalid_state(DETAIL_PROCESS));
+        }
+        Ok(())
     }
 
     /// Instantiates the generator from entropy, a nonce, and optional
@@ -143,6 +167,9 @@ impl HmacDrbg {
         let provided = seed.get(..length).unwrap_or(&[]);
         let result = self.update(provided);
         zeroize_volatile(&mut seed);
+        if result.is_ok() {
+            self.process = self.probe.map(|probe| probe()).unwrap_or(0);
+        }
         result
     }
 
@@ -153,6 +180,7 @@ impl HmacDrbg {
     /// Rejects use before instantiation, entropy shorter than 32 bytes, or
     /// seed material above 128 bytes.
     pub fn reseed(&mut self, entropy: &[u8], additional: &[u8]) -> Result<()> {
+        self.check_process()?;
         if !self.initialized {
             return Err(Error::not_initialized(DETAIL_STATE));
         }
@@ -200,6 +228,7 @@ impl HmacDrbg {
     }
 
     fn generate_inner(&mut self, out: &mut [u8], additional: &[u8]) -> Result<()> {
+        self.check_process()?;
         if !self.initialized {
             return Err(Error::not_initialized(DETAIL_STATE));
         }

@@ -346,6 +346,14 @@ struct pqcore_error_t pqcore_module_integrity_check(pqcore_module_t handle,
                                                     const uint8_t *expected_digest);
 
 /**
+ * Runs the integrity check over the module's own image.
+ *
+ * The expected digest is embedded at build time, so the caller cannot supply
+ * it. Fails closed when the build did not provision a digest.
+ */
+struct pqcore_error_t pqcore_module_integrity_check_embedded(pqcore_module_t handle);
+
+/**
  * Runs the algorithm self-tests.
  */
 struct pqcore_error_t pqcore_module_self_test(pqcore_module_t handle);
@@ -814,6 +822,554 @@ struct pqcore_error_t pqcore_mlkem1024_decaps(pqcore_module_t handle,
                                               struct pqcore_const_buffer_t ciphertext,
                                               struct pqcore_buffer_t shared_secret_out,
                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHA2-128s key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128s_keygen(pqcore_module_t handle,
+                                               struct pqcore_buffer_t public_key_out,
+                                               struct pqcore_buffer_t secret_key_out,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHA2-128s.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128s_sign(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t secret_key,
+                                             struct pqcore_const_buffer_t message,
+                                             struct pqcore_const_buffer_t context,
+                                             struct pqcore_buffer_t signature_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHA2-128s signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128s_verify(pqcore_module_t handle,
+                                               struct pqcore_const_buffer_t public_key,
+                                               struct pqcore_const_buffer_t message,
+                                               struct pqcore_const_buffer_t context,
+                                               struct pqcore_const_buffer_t signature,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHA2-128f key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128f_keygen(pqcore_module_t handle,
+                                               struct pqcore_buffer_t public_key_out,
+                                               struct pqcore_buffer_t secret_key_out,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHA2-128f.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128f_sign(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t secret_key,
+                                             struct pqcore_const_buffer_t message,
+                                             struct pqcore_const_buffer_t context,
+                                             struct pqcore_buffer_t signature_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHA2-128f signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128f_verify(pqcore_module_t handle,
+                                               struct pqcore_const_buffer_t public_key,
+                                               struct pqcore_const_buffer_t message,
+                                               struct pqcore_const_buffer_t context,
+                                               struct pqcore_const_buffer_t signature,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHA2-192s key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa192s_keygen(pqcore_module_t handle,
+                                               struct pqcore_buffer_t public_key_out,
+                                               struct pqcore_buffer_t secret_key_out,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHA2-192s.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa192s_sign(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t secret_key,
+                                             struct pqcore_const_buffer_t message,
+                                             struct pqcore_const_buffer_t context,
+                                             struct pqcore_buffer_t signature_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHA2-192s signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa192s_verify(pqcore_module_t handle,
+                                               struct pqcore_const_buffer_t public_key,
+                                               struct pqcore_const_buffer_t message,
+                                               struct pqcore_const_buffer_t context,
+                                               struct pqcore_const_buffer_t signature,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHA2-192f key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa192f_keygen(pqcore_module_t handle,
+                                               struct pqcore_buffer_t public_key_out,
+                                               struct pqcore_buffer_t secret_key_out,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHA2-192f.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa192f_sign(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t secret_key,
+                                             struct pqcore_const_buffer_t message,
+                                             struct pqcore_const_buffer_t context,
+                                             struct pqcore_buffer_t signature_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHA2-192f signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa192f_verify(pqcore_module_t handle,
+                                               struct pqcore_const_buffer_t public_key,
+                                               struct pqcore_const_buffer_t message,
+                                               struct pqcore_const_buffer_t context,
+                                               struct pqcore_const_buffer_t signature,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHA2-256s key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa256s_keygen(pqcore_module_t handle,
+                                               struct pqcore_buffer_t public_key_out,
+                                               struct pqcore_buffer_t secret_key_out,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHA2-256s.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa256s_sign(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t secret_key,
+                                             struct pqcore_const_buffer_t message,
+                                             struct pqcore_const_buffer_t context,
+                                             struct pqcore_buffer_t signature_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHA2-256s signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa256s_verify(pqcore_module_t handle,
+                                               struct pqcore_const_buffer_t public_key,
+                                               struct pqcore_const_buffer_t message,
+                                               struct pqcore_const_buffer_t context,
+                                               struct pqcore_const_buffer_t signature,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHA2-256f key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa256f_keygen(pqcore_module_t handle,
+                                               struct pqcore_buffer_t public_key_out,
+                                               struct pqcore_buffer_t secret_key_out,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHA2-256f.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa256f_sign(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t secret_key,
+                                             struct pqcore_const_buffer_t message,
+                                             struct pqcore_const_buffer_t context,
+                                             struct pqcore_buffer_t signature_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHA2-256f signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa256f_verify(pqcore_module_t handle,
+                                               struct pqcore_const_buffer_t public_key,
+                                               struct pqcore_const_buffer_t message,
+                                               struct pqcore_const_buffer_t context,
+                                               struct pqcore_const_buffer_t signature,
+                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHAKE-128s key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake128s_keygen(pqcore_module_t handle,
+                                                     struct pqcore_buffer_t public_key_out,
+                                                     struct pqcore_buffer_t secret_key_out,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHAKE-128s.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake128s_sign(pqcore_module_t handle,
+                                                   struct pqcore_const_buffer_t secret_key,
+                                                   struct pqcore_const_buffer_t message,
+                                                   struct pqcore_const_buffer_t context,
+                                                   struct pqcore_buffer_t signature_out,
+                                                   struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHAKE-128s signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake128s_verify(pqcore_module_t handle,
+                                                     struct pqcore_const_buffer_t public_key,
+                                                     struct pqcore_const_buffer_t message,
+                                                     struct pqcore_const_buffer_t context,
+                                                     struct pqcore_const_buffer_t signature,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHAKE-128f key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake128f_keygen(pqcore_module_t handle,
+                                                     struct pqcore_buffer_t public_key_out,
+                                                     struct pqcore_buffer_t secret_key_out,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHAKE-128f.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake128f_sign(pqcore_module_t handle,
+                                                   struct pqcore_const_buffer_t secret_key,
+                                                   struct pqcore_const_buffer_t message,
+                                                   struct pqcore_const_buffer_t context,
+                                                   struct pqcore_buffer_t signature_out,
+                                                   struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHAKE-128f signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake128f_verify(pqcore_module_t handle,
+                                                     struct pqcore_const_buffer_t public_key,
+                                                     struct pqcore_const_buffer_t message,
+                                                     struct pqcore_const_buffer_t context,
+                                                     struct pqcore_const_buffer_t signature,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHAKE-192s key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake192s_keygen(pqcore_module_t handle,
+                                                     struct pqcore_buffer_t public_key_out,
+                                                     struct pqcore_buffer_t secret_key_out,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHAKE-192s.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake192s_sign(pqcore_module_t handle,
+                                                   struct pqcore_const_buffer_t secret_key,
+                                                   struct pqcore_const_buffer_t message,
+                                                   struct pqcore_const_buffer_t context,
+                                                   struct pqcore_buffer_t signature_out,
+                                                   struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHAKE-192s signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake192s_verify(pqcore_module_t handle,
+                                                     struct pqcore_const_buffer_t public_key,
+                                                     struct pqcore_const_buffer_t message,
+                                                     struct pqcore_const_buffer_t context,
+                                                     struct pqcore_const_buffer_t signature,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHAKE-192f key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake192f_keygen(pqcore_module_t handle,
+                                                     struct pqcore_buffer_t public_key_out,
+                                                     struct pqcore_buffer_t secret_key_out,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHAKE-192f.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake192f_sign(pqcore_module_t handle,
+                                                   struct pqcore_const_buffer_t secret_key,
+                                                   struct pqcore_const_buffer_t message,
+                                                   struct pqcore_const_buffer_t context,
+                                                   struct pqcore_buffer_t signature_out,
+                                                   struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHAKE-192f signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake192f_verify(pqcore_module_t handle,
+                                                     struct pqcore_const_buffer_t public_key,
+                                                     struct pqcore_const_buffer_t message,
+                                                     struct pqcore_const_buffer_t context,
+                                                     struct pqcore_const_buffer_t signature,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHAKE-256s key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake256s_keygen(pqcore_module_t handle,
+                                                     struct pqcore_buffer_t public_key_out,
+                                                     struct pqcore_buffer_t secret_key_out,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHAKE-256s.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake256s_sign(pqcore_module_t handle,
+                                                   struct pqcore_const_buffer_t secret_key,
+                                                   struct pqcore_const_buffer_t message,
+                                                   struct pqcore_const_buffer_t context,
+                                                   struct pqcore_buffer_t signature_out,
+                                                   struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHAKE-256s signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake256s_verify(pqcore_module_t handle,
+                                                     struct pqcore_const_buffer_t public_key,
+                                                     struct pqcore_const_buffer_t message,
+                                                     struct pqcore_const_buffer_t context,
+                                                     struct pqcore_const_buffer_t signature,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates a SLH-DSA-SHAKE-256f key pair.
+ *
+ * # Safety
+ *
+ * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake256f_keygen(pqcore_module_t handle,
+                                                     struct pqcore_buffer_t public_key_out,
+                                                     struct pqcore_buffer_t secret_key_out,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs with SLH-DSA-SHAKE-256f.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake256f_sign(pqcore_module_t handle,
+                                                   struct pqcore_const_buffer_t secret_key,
+                                                   struct pqcore_const_buffer_t message,
+                                                   struct pqcore_const_buffer_t context,
+                                                   struct pqcore_buffer_t signature_out,
+                                                   struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a SLH-DSA-SHAKE-256f signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa_shake256f_verify(pqcore_module_t handle,
+                                                     struct pqcore_const_buffer_t public_key,
+                                                     struct pqcore_const_buffer_t message,
+                                                     struct pqcore_const_buffer_t context,
+                                                     struct pqcore_const_buffer_t signature,
+                                                     struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs a pre-hashed message with SLH-DSA-SHA2-128f.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract, the buffers must not
+ * alias, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128f_hash_sign(pqcore_module_t handle,
+                                                  struct pqcore_const_buffer_t secret_key,
+                                                  struct pqcore_const_buffer_t message,
+                                                  struct pqcore_const_buffer_t context,
+                                                  uint8_t prehash_oid_last,
+                                                  struct pqcore_buffer_t signature_out,
+                                                  struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies a pre-hashed SLH-DSA-SHA2-128f signature.
+ *
+ * # Safety
+ *
+ * Every descriptor must satisfy its buffer contract and `service_out` must
+ * be valid for one write.
+ */
+struct pqcore_error_t pqcore_slhdsa128f_hash_verify(pqcore_module_t handle,
+                                                    struct pqcore_const_buffer_t public_key,
+                                                    struct pqcore_const_buffer_t message,
+                                                    struct pqcore_const_buffer_t context,
+                                                    uint8_t prehash_oid_last,
+                                                    struct pqcore_const_buffer_t signature,
+                                                    struct pqcore_service_output_t *service_out);
 
 #ifdef __cplusplus
 }  // extern "C"

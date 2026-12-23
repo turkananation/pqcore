@@ -26,10 +26,12 @@ pub mod entropy;
 pub mod error;
 pub mod ffi;
 pub mod handle;
+pub mod integrity;
 pub mod lms;
 pub mod mldsa;
 pub mod mlkem;
 mod service;
+pub mod slhdsa;
 pub mod types;
 
 pub use error::{

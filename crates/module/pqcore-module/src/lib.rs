@@ -52,12 +52,24 @@ pub use pqcore_mlkem::{
     MlKem768EncapsulationKey, MlKem1024, MlKem1024Ciphertext, MlKem1024EncapsulationKey,
 };
 pub use pqcore_secret::SecretBytes;
+pub use pqcore_slhdsa::{
+    PreHash, SlhDsaSha2_128f, SlhDsaSha2_128fPublicKey, SlhDsaSha2_128fSignature,
+    SlhDsaSha2_128sPublicKey, SlhDsaSha2_128sSignature, SlhDsaSha2_192fPublicKey,
+    SlhDsaSha2_192fSignature, SlhDsaSha2_192sPublicKey, SlhDsaSha2_192sSignature,
+    SlhDsaSha2_256fPublicKey, SlhDsaSha2_256fSignature, SlhDsaSha2_256sPublicKey,
+    SlhDsaSha2_256sSignature, SlhDsaShake128fPublicKey, SlhDsaShake128fSignature,
+    SlhDsaShake128sPublicKey, SlhDsaShake128sSignature, SlhDsaShake192fPublicKey,
+    SlhDsaShake192fSignature, SlhDsaShake192sPublicKey, SlhDsaShake192sSignature,
+    SlhDsaShake256fPublicKey, SlhDsaShake256fSignature, SlhDsaShake256sPublicKey,
+    SlhDsaShake256sSignature,
+};
 
 const DETAIL_STATE: u32 = 0x0701;
 const DETAIL_INTEGRITY: u32 = 0x0702;
 const DETAIL_SEEDED: u32 = 0x0704;
 const DETAIL_ENTROPY: u32 = 0x0706;
 const DETAIL_LENGTH: u32 = 0x0705;
+const DETAIL_PREHASH: u32 = 0x0707;
 const INTEGRITY_BUFFER_BYTES: usize = 1024;
 const ENTROPY_BYTES: usize = 32;
 const NONCE_BYTES: usize = 16;
@@ -132,6 +144,10 @@ impl Module {
     pub fn integrity_check(&mut self, region: &mut impl IntegrityRegion) -> Result<()> {
         if self.state != LifecycleState::Uninitialized {
             return Err(Error::invalid_state(DETAIL_STATE));
+        }
+        // The integrity algorithm itself is tested before it is trusted.
+        if let Err(error) = self_test::integrity_algorithm_self_test() {
+            return Err(self.fail(error));
         }
         self.state = LifecycleState::SelfTesting;
         let mut hasher = Sha256::new();
@@ -274,6 +290,15 @@ impl Module {
     pub fn zeroize(&mut self) {
         self.drbg.zeroize();
         self.seeded = false;
+    }
+
+    /// Installs the platform process-identity probe used by the DRBG.
+    ///
+    /// The DRBG records the identity at instantiation and fails closed when a
+    /// later generate or reseed runs in a different process (for example a
+    /// child after `fork`).
+    pub fn set_process_probe(&mut self, probe: fn() -> u64) {
+        self.drbg.set_process_probe(probe);
     }
 
     fn fail(&mut self, error: Error) -> Error {
@@ -500,9 +525,12 @@ impl Operational<'_> {
 
     /// Reseeds the boundary DRBG, re-instantiating it after a zeroize.
     ///
+    /// A failed reseed latches the terminal error state (as instantiation
+    /// does), so the module cannot keep serving with unverified DRBG state.
+    ///
     /// # Errors
     ///
-    /// Propagates entropy-source and DRBG errors.
+    /// Propagates entropy-source and DRBG errors and latches them.
     pub fn reseed(&mut self, entropy: &mut impl Entropy) -> Result<ServiceOutput> {
         if !self.module.seeded {
             self.module.instantiate_drbg(entropy)?;
@@ -515,7 +543,9 @@ impl Operational<'_> {
             Err(error) => Err(error),
         };
         zeroize_volatile(&mut seed);
-        result?;
+        if let Err(error) = result {
+            return Err(self.module.fail(error));
+        }
         Ok(ServiceOutput::new(indicator("HMAC_DRBG-SHA256"), 0))
     }
 
@@ -936,6 +966,75 @@ impl Operational<'_> {
         <MlDsa87 as Signature>::verify(public_key, message, context, signature)?;
         Ok(ServiceOutput::new(indicator("ML-DSA-87"), 0))
     }
+
+    /// Signs a pre-hashed message with SLH-DSA-SHA2-128f.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an unseeded DRBG, a pre-hash weaker than the parameter set
+    /// (FIPS 205 Section 10.2), or malformed inputs.
+    pub fn slhdsa128f_hash_sign(
+        &mut self,
+        secret_key: &SecretBytes<64>,
+        message: &[u8],
+        context: &[u8],
+        prehash: PreHash,
+    ) -> Result<(SlhDsaSha2_128fSignature, ServiceOutput)> {
+        require_prehash::<SlhDsaSha2_128f>(prehash)?;
+        self.require_seeded()?;
+        let mut opt_rand = [0_u8; 16];
+        let mut signature = SlhDsaSha2_128fSignature::zeroed();
+        let result = {
+            let mut rbg = ModuleRbg {
+                drbg: &mut self.module.drbg,
+            };
+            rbg.fill(&mut opt_rand).and_then(|()| {
+                SlhDsaSha2_128f::hash_sign(
+                    secret_key,
+                    message,
+                    context,
+                    prehash,
+                    &opt_rand,
+                    &mut signature,
+                )
+            })
+        };
+        zeroize_volatile(&mut opt_rand);
+        result?;
+        Ok((signature, service_output("SLH-DSA-SHA2-128f", 17088)?))
+    }
+
+    /// Verifies a pre-hashed SLH-DSA-SHA2-128f signature.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a pre-hash weaker than the parameter set or an invalid
+    /// signature.
+    pub fn slhdsa128f_hash_verify(
+        &mut self,
+        public_key: &SlhDsaSha2_128fPublicKey,
+        message: &[u8],
+        context: &[u8],
+        prehash: PreHash,
+        signature: &SlhDsaSha2_128fSignature,
+    ) -> Result<ServiceOutput> {
+        require_prehash::<SlhDsaSha2_128f>(prehash)?;
+        SlhDsaSha2_128f::hash_verify(public_key, message, context, prehash, signature)?;
+        Ok(ServiceOutput::new(indicator("SLH-DSA-SHA2-128f"), 0))
+    }
+}
+
+/// Enforces the FIPS 205 Section 10.2 pre-hash strength rule.
+///
+/// The raw algorithm API stays permissive because the checked-in NIST ACVP
+/// corpus deliberately pairs weak pre-hashes with stronger parameter sets;
+/// the module boundary is where the rule is applied.
+fn require_prehash<P: pqcore_types::ParameterSet>(prehash: PreHash) -> Result<()> {
+    if prehash.is_allowed_for(P::SECURITY_CATEGORY) {
+        Ok(())
+    } else {
+        Err(Error::invalid_argument(DETAIL_PREHASH))
+    }
 }
 
 const PAIRWISE_MESSAGE: &[u8] = b"pqcore pairwise consistency";
@@ -957,3 +1056,260 @@ fn mldsa87_pairwise(public_key: &MlDsa87PublicKey, secret_key: &SecretBytes<4896
     MlDsa87::sign_internal(secret_key, PAIRWISE_MESSAGE, &[0_u8; 32], &mut signature)?;
     MlDsa87::verify_internal(public_key, PAIRWISE_MESSAGE, &signature)
 }
+
+/// Deterministic zero RBG used only for pairwise consistency checks.
+struct ZeroRbg;
+
+impl Rbg for ZeroRbg {
+    fn fill(&mut self, out: &mut [u8]) -> Result<()> {
+        for byte in out.iter_mut() {
+            *byte = 0;
+        }
+        Ok(())
+    }
+}
+
+fn slhdsa_pairwise<P: Signature>(
+    public_key: &P::PublicKey,
+    secret_key: &P::SecretKey,
+) -> Result<()> {
+    let mut rbg = ZeroRbg;
+    let signature = P::sign(secret_key, PAIRWISE_MESSAGE, &[], &mut rbg)?;
+    P::verify(public_key, PAIRWISE_MESSAGE, &[], &signature)
+}
+
+fn slhdsa_keygen<P: Signature>(module: &mut Module) -> Result<(P::PublicKey, P::SecretKey)> {
+    module.require_entropy_declaration()?;
+    let (public_key, secret_key) = {
+        let mut rbg = ModuleRbg {
+            drbg: &mut module.drbg,
+        };
+        P::keygen(&mut rbg)?
+    };
+    slhdsa_pairwise::<P>(&public_key, &secret_key)?;
+    Ok((public_key, secret_key))
+}
+
+fn slhdsa_sign<P: Signature>(
+    module: &mut Module,
+    secret_key: &P::SecretKey,
+    message: &[u8],
+    context: &[u8],
+) -> Result<P::Signature> {
+    let mut rbg = ModuleRbg {
+        drbg: &mut module.drbg,
+    };
+    P::sign(secret_key, message, context, &mut rbg)
+}
+
+macro_rules! slhdsa_set {
+    (
+        $keygen:ident,
+        $sign:ident,
+        $verify:ident,
+        $set:ty,
+        $pk_ty:ty,
+        $sk_ty:ty,
+        $sig_ty:ty,
+        $label:literal,
+        $keygen_bytes:literal,
+        $signature_bytes:literal
+    ) => {
+        impl Operational<'_> {
+            #[doc = concat!("Generates an ", $label, " key pair and runs a pairwise consistency test.")]
+            ///
+            /// # Errors
+            ///
+            /// Rejects an unseeded DRBG or a missing entropy declaration, and
+            /// latches `Error` on a pairwise consistency failure.
+            pub fn $keygen(&mut self) -> Result<($pk_ty, $sk_ty, ServiceOutput)> {
+                self.require_seeded()?;
+                match slhdsa_keygen::<$set>(self.module) {
+                    Ok((public_key, secret_key)) => Ok((
+                        public_key,
+                        secret_key,
+                        service_output($label, $keygen_bytes)?,
+                    )),
+                    Err(error) => Err(self.module.fail(error)),
+                }
+            }
+
+            #[doc = concat!("Signs with ", $label, " using the boundary DRBG for `opt_rand`.")]
+            ///
+            /// # Errors
+            ///
+            /// Rejects an unseeded DRBG or malformed inputs.
+            pub fn $sign(
+                &mut self,
+                secret_key: &$sk_ty,
+                message: &[u8],
+                context: &[u8],
+            ) -> Result<($sig_ty, ServiceOutput)> {
+                self.require_seeded()?;
+                let signature = slhdsa_sign::<$set>(self.module, secret_key, message, context)?;
+                Ok((signature, service_output($label, $signature_bytes)?))
+            }
+
+            #[doc = concat!("Verifies a ", $label, " signature.")]
+            ///
+            /// # Errors
+            ///
+            /// Returns an authentication failure for an invalid signature.
+            pub fn $verify(
+                &mut self,
+                public_key: &$pk_ty,
+                message: &[u8],
+                context: &[u8],
+                signature: &$sig_ty,
+            ) -> Result<ServiceOutput> {
+                <$set as Signature>::verify(public_key, message, context, signature)?;
+                Ok(ServiceOutput::new(indicator($label), 0))
+            }
+        }
+    };
+}
+
+slhdsa_set!(
+    slhdsa128s_keygen,
+    slhdsa128s_sign,
+    slhdsa128s_verify,
+    pqcore_slhdsa::SlhDsaSha2_128s,
+    pqcore_slhdsa::SlhDsaSha2_128sPublicKey,
+    SecretBytes<64>,
+    pqcore_slhdsa::SlhDsaSha2_128sSignature,
+    "SLH-DSA-SHA2-128s",
+    96,
+    7856
+);
+slhdsa_set!(
+    slhdsa128f_keygen,
+    slhdsa128f_sign,
+    slhdsa128f_verify,
+    pqcore_slhdsa::SlhDsaSha2_128f,
+    pqcore_slhdsa::SlhDsaSha2_128fPublicKey,
+    SecretBytes<64>,
+    pqcore_slhdsa::SlhDsaSha2_128fSignature,
+    "SLH-DSA-SHA2-128f",
+    96,
+    17088
+);
+slhdsa_set!(
+    slhdsa192s_keygen,
+    slhdsa192s_sign,
+    slhdsa192s_verify,
+    pqcore_slhdsa::SlhDsaSha2_192s,
+    pqcore_slhdsa::SlhDsaSha2_192sPublicKey,
+    SecretBytes<96>,
+    pqcore_slhdsa::SlhDsaSha2_192sSignature,
+    "SLH-DSA-SHA2-192s",
+    144,
+    16224
+);
+slhdsa_set!(
+    slhdsa192f_keygen,
+    slhdsa192f_sign,
+    slhdsa192f_verify,
+    pqcore_slhdsa::SlhDsaSha2_192f,
+    pqcore_slhdsa::SlhDsaSha2_192fPublicKey,
+    SecretBytes<96>,
+    pqcore_slhdsa::SlhDsaSha2_192fSignature,
+    "SLH-DSA-SHA2-192f",
+    144,
+    35664
+);
+slhdsa_set!(
+    slhdsa256s_keygen,
+    slhdsa256s_sign,
+    slhdsa256s_verify,
+    pqcore_slhdsa::SlhDsaSha2_256s,
+    pqcore_slhdsa::SlhDsaSha2_256sPublicKey,
+    SecretBytes<128>,
+    pqcore_slhdsa::SlhDsaSha2_256sSignature,
+    "SLH-DSA-SHA2-256s",
+    192,
+    29792
+);
+slhdsa_set!(
+    slhdsa256f_keygen,
+    slhdsa256f_sign,
+    slhdsa256f_verify,
+    pqcore_slhdsa::SlhDsaSha2_256f,
+    pqcore_slhdsa::SlhDsaSha2_256fPublicKey,
+    SecretBytes<128>,
+    pqcore_slhdsa::SlhDsaSha2_256fSignature,
+    "SLH-DSA-SHA2-256f",
+    192,
+    49856
+);
+slhdsa_set!(
+    slhdsa_shake128s_keygen,
+    slhdsa_shake128s_sign,
+    slhdsa_shake128s_verify,
+    pqcore_slhdsa::SlhDsaShake128s,
+    pqcore_slhdsa::SlhDsaShake128sPublicKey,
+    SecretBytes<64>,
+    pqcore_slhdsa::SlhDsaShake128sSignature,
+    "SLH-DSA-SHAKE-128s",
+    96,
+    7856
+);
+slhdsa_set!(
+    slhdsa_shake128f_keygen,
+    slhdsa_shake128f_sign,
+    slhdsa_shake128f_verify,
+    pqcore_slhdsa::SlhDsaShake128f,
+    pqcore_slhdsa::SlhDsaShake128fPublicKey,
+    SecretBytes<64>,
+    pqcore_slhdsa::SlhDsaShake128fSignature,
+    "SLH-DSA-SHAKE-128f",
+    96,
+    17088
+);
+slhdsa_set!(
+    slhdsa_shake192s_keygen,
+    slhdsa_shake192s_sign,
+    slhdsa_shake192s_verify,
+    pqcore_slhdsa::SlhDsaShake192s,
+    pqcore_slhdsa::SlhDsaShake192sPublicKey,
+    SecretBytes<96>,
+    pqcore_slhdsa::SlhDsaShake192sSignature,
+    "SLH-DSA-SHAKE-192s",
+    144,
+    16224
+);
+slhdsa_set!(
+    slhdsa_shake192f_keygen,
+    slhdsa_shake192f_sign,
+    slhdsa_shake192f_verify,
+    pqcore_slhdsa::SlhDsaShake192f,
+    pqcore_slhdsa::SlhDsaShake192fPublicKey,
+    SecretBytes<96>,
+    pqcore_slhdsa::SlhDsaShake192fSignature,
+    "SLH-DSA-SHAKE-192f",
+    144,
+    35664
+);
+slhdsa_set!(
+    slhdsa_shake256s_keygen,
+    slhdsa_shake256s_sign,
+    slhdsa_shake256s_verify,
+    pqcore_slhdsa::SlhDsaShake256s,
+    pqcore_slhdsa::SlhDsaShake256sPublicKey,
+    SecretBytes<128>,
+    pqcore_slhdsa::SlhDsaShake256sSignature,
+    "SLH-DSA-SHAKE-256s",
+    192,
+    29792
+);
+slhdsa_set!(
+    slhdsa_shake256f_keygen,
+    slhdsa_shake256f_sign,
+    slhdsa_shake256f_verify,
+    pqcore_slhdsa::SlhDsaShake256f,
+    pqcore_slhdsa::SlhDsaShake256fPublicKey,
+    SecretBytes<128>,
+    pqcore_slhdsa::SlhDsaShake256fSignature,
+    "SLH-DSA-SHAKE-256f",
+    192,
+    49856
+);

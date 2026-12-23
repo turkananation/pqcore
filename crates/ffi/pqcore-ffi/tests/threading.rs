@@ -1,5 +1,6 @@
-//! Concurrency contract: every FFI call is serialized by the global handle
-//! mutex, so concurrent reads of one handle must all succeed.
+//! Concurrency contract: each module handle has its own mutex, so concurrent
+//! reads of one handle are serialized while different handles can proceed in
+//! parallel. Concurrent reads of one handle must all succeed.
 
 use std::thread;
 

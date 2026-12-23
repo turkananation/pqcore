@@ -98,23 +98,26 @@ are never reachable from the module.
 - Working HQC-128/192/256 outside the boundary: 300 checked-in KAT records
   (100 per set, run in release), intermediate-value oracles, and pairwise
   consistency tests. HQC has no ACVP corpus.
-- Eight lane-structured, safe-Rust, `no_std` SIMD backends (ML-KEM, ML-DSA,
-  SLH-DSA, Keccak, HQC, FN-DSA, LMS, XMSS), each bit-identical to its portable
-  reference by differential tests. No intrinsics and no speedup claim.
+- Eight lane-structured, `no_std` SIMD backends (ML-KEM, ML-DSA, SLH-DSA,
+  Keccak, HQC, FN-DSA, LMS, XMSS), each bit-identical to its portable
+  reference by differential tests. Five of them (ML-KEM, ML-DSA, Keccak, HQC,
+  hash) also carry isolated AVX2/NEON intrinsics with safe fallbacks; no
+  speedup claim is made.
 - Eight hardware-boundary modules in `pqcore-hw-backend` (FN-DSA, HQC,
   Keccak, LMS, ML-DSA, ML-KEM, SLH-DSA, XMSS) plus the NTT seam, with
   bit-identical software reference accelerators. Only the `Plain`
   representation is supported; `Masked` is reserved and always rejected.
 - 84 bounded Kani harnesses defined in the workspace (math 9, hash 6,
-  `pqcore-ct` 8, secret 3, ML-DSA 28, SLH-DSA 16, HQC 5, FN-DSA 2, LMS 4,
-  XMSS 3), all verified in the recorded run; a Miri kernel/metadata subset;
+  `pqcore-ct` 8, secret 3, ML-DSA 28, SLH-DSA 16, HQC 5, FN-DSA 2, LMS 4
+  (the level-counter harness needs the `signing` feature), XMSS 3), all
+  verified in the recorded run; a Miri kernel/metadata subset;
   46 ctgrind scenarios defined, with the last recorded run covering 45 in
   debug and release (90 Valgrind runs); a Callgrind instruction/branch-count
   comparison with 21 gated scenarios; and an informational Welch t timing
   harness.
 - Working HMAC_DRBG with an independently generated KAT.
 - A working module lifecycle and typestate boundary, streaming integrity check,
-  twenty CASTs, DRBG, ML-KEM and ML-DSA services, pairwise consistency tests,
+  twenty-one CASTs, DRBG, ML-KEM, ML-DSA and SLH-DSA services, pairwise consistency tests,
   and stable C ABI.
 - Entropy health testing, conditioning, fail-latched QRNG/mobile adapters, and
   DRBG seeding through the module boundary (mock sources only).
@@ -153,7 +156,7 @@ Nothing here is a validation or certification result.
 | Timing | informational Welch t harness; noisy, not a proof |
 | Wycheproof | pass: ML-KEM 1698/1698, ML-DSA 1138/1138 |
 | `no_std` targets | 29 crates in the matrix, all built for `riscv32imac`; `wasm32` and `thumbv7em` builds for every matrix crate; workspace checks for `aarch64`; hash/math/module/mlkem/entropy/mlkem-simd/drbg compile for big-endian `s390x` |
-| Size budgets | pass: riscv32imac `.text` hash 37,017/38,912 B, math 5,838/8,192 B, drbg 1,804/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 38,418/40,960 B. ML-KEM worst-case stack measured <= 40 KiB against the 64 KiB normative embedded budget |
+| Size budgets | pass: riscv32imac `.text` hash 37,017/38,912 B, math 5,838/8,192 B, drbg 1,904/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 60,898/65,536 B. ML-KEM worst-case stack measured <= 40 KiB against the 64 KiB normative embedded budget |
 | Registry | 40 algorithms, generated table fresh, no approved row without evidence |
 | C header | cbindgen diff, C11 `_Static_assert`s, C++17 include |
 | C ABI | C link/run smoke over the static library |
@@ -192,7 +195,7 @@ cargo kani -p pqcore-mldsa
 cargo kani -p pqcore-slhdsa
 cargo kani -p pqcore-hqc -Z stubbing
 cargo kani -p pqcore-fndsa
-cargo kani -p pqcore-lms
+cargo kani -p pqcore-lms --features signing
 cargo kani -p pqcore-xmss
 
 scripts/check-miri.sh
@@ -258,7 +261,7 @@ backed by the Dart `pqcrypto` KAT/ACVP-style corpora and Wycheproof vectors.
 Phase 4 (SLH-DSA) is implemented for all 12 sets against the NIST ACVP sample
 corpus; Phase 5 (LMS/XMSS) is implemented for all SP 800-208 sets. HQC and
 FN-DSA are implemented as experimental crates outside the boundary. Phase 6 module work
-is partially done (FSM, 20 CASTs, indicator, DRBG, ML-KEM/ML-DSA services,
+is partially done (FSM, 21 CASTs, indicator, DRBG, ML-KEM/ML-DSA/SLH-DSA services,
 keygen PCTs, policy drafts). Phases 7–9 (platforms, laboratory engagement,
 hardware) are not started beyond adapters, mock entropy tests, and golden
 vectors.

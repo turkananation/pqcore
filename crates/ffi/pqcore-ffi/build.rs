@@ -31,6 +31,13 @@ fn main() {
     println!("cargo:rerun-if-changed=pqcore.symbols");
     println!("cargo:rerun-if-changed=pqcore.def");
     println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
+    println!("cargo:rerun-if-env-changed=PQCORE_INTEGRITY_DIGEST");
+
+    // The deployment pipeline measures the final artifact and rebuilds with
+    // this value. An empty default keeps the embedded integrity check
+    // failing closed instead of silently trusting an unprovisioned digest.
+    let digest = std::env::var("PQCORE_INTEGRITY_DIGEST").unwrap_or_default();
+    println!("cargo:rustc-env=PQCORE_INTEGRITY_DIGEST={digest}");
 
     if instrumented_build() {
         // Fuzzing/ASAN artifacts are never shipped; the sanitizer runtime owns

@@ -150,7 +150,9 @@ name = "pqcore-ffi"
 version = "0.1.0"
 dependencies = [
  "pqcore-abi",
+ "pqcore-drbg",
  "pqcore-entropy",
+ "pqcore-hash",
  "pqcore-lms",
  "pqcore-module",
  "pqcore-secret",
@@ -319,6 +321,7 @@ dependencies = [
  "pqcore-mlkem",
  "pqcore-registry",
  "pqcore-secret",
+ "pqcore-slhdsa",
  "pqcore-types",
 ]
 

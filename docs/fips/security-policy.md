@@ -41,7 +41,9 @@ boundary and are unreachable from module services.
 See `docs/fips/services.md`. The module exposes SHA-224/256/384/512,
 SHA-512/224, SHA-512/256, SHA3-224/256/384/512, SHAKE128/256, HMAC-SHA256,
 DRBG output, DRBG reseed, ML-KEM-512/768/1024 key generation, encapsulation,
-and decapsulation, on-demand self-test, and zeroization. Every service returns a
+and decapsulation, ML-DSA-44/65/87 key generation, signing, and verification,
+SLH-DSA-SHA2-128f key generation, signing, and verification, on-demand
+self-test, and zeroization. Every service returns a
 `NonApproved` indicator because all registry rows are `draft`.
 
 ## 5. SSPs and zeroization
@@ -55,9 +57,9 @@ primitives on their exit paths; a complete module-wide audit remains open.
 ## 6. Self-tests
 
 See `docs/fips/self-tests.md`. The software integrity test runs before any
-service, followed by 20 CASTs: the SHA-2 family (SHA-224/256/384/512,
+service, followed by 21 CASTs: the SHA-2 family (SHA-224/256/384/512,
 SHA-512/224, SHA-512/256), SHA3-224/256/384/512, SHAKE128/256, HMAC-SHA256,
-HMAC_DRBG, ML-KEM-512/768/1024, and ML-DSA-44/65/87. Any failure
+HMAC_DRBG, ML-KEM-512/768/1024, ML-DSA-44/65/87, and SLH-DSA-SHA2-128f. Any failure
 latches the error state and zeroizes the DRBG. Pairwise consistency tests for
 ML-KEM key generation are not implemented (open gap).
 

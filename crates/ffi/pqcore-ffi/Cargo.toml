@@ -22,10 +22,12 @@ pqcore-types.workspace = true
 pqcore-module.workspace = true
 pqcore-abi.workspace = true
 pqcore-secret.workspace = true
+pqcore-hash.workspace = true
 pqcore-lms.workspace = true
 
 [dev-dependencies]
 pqcore-entropy.workspace = true
+pqcore-drbg.workspace = true
 
 [lints]
 workspace = true

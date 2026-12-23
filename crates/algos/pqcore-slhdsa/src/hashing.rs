@@ -242,8 +242,10 @@ impl Hashes {
                     )?;
                     hasher.update(&compressed)?;
                     hasher.update(message)?;
-                    let digest = hasher.digest()?;
-                    copy_prefix(&digest, out)
+                    let mut digest = hasher.digest()?;
+                    let result = copy_prefix(&digest, out);
+                    pqcore_secret::zeroize_volatile(&mut digest);
+                    result
                 } else {
                     let mut hasher = Sha256::new();
                     hasher.update(pk_seed)?;
@@ -254,8 +256,10 @@ impl Hashes {
                     )?;
                     hasher.update(&compressed)?;
                     hasher.update(message)?;
-                    let digest = hasher.digest()?;
-                    copy_prefix(&digest, out)
+                    let mut digest = hasher.digest()?;
+                    let result = copy_prefix(&digest, out);
+                    pqcore_secret::zeroize_volatile(&mut digest);
+                    result
                 }
             }
         }
@@ -332,6 +336,7 @@ fn mgf1(sha512: bool, first: &[u8], second: &[u8], inner: &[u8], out: &mut [u8])
 ///
 /// `pqcore-hash` exposes one-shot HMAC only, so the construction is composed
 /// here from its SHA-256/SHA-512 while keeping the pads in [`SecretBytes`].
+#[allow(clippy::too_many_lines)]
 fn hmac_parts(
     key: &[u8],
     first: &[u8],
@@ -360,7 +365,7 @@ fn hmac_parts(
         for part in message {
             inner.update(part)?;
         }
-        let inner_digest = inner.digest()?;
+        let mut inner_digest = inner.digest()?;
         for byte in pad
             .as_mut_secret_slice()
             .get_mut(..block)
@@ -371,8 +376,11 @@ fn hmac_parts(
         let mut outer = Sha512::new();
         outer.update(pad.as_secret_slice().get(..block).unwrap_or(&[]))?;
         outer.update(&inner_digest)?;
-        let digest = outer.digest()?;
-        copy_prefix(&digest, out)
+        let mut digest = outer.digest()?;
+        let result = copy_prefix(&digest, out);
+        pqcore_secret::zeroize_volatile(&mut inner_digest);
+        pqcore_secret::zeroize_volatile(&mut digest);
+        result
     } else {
         let mut inner = Sha256::new();
         inner.update(pad.as_secret_slice().get(..block).unwrap_or(&[]))?;
@@ -380,7 +388,7 @@ fn hmac_parts(
         for part in message {
             inner.update(part)?;
         }
-        let inner_digest = inner.digest()?;
+        let mut inner_digest = inner.digest()?;
         for byte in pad
             .as_mut_secret_slice()
             .get_mut(..block)
@@ -391,8 +399,11 @@ fn hmac_parts(
         let mut outer = Sha256::new();
         outer.update(pad.as_secret_slice().get(..block).unwrap_or(&[]))?;
         outer.update(&inner_digest)?;
-        let digest = outer.digest()?;
-        copy_prefix(&digest, out)
+        let mut digest = outer.digest()?;
+        let result = copy_prefix(&digest, out);
+        pqcore_secret::zeroize_volatile(&mut inner_digest);
+        pqcore_secret::zeroize_volatile(&mut digest);
+        result
     }
 }
 

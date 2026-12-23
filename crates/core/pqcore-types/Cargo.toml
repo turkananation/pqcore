@@ -16,5 +16,10 @@ description = "Shared identifiers, size contracts, typed errors, and service ind
 name = "pqcore_types"
 path = "src/lib.rs"
 
+[features]
+# Accepts EntropySourceClass::TestMock for key generation. Off in production
+# builds; the C ABI constant remains available either way.
+test-entropy = []
+
 [lints]
 workspace = true

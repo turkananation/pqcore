@@ -15,12 +15,13 @@ use pqcore_hash::{
 };
 use pqcore_mldsa::{MlDsa44, MlDsa65, MlDsa87, SignatureBytes};
 use pqcore_mlkem::{MlKem512, MlKem768, MlKem1024};
+use pqcore_slhdsa::{SlhDsaSha2_128f, SlhDsaSha2_128fSignature};
 use pqcore_types::Result;
 use pqcore_types::error::Error;
 
 /// Number of CASTs run by [`run`].
 #[cfg(not(miri))]
-pub const SELF_TEST_COUNT: u8 = 20;
+pub const SELF_TEST_COUNT: u8 = 21;
 
 /// Number of CASTs run by [`run`] under Miri.
 ///
@@ -264,6 +265,29 @@ fn cast_mldsa87() -> Result<()> {
     ensure(hasher.digest()? == MLDSA87_DIGEST)
 }
 
+fn cast_slhdsa128f() -> Result<()> {
+    let (public_key, secret_key) = SlhDsaSha2_128f::keygen_derand(&SLHDSA_XI)?;
+    let mut signature = SlhDsaSha2_128fSignature::zeroed();
+    SlhDsaSha2_128f::sign_deterministic(&secret_key, SLHDSA_MESSAGE, &[], &mut signature)?;
+    SlhDsaSha2_128f::verify(&public_key, SLHDSA_MESSAGE, &[], &signature)?;
+    let mut hasher = Sha256::new();
+    hasher.update(public_key.as_bytes())?;
+    hasher.update(secret_key.as_secret_slice())?;
+    hasher.update(signature.as_bytes())?;
+    ensure(hasher.digest()? == SLHDSA128F_DIGEST)
+}
+
+/// Runs the CAST of the hash used by the software integrity test.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::SelfTestFailed`] on a mismatch.
+///
+/// [`ErrorCode::SelfTestFailed`]: pqcore_types::error::ErrorCode::SelfTestFailed
+pub fn integrity_algorithm_self_test() -> Result<()> {
+    cast_sha256()
+}
+
 /// Runs every CAST and reports how many passed.
 ///
 /// # Errors
@@ -295,6 +319,7 @@ pub fn run() -> Result<SelfTestReport> {
         cast_mldsa44()?;
         cast_mldsa65()?;
         cast_mldsa87()?;
+        cast_slhdsa128f()?;
     }
     Ok(SelfTestReport {
         passed: SELF_TEST_COUNT,
@@ -429,4 +454,13 @@ const MLDSA65_DIGEST: [u8; 32] = [
 const MLDSA87_DIGEST: [u8; 32] = [
     0x6E, 0xAA, 0xA0, 0x56, 0x08, 0xCC, 0x16, 0x2E, 0xEF, 0xE2, 0x1D, 0x34, 0x42, 0x3F, 0x28, 0x1E,
     0x62, 0x42, 0xB6, 0xC0, 0x33, 0xE6, 0x17, 0xD1, 0xA1, 0xE0, 0x6A, 0xA0, 0x64, 0xF9, 0xC9, 0xBF,
+];
+
+const SLHDSA_XI: [u8; 48] = [0x11; 48];
+
+const SLHDSA_MESSAGE: &[u8] = b"pqcore slhdsa cast";
+
+const SLHDSA128F_DIGEST: [u8; 32] = [
+    0x07, 0x5A, 0x6D, 0xCB, 0xB0, 0xA3, 0x99, 0x09, 0xC9, 0x66, 0x6E, 0xEA, 0x9B, 0xE7, 0x82, 0x4D,
+    0xDB, 0x93, 0xC5, 0x77, 0xCF, 0x4E, 0x35, 0x8E, 0x7F, 0xF3, 0x2F, 0xDD, 0x95, 0x28, 0x27, 0xA4,
 ];

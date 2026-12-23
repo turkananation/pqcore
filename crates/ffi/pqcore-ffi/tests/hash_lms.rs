@@ -19,7 +19,7 @@ use pqcore_ffi::ffi::{
 };
 use pqcore_ffi::lms::{pqcore_hss_public_key_levels, pqcore_hss_verify, pqcore_lms_verify};
 use pqcore_ffi::types::{
-    PQCORE_ENTROPY_CLASS_TEST_MOCK, PqcoreConstBuffer, PqcoreModule, PqcoreServiceOutput,
+    PQCORE_ENTROPY_CLASS_OS_CSPRNG, PqcoreConstBuffer, PqcoreModule, PqcoreServiceOutput,
 };
 use pqcore_lms::hss::{self, HssSpec, MAX_LEVELS};
 use pqcore_lms::kernel::PortableLmsKernel;
@@ -61,7 +61,7 @@ fn initialized() -> PqcoreModule {
     // SAFETY: `seed` is live for 48 bytes.
     assert!(unsafe { pqcore_module_instantiate_drbg(handle, seed.as_ptr(), 48) }.is_ok());
     assert!(
-        pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_TEST_MOCK, 256).is_ok()
+        pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_OS_CSPRNG, 256).is_ok()
     );
     assert!(pqcore_module_finalize(handle).is_ok());
     handle

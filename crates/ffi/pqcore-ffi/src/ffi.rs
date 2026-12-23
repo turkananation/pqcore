@@ -11,6 +11,7 @@ use pqcore_types::{Entropy, EntropyDeclaration, EntropySourceClass, Result};
 
 use crate::error::{DETAIL_NULL_POINTER, PqcoreError};
 use crate::handle::{self, with_entry};
+use crate::integrity::SectionIntegrityRegion;
 use crate::types::{
     PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_HARDWARE_TRNG, PQCORE_ENTROPY_CLASS_HYBRID,
     PQCORE_ENTROPY_CLASS_OS_CSPRNG, PQCORE_ENTROPY_CLASS_QRNG, PQCORE_ENTROPY_CLASS_TEST_MOCK,
@@ -174,6 +175,18 @@ pub extern "C" fn pqcore_abi_version() -> u32 {
     PQCORE_ABI_VERSION
 }
 
+/// Returns the operating-system process identity.
+fn process_id() -> u64 {
+    u64::from(std::process::id())
+}
+
+/// Creates a module with the platform process probe installed.
+fn create_module() -> Result<PqcoreModule> {
+    let mut module = Module::new();
+    module.set_process_probe(process_id);
+    handle::create(module)
+}
+
 /// Creates a module and writes its handle.
 ///
 /// # Safety
@@ -185,7 +198,7 @@ pub unsafe extern "C" fn pqcore_module_create(out: *mut PqcoreModule) -> PqcoreE
         return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
     }
     // SAFETY: `out` is non-null and valid for one write per the C contract.
-    unsafe { write_result(handle::create(Module::new()), out) }
+    unsafe { write_result(create_module(), out) }
 }
 
 /// Destroys a module handle.
@@ -205,12 +218,7 @@ pub unsafe extern "C" fn pqcore_module_state(handle: PqcoreModule, out: *mut u8)
         return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
     }
     // SAFETY: `out` is non-null and valid for one write per the C contract.
-    unsafe {
-        write_result(
-            with_entry(handle, |entry| Ok(entry.module.state().raw())),
-            out,
-        )
-    }
+    unsafe { write_result(with_entry(handle, |module| Ok(module.state().raw())), out) }
 }
 
 /// Runs the integrity check over a caller-provided image.
@@ -242,15 +250,30 @@ pub unsafe extern "C" fn pqcore_module_integrity_check(
     // caller contract; `[u8; 32]` has alignment one.
     let expected: &[u8; 32] = unsafe { &*expected_digest.cast::<[u8; 32]>() };
     let mut region = SliceIntegrityRegion::new(image, expected);
-    to_c(with_entry(handle, |entry| {
-        entry.module.integrity_check(&mut region)
+    to_c(with_entry(handle, |module| {
+        module.integrity_check(&mut region)
+    }))
+}
+
+/// Runs the integrity check over the module's own image.
+///
+/// The expected digest is embedded at build time, so the caller cannot supply
+/// it. Fails closed when the build did not provision a digest.
+#[unsafe(no_mangle)]
+pub extern "C" fn pqcore_module_integrity_check_embedded(handle: PqcoreModule) -> PqcoreError {
+    let mut region = match SectionIntegrityRegion::own_image() {
+        Ok(region) => region,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    to_c(with_entry(handle, |module| {
+        module.integrity_check(&mut region)
     }))
 }
 
 /// Runs the algorithm self-tests.
 #[unsafe(no_mangle)]
 pub extern "C" fn pqcore_module_self_test(handle: PqcoreModule) -> PqcoreError {
-    to_c(with_entry(handle, |entry| entry.module.run_self_tests()))
+    to_c(with_entry(handle, |module| module.run_self_tests()))
 }
 
 /// Instantiates the DRBG from caller-provided seed material.
@@ -284,15 +307,15 @@ pub unsafe extern "C" fn pqcore_module_instantiate_drbg(
         bytes: material,
         position: 0,
     };
-    to_c(with_entry(handle, |entry| {
-        entry.module.instantiate_drbg(&mut entropy)
+    to_c(with_entry(handle, |module| {
+        module.instantiate_drbg(&mut entropy)
     }))
 }
 
 /// Completes module initialization.
 #[unsafe(no_mangle)]
 pub extern "C" fn pqcore_module_finalize(handle: PqcoreModule) -> PqcoreError {
-    to_c(with_entry(handle, |entry| entry.module.finalize()))
+    to_c(with_entry(handle, |module| module.finalize()))
 }
 
 /// Declares the entropy source used to seed the module DRBG.
@@ -317,8 +340,8 @@ pub extern "C" fn pqcore_module_declare_entropy_source(
         Ok(declaration) => declaration,
         Err(error) => return PqcoreError::from_error(error),
     };
-    to_c(with_entry(handle, |entry| {
-        entry.module.declare_entropy_source(declaration)
+    to_c(with_entry(handle, |module| {
+        module.declare_entropy_source(declaration)
     }))
 }
 
@@ -348,8 +371,8 @@ pub unsafe extern "C" fn pqcore_module_sha256(
         Ok(input) => input,
         Err(error) => return PqcoreError::from_error(error),
     };
-    let result = with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    let result = with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         let mut digest = [0_u8; 32];
         let service = operational.sha256(input, &mut digest)?;
         Ok((PqcoreServiceOutput::from_service(service), digest))
@@ -394,8 +417,8 @@ pub unsafe extern "C" fn pqcore_module_sha3_256(
         Ok(input) => input,
         Err(error) => return PqcoreError::from_error(error),
     };
-    let result = with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    let result = with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         let mut digest = [0_u8; 32];
         let service = operational.sha3_256(input, &mut digest)?;
         Ok((PqcoreServiceOutput::from_service(service), digest))
@@ -439,8 +462,8 @@ pub unsafe extern "C" fn pqcore_module_random_bytes(
         Ok(buffer) => buffer,
         Err(error) => return PqcoreError::from_error(error),
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         operational.random_bytes(buffer)
     }) {
         Ok(service) => {
@@ -483,8 +506,8 @@ pub unsafe extern "C" fn pqcore_module_reseed(
         bytes: material,
         position: 0,
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         operational.reseed(&mut entropy)
     }) {
         Ok(service) => {
@@ -498,8 +521,8 @@ pub unsafe extern "C" fn pqcore_module_reseed(
 /// Zeroizes DRBG state; it can be re-instantiated by `reseed`.
 #[unsafe(no_mangle)]
 pub extern "C" fn pqcore_module_zeroize(handle: PqcoreModule) -> PqcoreError {
-    to_c(with_entry(handle, |entry| {
-        entry.module.zeroize();
+    to_c(with_entry(handle, |module| {
+        module.zeroize();
         Ok(())
     }))
 }
@@ -517,8 +540,8 @@ pub unsafe extern "C" fn pqcore_module_last_error(
     if out.is_null() {
         return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
     }
-    let result = with_entry(handle, |entry| {
-        Ok(match entry.module.error() {
+    let result = with_entry(handle, |module| {
+        Ok(match module.error() {
             Some(error) => PqcoreError::from_error(error),
             None => PqcoreError::OK,
         })

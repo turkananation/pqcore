@@ -10,6 +10,8 @@ pub(crate) const MAX_FORS_TREES: usize = 35;
 pub(crate) const MAX_DIGEST: usize = 49;
 /// Largest hash block (SHA-512).
 pub(crate) const MAX_BLOCK: usize = 128;
+/// Largest FIPS 205 signature (SLH-DSA-SHAKE-256f).
+pub(crate) const MAX_SIGNATURE: usize = 49_856;
 
 /// Returns the sub-slice `bytes[start .. start + length]`.
 pub(crate) fn slice(bytes: &[u8], start: usize, length: usize) -> Option<&[u8]> {

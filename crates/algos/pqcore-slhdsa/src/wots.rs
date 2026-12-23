@@ -4,9 +4,9 @@
 use pqcore_types::error::{Error, Result};
 
 use crate::address::{Address, AddressType};
-use crate::kernel::SlhDsaKernel;
+use crate::kernel::{SlhDsaKernel, WotsChainBatch};
 use crate::params::SlhDsaParams;
-use crate::util::{MAX_N, MAX_WOTS_LEN, base2b, ceil_div, slice, slice_mut, to_bytes};
+use crate::util::{MAX_N, MAX_WOTS_LEN, base2b, ceil_div, slice_mut, to_bytes};
 
 const DETAIL_LENGTH: u32 = 0x01D0;
 const DETAIL_DIGITS: u32 = 0x01D1;
@@ -69,6 +69,7 @@ pub(crate) fn chain<P: SlhDsaParams, K: SlhDsaKernel>(
 }
 
 /// FIPS 205 Algorithm 6: computes a WOTS+ public key into `out`.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn pk_gen<P: SlhDsaParams, K: SlhDsaKernel>(
     kernel: &K,
     sk_seed: &[u8],
@@ -90,8 +91,11 @@ pub(crate) fn pk_gen<P: SlhDsaParams, K: SlhDsaKernel>(
     let mut secret_address = wots_address;
     secret_address.set_type_and_clear(AddressType::WotsPrf);
     secret_address.set_key_pair(key_pair);
-    let mut secret = [0_u8; MAX_N];
-    let mut endpoint = [0_u8; MAX_N];
+    let mut secrets = [0_u8; MAX_WOTS_LEN * MAX_N];
+    let mut chains = [0_u32; MAX_WOTS_LEN];
+    let mut starts = [0_u32; MAX_WOTS_LEN];
+    let mut steps = [0_u32; MAX_WOTS_LEN];
+    let max = w.wrapping_sub(1);
     for index in 0..P::LEN {
         let chain_index = u32::try_from(index).unwrap_or(0);
         secret_address.set_chain(chain_index);
@@ -99,27 +103,37 @@ pub(crate) fn pk_gen<P: SlhDsaParams, K: SlhDsaKernel>(
             pk_seed,
             sk_seed,
             &secret_address,
-            secret.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+            element_mut(&mut secrets, index, n).ok_or(Error::internal(DETAIL_LENGTH))?,
         )?;
-        wots_address.set_type_and_clear(AddressType::WotsHash);
-        wots_address.set_key_pair(key_pair);
-        wots_address.set_chain(chain_index);
-        chain::<P, _>(
-            kernel,
-            secret.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-            0,
-            w.wrapping_sub(1),
-            pk_seed,
-            &wots_address,
-            endpoint
-                .get_mut(..n)
-                .ok_or(Error::internal(DETAIL_LENGTH))?,
-        )?;
-        let target = element_mut(&mut elements, index, n).ok_or(Error::internal(DETAIL_LENGTH))?;
-        target.copy_from_slice(endpoint.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?);
-        pqcore_secret::zeroize_volatile(&mut secret);
-        pqcore_secret::zeroize_volatile(&mut endpoint);
+        if let Some(slot) = chains.get_mut(index) {
+            *slot = chain_index;
+        }
+        if let Some(slot) = starts.get_mut(index) {
+            *slot = 0;
+        }
+        if let Some(slot) = steps.get_mut(index) {
+            *slot = max;
+        }
     }
+    wots_address.set_type_and_clear(AddressType::WotsHash);
+    wots_address.set_key_pair(key_pair);
+    let batched = kernel.wots_chain_batch::<P>(
+        pk_seed,
+        &wots_address,
+        &mut WotsChainBatch {
+            inputs: secrets
+                .get(..elements_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+            chains: chains.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            starts: starts.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            steps: steps.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            outputs: elements
+                .get_mut(..elements_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        },
+    );
+    pqcore_secret::zeroize_volatile(&mut secrets);
+    batched?;
     let mut pk_address = *address;
     pk_address.set_type_and_clear(AddressType::WotsPk);
     pk_address.set_key_pair(key_pair);
@@ -158,62 +172,53 @@ pub(crate) fn sign<P: SlhDsaParams, K: SlhDsaKernel>(
             .get_mut(..P::LEN)
             .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
-    let wots_address = *address;
-    for index in 0..P::LEN {
-        let steps = digits.get(index).copied().unwrap_or(0);
-        sign_chain::<P, _>(kernel, index, steps, sk_seed, pk_seed, &wots_address, out)?;
-    }
-    Ok(())
-}
-
-fn sign_chain<P: SlhDsaParams, K: SlhDsaKernel>(
-    kernel: &K,
-    index: usize,
-    steps: u32,
-    sk_seed: &[u8],
-    pk_seed: &[u8],
-    wots_address: &Address,
-    out: &mut [u8],
-) -> Result<()> {
-    let n = P::N;
-    let key_pair = wots_address.key_pair();
-    let chain_index = u32::try_from(index).unwrap_or(0);
-    let mut secret = [0_u8; MAX_N];
-    let mut secret_address = *wots_address;
+    let key_pair = address.key_pair();
+    let mut secrets = [0_u8; MAX_WOTS_LEN * MAX_N];
+    let mut chains = [0_u32; MAX_WOTS_LEN];
+    let mut starts = [0_u32; MAX_WOTS_LEN];
+    let mut secret_address = *address;
     secret_address.set_type_and_clear(AddressType::WotsPrf);
     secret_address.set_key_pair(key_pair);
-    secret_address.set_chain(chain_index);
-    kernel.prf::<P>(
-        pk_seed,
-        sk_seed,
-        &secret_address,
-        secret.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-    )?;
-    let mut wots_address = *wots_address;
+    for index in 0..P::LEN {
+        let chain_index = u32::try_from(index).unwrap_or(0);
+        secret_address.set_chain(chain_index);
+        kernel.prf::<P>(
+            pk_seed,
+            sk_seed,
+            &secret_address,
+            element_mut(&mut secrets, index, n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        )?;
+        if let Some(slot) = chains.get_mut(index) {
+            *slot = chain_index;
+        }
+        if let Some(slot) = starts.get_mut(index) {
+            *slot = 0;
+        }
+    }
+    let mut wots_address = *address;
     wots_address.set_type_and_clear(AddressType::WotsHash);
     wots_address.set_key_pair(key_pair);
-    wots_address.set_chain(chain_index);
-    let mut element = [0_u8; MAX_N];
-    let result = chain::<P, _>(
-        kernel,
-        secret.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-        0,
-        steps,
+    let result = kernel.wots_chain_batch::<P>(
         pk_seed,
         &wots_address,
-        element.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        &mut WotsChainBatch {
+            inputs: secrets
+                .get(..signature_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+            chains: chains.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            starts: starts.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            steps: digits.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            outputs: out
+                .get_mut(..signature_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        },
     );
-    if result.is_ok()
-        && let Some(target) = element_mut(out, index, n)
-    {
-        target.copy_from_slice(element.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?);
-    }
-    pqcore_secret::zeroize_volatile(&mut secret);
-    pqcore_secret::zeroize_volatile(&mut element);
+    pqcore_secret::zeroize_volatile(&mut secrets);
     result
 }
 
 /// FIPS 205 Algorithm 8: recovers a WOTS+ public key from a signature.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn pk_from_signature<P: SlhDsaParams, K: SlhDsaKernel>(
     kernel: &K,
     signature: &[u8],
@@ -240,31 +245,45 @@ pub(crate) fn pk_from_signature<P: SlhDsaParams, K: SlhDsaKernel>(
     let mut elements = [0_u8; MAX_WOTS_LEN * MAX_N];
     let mut wots_address = *address;
     let key_pair = wots_address.key_pair();
-    let mut element = [0_u8; MAX_N];
+    let mut chains = [0_u32; MAX_WOTS_LEN];
+    let mut starts = [0_u32; MAX_WOTS_LEN];
+    let mut steps = [0_u32; MAX_WOTS_LEN];
+    let max = w.wrapping_sub(1);
     for index in 0..P::LEN {
-        wots_address.set_type_and_clear(AddressType::WotsHash);
-        wots_address.set_key_pair(key_pair);
-        wots_address.set_chain(u32::try_from(index).unwrap_or(0));
         let digit = digits.get(index).copied().unwrap_or(0);
-        chain::<P, _>(
-            kernel,
-            slice(signature, index.wrapping_mul(n), n).ok_or(Error::internal(DETAIL_LENGTH))?,
-            digit,
-            w.wrapping_sub(1).wrapping_sub(digit),
-            pk_seed,
-            &wots_address,
-            element.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-        )?;
-        let target = element_mut(&mut elements, index, n).ok_or(Error::internal(DETAIL_LENGTH))?;
-        target.copy_from_slice(element.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?);
-        pqcore_secret::zeroize_volatile(&mut element);
+        if let Some(slot) = chains.get_mut(index) {
+            *slot = u32::try_from(index).unwrap_or(0);
+        }
+        if let Some(slot) = starts.get_mut(index) {
+            *slot = digit;
+        }
+        if let Some(slot) = steps.get_mut(index) {
+            *slot = max.wrapping_sub(digit);
+        }
     }
-    let mut pk_address = *address;
-    pk_address.set_type_and_clear(AddressType::WotsPk);
-    pk_address.set_key_pair(key_pair);
     let elements_length = P::LEN
         .checked_mul(n)
         .ok_or(Error::overflow(DETAIL_LENGTH))?;
+    wots_address.set_type_and_clear(AddressType::WotsHash);
+    wots_address.set_key_pair(key_pair);
+    kernel.wots_chain_batch::<P>(
+        pk_seed,
+        &wots_address,
+        &mut WotsChainBatch {
+            inputs: signature
+                .get(..elements_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+            chains: chains.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            starts: starts.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            steps: steps.get(..P::LEN).ok_or(Error::internal(DETAIL_LENGTH))?,
+            outputs: elements
+                .get_mut(..elements_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        },
+    )?;
+    let mut pk_address = *address;
+    pk_address.set_type_and_clear(AddressType::WotsPk);
+    pk_address.set_key_pair(key_pair);
     let result = kernel.t::<P>(
         pk_seed,
         &pk_address,

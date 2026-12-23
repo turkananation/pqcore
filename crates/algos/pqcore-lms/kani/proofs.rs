@@ -41,6 +41,7 @@ fn lmots_checksum_no_overflow() {
 }
 
 // REQ: PQC-ALG-004
+#[cfg(feature = "signing")]
 #[kani::proof]
 #[kani::unwind(4)]
 fn level_counter_never_wraps() {

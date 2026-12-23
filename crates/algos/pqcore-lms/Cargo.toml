@@ -16,8 +16,13 @@ description = "LMS/HSS (SP 800-208) verification plugin scaffold for PQCore."
 name = "pqcore_lms"
 path = "src/lib.rs"
 
+[features]
+# Enables stateful HSS signing (`state`). Verification and the LMS/HSS
+# primitives stay available without it.
+signing = ["dep:pqcore-abi"]
+
 [dependencies]
-pqcore-abi.workspace = true
+pqcore-abi = { workspace = true, optional = true }
 pqcore-ct.workspace = true
 pqcore-hash.workspace = true
 pqcore-secret.workspace = true

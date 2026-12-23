@@ -81,7 +81,7 @@ int main(void) {
     assert(error.code == PQCORE_OK);
     assert(random_service.written == 32);
 
-    error = pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_TEST_MOCK, 256);
+    error = pqcore_module_declare_entropy_source(handle, PQCORE_ENTROPY_CLASS_OS_CSPRNG, 256);
     assert(error.code == PQCORE_OK);
 
     uint8_t kem_ek[PQCORE_MLKEM512_ENCAPSULATION_KEY_BYTES];

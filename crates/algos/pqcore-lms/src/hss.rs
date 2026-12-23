@@ -7,10 +7,12 @@
 use pqcore_types::error::{Error, Result};
 use pqcore_types::traits::Rbg;
 
+use crate::hash::MAX_N;
 use crate::kernel::LmsKernel;
 use crate::lms::{self, encode_public_key, spec_from_typecodes, tree_params};
 use crate::params::LmsSpec;
 use crate::util::{put, slice, u32_be};
+use pqcore_secret::SecretBytes;
 
 /// Maximum HSS levels (RFC 8554 Section 6).
 pub const MAX_LEVELS: usize = 8;
@@ -216,7 +218,12 @@ pub fn verify<K: LmsKernel>(
 /// `index[l]` is the reserved leaf at level `l`; the tree at level `l` is
 /// selected by the mixed-radix prefix of the lower indices. The caller MUST
 /// make the reservation durable before calling this function (see
-/// [`crate::state`]).
+/// `state`).
+///
+/// This is the stateless primitive: it re-signs every level on every call.
+/// Each index vector must be used at most once. Use `state::HssSigner` for
+/// stateful signing, which caches each parent signature and derives a distinct
+/// child tree per parent leaf.
 ///
 /// # Errors
 ///
@@ -436,6 +443,576 @@ pub fn same_root(left: &[u8], right: &[u8]) -> bool {
 /// Fails with an authentication error.
 pub fn authentication_error() -> Error {
     Error::new(pqcore_types::ErrorCode::AuthenticationFailed, DETAIL_AUTH)
+}
+
+/// Domain separation for the HSS v2 child-seed derivation.
+pub const D_CHILD_SEED: &[u8] = b"PQCore-HSS-v2-child-seed";
+/// Domain separation for the HSS v2 child-identifier derivation.
+pub const D_CHILD_ID: &[u8] = b"PQCore-HSS-v2-child-id";
+
+/// Offset of the index prefix inside one cache entry.
+const CACHE_PREFIX_OFFSET: usize = 0;
+/// Offset of the child public key inside one cache entry.
+const CACHE_PUBLIC_OFFSET: usize = 32;
+/// Offset of the parent randomizer `C` inside one cache entry.
+const CACHE_RANDOMIZER_OFFSET: usize = CACHE_PUBLIC_OFFSET + MAX_LMS_PUBLIC_KEY;
+/// Offset of the signature commitment inside one cache entry.
+const CACHE_COMMITMENT_OFFSET: usize = CACHE_RANDOMIZER_OFFSET + 32;
+
+/// One cached parent entry: index prefix, child public key, `C`, commitment.
+///
+/// The prefix is `index[0..=level]` big-endian. It binds the entry to the exact
+/// parent key and child tree. `C` is the randomizer that was used for the one
+/// parent signature over this child key; it is persisted and never regenerated,
+/// so the parent OTS key always signs the same digest. The commitment is
+/// SHA-256 of the encoded parent signature and detects a faulty recomputation.
+pub const CACHE_ENTRY_BYTES: usize = CACHE_COMMITMENT_OFFSET + 32;
+/// Cache bytes for every parent level of a hierarchy.
+pub const MAX_CACHE_BYTES: usize = (MAX_LEVELS - 1) * CACHE_ENTRY_BYTES;
+
+/// Returns `index[0..=level]` as 32 big-endian bytes.
+fn prefix_bytes(index: &[u32; MAX_LEVELS], level: usize) -> [u8; 32] {
+    let mut prefix = [0_u8; 32];
+    let (words, _) = prefix.as_chunks_mut::<4>();
+    for (position, slot) in words.iter_mut().enumerate() {
+        if position > level {
+            break;
+        }
+        let value = index.get(position).copied().unwrap_or(0);
+        slot.copy_from_slice(&value.to_be_bytes());
+    }
+    prefix
+}
+
+/// Borrowed fields of one cache entry.
+struct CacheEntry<'a> {
+    prefix: &'a [u8],
+    public: &'a [u8],
+    randomizer: &'a [u8],
+    commitment: &'a [u8],
+}
+
+/// Returns the cache entry for `level`.
+fn cache_entry(cache: &[u8], level: usize) -> Result<CacheEntry<'_>> {
+    let start = level
+        .checked_mul(CACHE_ENTRY_BYTES)
+        .ok_or(Error::overflow(DETAIL_LENGTH))?;
+    let entry =
+        slice(cache, start, CACHE_ENTRY_BYTES).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+    Ok(CacheEntry {
+        prefix: entry
+            .get(CACHE_PREFIX_OFFSET..CACHE_PUBLIC_OFFSET)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+        public: entry
+            .get(CACHE_PUBLIC_OFFSET..CACHE_RANDOMIZER_OFFSET)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+        randomizer: entry
+            .get(CACHE_RANDOMIZER_OFFSET..CACHE_COMMITMENT_OFFSET)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+        commitment: entry
+            .get(CACHE_COMMITMENT_OFFSET..)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    })
+}
+
+/// SHA-256 commitment to an encoded parent signature.
+fn commitment(signature: &[u8]) -> Result<[u8; 32]> {
+    let mut hasher = pqcore_hash::Sha256::new();
+    hasher.update(signature)?;
+    hasher.digest()
+}
+
+/// Returns whether a cache entry carries a signature commitment.
+///
+/// An unwritten entry is all zeros, including its index prefix for the very
+/// first index, so the prefix alone cannot distinguish "valid for [0]" from
+/// "empty".
+fn cache_entry_valid(cached_commitment: &[u8]) -> bool {
+    cached_commitment.iter().any(|byte| *byte != 0)
+}
+
+/// Derives `n` bytes of domain-separated child material.
+fn derive_bytes(
+    hash: crate::params::LmsHash,
+    domain: &[u8],
+    parent_id: &[u8; 16],
+    parent_seed: &[u8],
+    parent_level: u32,
+    parent_leaf: u32,
+    out: &mut [u8],
+) -> Result<()> {
+    let n = hash.n();
+    if parent_seed.len() != n || out.is_empty() || out.len() > n {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    let mut wide = [0_u8; MAX_N];
+    {
+        let mut hasher = crate::hash::Hasher::new(hash)?;
+        hasher.update(domain)?;
+        hasher.update(parent_seed)?;
+        hasher.update(parent_id)?;
+        hasher.update(&parent_level.to_be_bytes())?;
+        hasher.update(&parent_leaf.to_be_bytes())?;
+        hasher.finish(wide.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?)?;
+    }
+    out.copy_from_slice(
+        wide.get(..out.len())
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    );
+    pqcore_secret::zeroize_volatile(&mut wide);
+    Ok(())
+}
+
+/// Derives a child tree's identifier and seed from its parent.
+///
+/// The derivation binds the parent identifier, seed, level, and leaf, so each
+/// parent leaf selects a distinct child tree at every level.
+///
+/// # Errors
+///
+/// Rejects a parent seed whose length is not the hash's `n`.
+pub fn derive_child(
+    hash: crate::params::LmsHash,
+    parent_id: &[u8; 16],
+    parent_seed: &[u8],
+    parent_level: u32,
+    parent_leaf: u32,
+) -> Result<([u8; 16], [u8; 32])> {
+    let mut id = [0_u8; 16];
+    derive_bytes(
+        hash,
+        D_CHILD_ID,
+        parent_id,
+        parent_seed,
+        parent_level,
+        parent_leaf,
+        &mut id,
+    )?;
+    let mut seed = [0_u8; 32];
+    derive_bytes(
+        hash,
+        D_CHILD_SEED,
+        parent_id,
+        parent_seed,
+        parent_level,
+        parent_leaf,
+        &mut seed,
+    )?;
+    Ok((id, seed))
+}
+
+/// Per-level LMS identifiers and seeds derived for one HSS index vector.
+pub struct HssKeys {
+    ids: [[u8; 16]; MAX_LEVELS],
+    seeds: [SecretBytes<32>; MAX_LEVELS],
+    levels: usize,
+}
+
+impl HssKeys {
+    /// Derives every level's identifier and seed from the root material.
+    ///
+    /// Level `l + 1` comes from level `l`'s seed, identifier, and reserved
+    /// leaf, so the bottom tree depends on the whole parent prefix.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a seed shorter than the hash's `n` or a bad index.
+    #[allow(clippy::too_many_lines)]
+    pub fn derive(
+        spec: &HssSpec,
+        root_id: &[u8; 16],
+        root_seed: &[u8],
+        index: &[u32; MAX_LEVELS],
+    ) -> Result<Self> {
+        let levels = spec.levels();
+        if levels == 0 || levels > MAX_LEVELS {
+            return Err(Error::invalid_argument(DETAIL_LEVELS));
+        }
+        let hash = spec.level(0)?.ots.hash();
+        let n = hash.n();
+        if root_seed.len() < n {
+            return Err(Error::invalid_length(DETAIL_LENGTH));
+        }
+        let mut keys = Self {
+            ids: [[0_u8; 16]; MAX_LEVELS],
+            seeds: [const { SecretBytes::zeroed() }; MAX_LEVELS],
+            levels,
+        };
+        if let Some(slot) = keys.ids.get_mut(0) {
+            *slot = *root_id;
+        }
+        let mut seed = [0_u8; 32];
+        seed.get_mut(..n)
+            .ok_or(Error::internal(DETAIL_LENGTH))?
+            .copy_from_slice(root_seed.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?);
+        if let Some(slot) = keys.seeds.get_mut(0) {
+            *slot = SecretBytes::from_array(seed);
+        }
+        pqcore_secret::zeroize_volatile(&mut seed);
+        for level in 1..levels {
+            let parent_id = keys
+                .ids
+                .get(level.wrapping_sub(1))
+                .copied()
+                .ok_or(Error::internal(DETAIL_LEVELS))?;
+            let mut parent_seed = [0_u8; 32];
+            parent_seed
+                .get_mut(..n)
+                .ok_or(Error::internal(DETAIL_LENGTH))?
+                .copy_from_slice(
+                    keys.seeds
+                        .get(level.wrapping_sub(1))
+                        .ok_or(Error::internal(DETAIL_LEVELS))?
+                        .as_secret_slice()
+                        .get(..n)
+                        .ok_or(Error::internal(DETAIL_LENGTH))?,
+                );
+            let leaf = index.get(level.wrapping_sub(1)).copied().unwrap_or(0);
+            let parent_level =
+                u32::try_from(level.wrapping_sub(1)).map_err(|_| Error::internal(DETAIL_LEVELS))?;
+            let (id, child_seed) = derive_child(
+                hash,
+                &parent_id,
+                parent_seed.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+                parent_level,
+                leaf,
+            )?;
+            pqcore_secret::zeroize_volatile(&mut parent_seed);
+            if let Some(slot) = keys.ids.get_mut(level) {
+                *slot = id;
+            }
+            if let Some(slot) = keys.seeds.get_mut(level) {
+                *slot = SecretBytes::from_array(child_seed);
+            }
+        }
+        Ok(keys)
+    }
+
+    /// Number of levels.
+    pub const fn levels(&self) -> usize {
+        self.levels
+    }
+
+    /// Identifier `I` for `level`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a level at or beyond `L`.
+    pub fn id(&self, level: usize) -> Result<&[u8; 16]> {
+        if level >= self.levels {
+            return Err(Error::invalid_argument(DETAIL_LEVELS));
+        }
+        self.ids.get(level).ok_or(Error::internal(DETAIL_LEVELS))
+    }
+
+    /// Seed for `level`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a level at or beyond `L`.
+    pub fn seed(&self, level: usize) -> Result<&[u8]> {
+        if level >= self.levels {
+            return Err(Error::invalid_argument(DETAIL_LEVELS));
+        }
+        self.seeds
+            .get(level)
+            .map(SecretBytes::as_secret_slice)
+            .ok_or(Error::internal(DETAIL_LEVELS))
+    }
+}
+
+/// Writes the encoded public key of the tree at `level + 1`.
+fn child_public_key<K: LmsKernel>(
+    kernel: &K,
+    spec: &HssSpec,
+    keys: &HssKeys,
+    level: usize,
+    out: &mut [u8],
+) -> Result<usize> {
+    let next_level = level.checked_add(1).ok_or(Error::overflow(DETAIL_LEVELS))?;
+    let next = spec.level(next_level)?;
+    let length = tree_params(next).public_key_bytes();
+    let target = out
+        .get_mut(..length)
+        .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+    encode_public_key(
+        kernel,
+        next,
+        keys.id(next_level)?,
+        keys.seed(next_level)?,
+        target,
+    )?;
+    Ok(length)
+}
+
+/// Fills the parent-signature cache for `index`, signing only changed entries.
+///
+/// `previous` is the cache of the reserved index. An entry is reused when its
+/// stored index prefix equals `index[0..=level]`, so one parent OTS key is
+/// signed at most once per leaf and no tree is recomputed for a reused entry.
+///
+/// # Errors
+///
+/// Rejects wrong cache lengths, an index outside a tree, or hash failures.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn prepare_cache<K: LmsKernel, R: Rbg>(
+    kernel: &K,
+    spec: &HssSpec,
+    keys: &HssKeys,
+    index: &[u32; MAX_LEVELS],
+    previous: &[u8],
+    rbg: &mut R,
+    out: &mut [u8],
+) -> Result<()> {
+    if out.len() != MAX_CACHE_BYTES || (!previous.is_empty() && previous.len() != MAX_CACHE_BYTES) {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    if previous.is_empty() {
+        for byte in out.iter_mut() {
+            *byte = 0;
+        }
+    } else {
+        out.copy_from_slice(previous);
+    }
+    for level in 0..spec.levels().saturating_sub(1) {
+        let current = spec.level(level)?;
+        let leaf = index.get(level).copied().unwrap_or(0);
+        if u64::from(leaf) >= 1_u64.checked_shl(current.height).unwrap_or(0) {
+            return Err(Error::out_of_range(DETAIL_LEVELS));
+        }
+        let prefix = prefix_bytes(index, level);
+        let old = cache_entry(out, level)?;
+        if old.prefix == prefix && cache_entry_valid(old.commitment) {
+            continue;
+        }
+        let mut child = [0_u8; MAX_LMS_PUBLIC_KEY];
+        let public_length = child_public_key(kernel, spec, keys, level, &mut child)?;
+        let mut randomizer = [0_u8; 32];
+        rbg.fill(
+            randomizer
+                .get_mut(..current.ots.n())
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        )?;
+        let signature_length = tree_params(current).signature_bytes();
+        let mut signature = [0_u8; MAX_LMS_SIGNATURE];
+        lms::sign(
+            kernel,
+            current,
+            keys.id(level)?,
+            keys.seed(level)?,
+            leaf,
+            randomizer
+                .get(..current.ots.n())
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+            child
+                .get(..public_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+            signature
+                .get_mut(..signature_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        )?;
+        let tag = commitment(
+            signature
+                .get(..signature_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        )?;
+        let mut entry = [0_u8; CACHE_ENTRY_BYTES];
+        put(&mut entry, CACHE_PREFIX_OFFSET, &prefix);
+        put(
+            &mut entry,
+            CACHE_PUBLIC_OFFSET,
+            child
+                .get(..public_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        );
+        put(
+            &mut entry,
+            CACHE_RANDOMIZER_OFFSET,
+            randomizer
+                .get(..current.ots.n())
+                .ok_or(Error::internal(DETAIL_LENGTH))?,
+        );
+        put(&mut entry, CACHE_COMMITMENT_OFFSET, &tag);
+        pqcore_secret::zeroize_volatile(&mut randomizer);
+        pqcore_secret::zeroize_volatile(&mut signature);
+        let start = level
+            .checked_mul(CACHE_ENTRY_BYTES)
+            .ok_or(Error::overflow(DETAIL_LENGTH))?;
+        let target = out
+            .get_mut(
+                start
+                    ..start
+                        .checked_add(CACHE_ENTRY_BYTES)
+                        .ok_or(Error::overflow(DETAIL_LENGTH))?,
+            )
+            .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+        target.copy_from_slice(&entry);
+        pqcore_secret::zeroize_volatile(&mut entry);
+    }
+    Ok(())
+}
+
+/// Checks that every cached parent entry belongs to `index`.
+///
+/// The journal tag already authenticates the bytes; this catches a cache that
+/// is authentic but stale (for example a restored older journal record).
+///
+/// # Errors
+///
+/// Fails closed when an entry's index prefix does not match `index`.
+pub fn check_cache(levels: usize, index: &[u32; MAX_LEVELS], cache: &[u8]) -> Result<()> {
+    if cache.len() != MAX_CACHE_BYTES || !(1..=MAX_LEVELS).contains(&levels) {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    for level in 0..levels.saturating_sub(1) {
+        let prefix = prefix_bytes(index, level);
+        let cached = cache_entry(cache, level)?;
+        if cached.prefix != prefix || !cache_entry_valid(cached.commitment) {
+            return Err(Error::new(
+                pqcore_types::ErrorCode::IntegrityFailed,
+                DETAIL_AUTH,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Signs one HSS message using cached parent signatures.
+///
+/// Only the bottom tree runs LM-OTS signing; every parent level copies the
+/// cached signature and child public key after checking the cached index
+/// prefix. A mismatch fails closed instead of re-signing.
+///
+/// # Errors
+///
+/// Rejects wrong lengths, an index outside a tree, a stale cache, or hash
+/// failures.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn sign_with_cache<K: LmsKernel, R: Rbg>(
+    kernel: &K,
+    spec: &HssSpec,
+    keys: &HssKeys,
+    index: &[u32; MAX_LEVELS],
+    cache: &[u8],
+    rbg: &mut R,
+    message: &[u8],
+    bottom_auth: Option<&[u8]>,
+    out: &mut [u8],
+) -> Result<usize> {
+    let levels = spec.levels();
+    if cache.len() != MAX_CACHE_BYTES {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    let header = u32::try_from(levels.wrapping_sub(1))
+        .map_err(|_| Error::invalid_argument(DETAIL_LEVELS))?;
+    put(out, 0, &header.to_be_bytes());
+    let mut offset = 4_usize;
+    for level in 0..levels {
+        let current = spec.level(level)?;
+        let leaf = index.get(level).copied().unwrap_or(0);
+        if u64::from(leaf) >= 1_u64.checked_shl(current.height).unwrap_or(0) {
+            return Err(Error::out_of_range(DETAIL_LEVELS));
+        }
+        let signature_length = tree_params(current).signature_bytes();
+        let next_offset = offset
+            .checked_add(signature_length)
+            .ok_or(Error::overflow(DETAIL_LENGTH))?;
+        let target = out
+            .get_mut(offset..next_offset)
+            .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
+        let mut child = [0_u8; MAX_LMS_PUBLIC_KEY];
+        let mut public_length = 0_usize;
+        if level.wrapping_add(1) == levels {
+            let mut randomizer = [0_u8; 32];
+            rbg.fill(
+                randomizer
+                    .get_mut(..current.ots.n())
+                    .ok_or(Error::internal(DETAIL_LENGTH))?,
+            )?;
+            lms::sign_with_auth(
+                kernel,
+                current,
+                keys.id(level)?,
+                keys.seed(level)?,
+                leaf,
+                randomizer
+                    .get(..current.ots.n())
+                    .ok_or(Error::internal(DETAIL_LENGTH))?,
+                message,
+                bottom_auth,
+                target,
+            )?;
+            pqcore_secret::zeroize_volatile(&mut randomizer);
+        } else {
+            let prefix = prefix_bytes(index, level);
+            let cached = cache_entry(cache, level)?;
+            if cached.prefix != prefix || !cache_entry_valid(cached.commitment) {
+                return Err(Error::new(
+                    pqcore_types::ErrorCode::IntegrityFailed,
+                    DETAIL_AUTH,
+                ));
+            }
+            let next = spec.level(level.wrapping_add(1))?;
+            public_length = tree_params(next).public_key_bytes();
+            let child_public = cached
+                .public
+                .get(..public_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?;
+            let mut signature = [0_u8; MAX_LMS_SIGNATURE];
+            lms::sign(
+                kernel,
+                current,
+                keys.id(level)?,
+                keys.seed(level)?,
+                leaf,
+                cached
+                    .randomizer
+                    .get(..current.ots.n())
+                    .ok_or(Error::internal(DETAIL_LENGTH))?,
+                child_public,
+                signature
+                    .get_mut(..signature_length)
+                    .ok_or(Error::internal(DETAIL_LENGTH))?,
+            )?;
+            let tag = commitment(
+                signature
+                    .get(..signature_length)
+                    .ok_or(Error::internal(DETAIL_LENGTH))?,
+            )?;
+            let verified = pqcore_ct::eq_bytes(&tag, cached.commitment);
+            if !verified {
+                pqcore_secret::zeroize_volatile(&mut signature);
+                return Err(Error::new(
+                    pqcore_types::ErrorCode::IntegrityFailed,
+                    DETAIL_PARAMS,
+                ));
+            }
+            target.copy_from_slice(
+                signature
+                    .get(..signature_length)
+                    .ok_or(Error::internal(DETAIL_LENGTH))?,
+            );
+            pqcore_secret::zeroize_volatile(&mut signature);
+            child
+                .get_mut(..public_length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?
+                .copy_from_slice(child_public);
+        }
+        offset = next_offset;
+        if level.wrapping_add(1) < levels {
+            put(
+                out,
+                offset,
+                child
+                    .get(..public_length)
+                    .ok_or(Error::internal(DETAIL_LENGTH))?,
+            );
+            offset = offset
+                .checked_add(public_length)
+                .ok_or(Error::overflow(DETAIL_LENGTH))?;
+        }
+    }
+    Ok(offset)
 }
 
 #[cfg(test)]

@@ -11,7 +11,11 @@ cd "$root"
 # removed.
 hash_budget="${PQCORE_HASH_TEXT_BUDGET_BYTES:-38912}"
 math_budget="${PQCORE_MATH_TEXT_BUDGET_BYTES:-8192}"
-module_budget="${PQCORE_MODULE_TEXT_BUDGET_BYTES:-40960}"
+# Raised from 40960 B to 65536 B when the owner-approved SLH-DSA ABI expansion
+# wired all twelve FIPS 205 parameter sets into pqcore-module: measured
+# 60898 B for riscv32imac. It stays a hard cap (about 4.5 KiB of headroom), not
+# a target; see docs/HANDOVER_REMEDIATION.md.
+module_budget="${PQCORE_MODULE_TEXT_BUDGET_BYTES:-65536}"
 drbg_budget="${PQCORE_DRBG_TEXT_BUDGET_BYTES:-4096}"
 mlkem_budget="${PQCORE_MLKEM_TEXT_BUDGET_BYTES:-20480}"
 entropy_budget="${PQCORE_ENTROPY_TEXT_BUDGET_BYTES:-4096}"

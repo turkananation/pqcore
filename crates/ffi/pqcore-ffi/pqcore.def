@@ -31,6 +31,7 @@ EXPORTS
     pqcore_module_finalize
     pqcore_module_instantiate_drbg
     pqcore_module_integrity_check
+    pqcore_module_integrity_check_embedded
     pqcore_module_last_error
     pqcore_module_random_bytes
     pqcore_module_reseed
@@ -39,3 +40,41 @@ EXPORTS
     pqcore_module_sha3_256
     pqcore_module_state
     pqcore_module_zeroize
+    pqcore_slhdsa128f_hash_sign
+    pqcore_slhdsa128f_hash_verify
+    pqcore_slhdsa128f_keygen
+    pqcore_slhdsa128f_sign
+    pqcore_slhdsa128f_verify
+    pqcore_slhdsa128s_keygen
+    pqcore_slhdsa128s_sign
+    pqcore_slhdsa128s_verify
+    pqcore_slhdsa192f_keygen
+    pqcore_slhdsa192f_sign
+    pqcore_slhdsa192f_verify
+    pqcore_slhdsa192s_keygen
+    pqcore_slhdsa192s_sign
+    pqcore_slhdsa192s_verify
+    pqcore_slhdsa256f_keygen
+    pqcore_slhdsa256f_sign
+    pqcore_slhdsa256f_verify
+    pqcore_slhdsa256s_keygen
+    pqcore_slhdsa256s_sign
+    pqcore_slhdsa256s_verify
+    pqcore_slhdsa_shake128f_keygen
+    pqcore_slhdsa_shake128f_sign
+    pqcore_slhdsa_shake128f_verify
+    pqcore_slhdsa_shake128s_keygen
+    pqcore_slhdsa_shake128s_sign
+    pqcore_slhdsa_shake128s_verify
+    pqcore_slhdsa_shake192f_keygen
+    pqcore_slhdsa_shake192f_sign
+    pqcore_slhdsa_shake192f_verify
+    pqcore_slhdsa_shake192s_keygen
+    pqcore_slhdsa_shake192s_sign
+    pqcore_slhdsa_shake192s_verify
+    pqcore_slhdsa_shake256f_keygen
+    pqcore_slhdsa_shake256f_sign
+    pqcore_slhdsa_shake256f_verify
+    pqcore_slhdsa_shake256s_keygen
+    pqcore_slhdsa_shake256s_sign
+    pqcore_slhdsa_shake256s_verify

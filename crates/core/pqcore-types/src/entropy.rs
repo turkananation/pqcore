@@ -82,7 +82,14 @@ impl EntropyDeclaration {
     }
 
     /// Returns whether the claim reaches the key-generation minimum.
+    ///
+    /// A [`EntropySourceClass::TestMock`] source is refused unless the
+    /// `test-entropy` feature is enabled, so a production build cannot generate
+    /// keys from a deterministic mock. The C ABI constant stays available.
     pub const fn is_sufficient_for_keygen(self) -> bool {
+        if matches!(self.class, EntropySourceClass::TestMock) && !cfg!(feature = "test-entropy") {
+            return false;
+        }
         self.assessed_min_entropy_bits >= MIN_KEYGEN_ENTROPY_BITS
     }
 }

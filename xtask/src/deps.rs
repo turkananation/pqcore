@@ -198,6 +198,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "pqcore-module",
             "pqcore-abi",
             "pqcore-secret",
+            "pqcore-hash",
             "pqcore-lms",
         ],
     ),

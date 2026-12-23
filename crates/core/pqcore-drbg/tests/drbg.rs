@@ -136,10 +136,35 @@ fn zeroize_requires_reinstantiation() -> Result<()> {
     Ok(())
 }
 
+// REQ: PQC-FIPS-009
+#[test]
+fn process_change_fails_closed() -> Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static PROCESS: AtomicU64 = AtomicU64::new(1);
+    fn probe() -> u64 {
+        PROCESS.load(Ordering::SeqCst)
+    }
+
+    let mut drbg = HmacDrbg::new();
+    drbg.set_process_probe(probe);
+    drbg.instantiate(&entropy(), &nonce(), &[])?;
+    let mut output = [0_u8; 32];
+    drbg.generate(&mut output, &[])?;
+
+    // A forked child shares the state but not the identity: fail closed.
+    PROCESS.store(2, Ordering::SeqCst);
+    let mut after = [0x5A_u8; 32];
+    assert!(drbg.generate(&mut after, &[]).is_err());
+    assert!(after.iter().all(|byte| *byte == 0));
+    assert!(drbg.reseed(&entropy(), &[]).is_err());
+    PROCESS.store(1, Ordering::SeqCst);
+    Ok(())
+}
+
 struct FixedEntropy {
     byte: u8,
 }
-
 impl EntropySource for FixedEntropy {
     fn fill(&mut self, out: &mut [u8]) -> Result<()> {
         out.fill(self.byte);

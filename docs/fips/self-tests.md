@@ -37,6 +37,7 @@
 | CAST-18 | ML-DSA-44 | Dart `pqcrypto` first pure KAT record; SHA-256 over `pk \|\| sk \|\| sig` |
 | CAST-19 | ML-DSA-65 | same construction |
 | CAST-20 | ML-DSA-87 | same construction |
+| CAST-21 | SLH-DSA-SHA2-128f | fixed `xi`, deterministic sign of a fixed message; SHA-256 over `pk \|\| sk \|\| sig` |
 
 Every expected value was independently produced with Python `hashlib`/`hmac`
 and is embedded in `crates/module/pqcore-module/src/self_test.rs` (see the source for

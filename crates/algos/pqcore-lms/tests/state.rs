@@ -5,6 +5,7 @@
 //! The ledger records every released signature's reserved index; no index may
 //! ever appear twice, and a failed reservation never releases a signature.
 
+#![cfg(feature = "signing")]
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -132,22 +133,14 @@ fn small_spec(levels: usize, height: u32) -> HssSpec {
     HssSpec::new(list.get(..levels).unwrap_or(&[level])).expect("small HSS spec")
 }
 
-fn ids() -> [[u8; 16]; MAX_LEVELS] {
-    let mut ids = [[0_u8; 16]; MAX_LEVELS];
-    for (index, id) in ids.iter_mut().enumerate() {
-        if let Some(first) = id.first_mut() {
-            *first = u8::try_from(index).unwrap_or(0).wrapping_add(1);
-        }
-    }
-    ids
+fn root_id() -> [u8; 16] {
+    let mut id = [0_u8; 16];
+    id[0] = 1;
+    id
 }
 
-fn seeds() -> [SecretBytes<32>; MAX_LEVELS] {
-    let mut seeds = [const { SecretBytes::zeroed() }; MAX_LEVELS];
-    for (index, seed) in seeds.iter_mut().enumerate() {
-        *seed = SecretBytes::from_array([u8::try_from(index).unwrap_or(0).wrapping_add(0x40); 32]);
-    }
-    seeds
+fn root_seed() -> SecretBytes<32> {
+    SecretBytes::from_array([0x40; 32])
 }
 
 const KEY_ID: [u8; 32] = [0xA5; 32];
@@ -180,8 +173,8 @@ fn provision(store: MemoryStore, spec: HssSpec) -> HssSigner<MemoryStore, Counti
         store,
         CountingRbg(0),
         spec,
-        ids(),
-        seeds(),
+        &root_id(),
+        root_seed(),
         &KEY_ID,
         &DEVICE_KEY,
         binding(),
@@ -194,8 +187,8 @@ fn reopen(store: MemoryStore, spec: HssSpec) -> Result<HssSigner<MemoryStore, Co
         store,
         CountingRbg(0),
         spec,
-        ids(),
-        seeds(),
+        &root_id(),
+        root_seed(),
         &KEY_ID,
         &DEVICE_KEY,
         binding(),
@@ -318,10 +311,17 @@ fn second_writer_is_rejected() {
         let bytes = store.snapshot();
         let record = pqcore_lms::state::StateRecord::decode(&bytes, &DEVICE_KEY).expect("decode");
         let bottom = spec.level(0).expect("level");
+        let keys = pqcore_lms::hss::HssKeys::derive(
+            &spec,
+            &root_id(),
+            root_seed().as_secret_slice(),
+            &[0_u32; MAX_LEVELS],
+        )
+        .expect("derived keys");
         let mut traversal = pqcore_lms::traversal::LmsTraversal::new(
             bottom,
-            &ids()[0],
-            seeds()[0].as_secret_slice(),
+            keys.id(0).expect("bottom id"),
+            keys.seed(0).expect("bottom seed"),
         );
         traversal.configure(0, 0).expect("configure");
         let mut expected = [0_u8; 800];
@@ -357,13 +357,43 @@ fn copied_state_is_detected() {
         copied,
         CountingRbg(0),
         spec,
-        ids(),
-        seeds(),
+        &root_id(),
+        root_seed(),
         &KEY_ID,
         &[0x00; 32],
         binding(),
     );
     assert!(wrong_device.is_err(), "state tag must bind the device key");
+}
+
+// REQ: PQC-ALG-004
+#[test]
+fn restored_snapshot_reopens_but_the_counter_blocks_signing() {
+    let spec = small_spec(1, 2);
+    let store = MemoryStore::new(FaultMode::None);
+    let mut signer = provision(store.shared(), spec);
+    let snapshot = store.snapshot();
+    let mut ledger = BTreeSet::new();
+    sign_once(&mut signer, &mut ledger, "before snapshot").expect("signature");
+
+    // An attacker restores the older authentic record.
+    store.restore(&snapshot);
+    let mut restored = reopen(store.shared(), spec).expect("an authentic older record opens");
+    assert_eq!(restored.generation(), 0);
+
+    // The external authority is still at generation 1, so its next token does
+    // not match the rolled-back journal.
+    let mut authority = ReservationAuthority::provision(key_handle(), EPOCH).expect("authority");
+    authority
+        .restore(ReservationSnapshot::new(EPOCH, 1).expect("snapshot"))
+        .expect("restore");
+    let request = authority.request().expect("request");
+    let token = authority.reserve(request).expect("reserve");
+    assert!(
+        restored.reserve(&token).is_err(),
+        "the monotonic authority counter must block a rolled-back journal"
+    );
+    assert_eq!(restored.generation(), 0, "a rejected token never advances");
 }
 
 // REQ: PQC-ALG-004

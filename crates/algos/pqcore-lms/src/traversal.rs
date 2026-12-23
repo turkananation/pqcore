@@ -44,6 +44,30 @@ impl LmsTraversal {
         }
     }
 
+    /// Rebinds the traversal to a tree identifier and seed.
+    ///
+    /// The materialized cache is discarded when either value changes, so a
+    /// changed bottom tree is always derived from the new key material.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a seed that is not exactly 32 bytes.
+    pub fn rekey(&mut self, id: &[u8; 16], seed: &[u8]) -> Result<()> {
+        let mut array = [0_u8; 32];
+        if seed.len() != array.len() {
+            return Err(Error::invalid_length(DETAIL_STATE));
+        }
+        array.copy_from_slice(seed);
+        let same = self.id == *id && pqcore_ct::eq_bytes(self.seed.as_secret_slice(), &array);
+        if !same {
+            self.id = *id;
+            self.seed = SecretBytes::from_array(array);
+            self.cache.clear();
+            self.cached = false;
+        }
+        Ok(())
+    }
+
     /// Points the traversal at `(tree, leaf)`.
     ///
     /// The tree cache is rebuilt when the tree changes; it is only

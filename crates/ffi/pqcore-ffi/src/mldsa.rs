@@ -184,8 +184,8 @@ unsafe fn keygen<P: MlDsaParams>(
         Ok(buffer) => buffer,
         Err(error) => return PqcoreError::from_error(error),
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         P::keygen(&mut operational, &mut *pk_out, &mut *sk_out)
     }) {
         Ok(service) => {
@@ -236,8 +236,8 @@ unsafe fn sign<P: MlDsaParams>(
         Ok(buffer) => buffer,
         Err(error) => return PqcoreError::from_error(error),
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         P::sign(&mut operational, sk_in, message, context, &mut *sig_out)
     }) {
         Ok(service) => {
@@ -286,8 +286,8 @@ unsafe fn verify<P: MlDsaParams>(
         Ok(buffer) => buffer,
         Err(error) => return PqcoreError::from_error(error),
     };
-    match with_entry(handle, |entry| {
-        let mut operational = entry.module.operational()?;
+    match with_entry(handle, |module| {
+        let mut operational = module.operational()?;
         P::verify(&mut operational, pk_in, message, context, sig_in)
     }) {
         Ok(service) => {

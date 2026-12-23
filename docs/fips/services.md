@@ -23,6 +23,9 @@ Every service returns `PQCORE_*` status. Cryptographic services also return a
 | n/a (Rust only) | `Operational::mldsa44_keygen` | none | pk, sk | registry `ML-DSA-44` | Operational, DRBG seeded, entropy declared |
 | n/a (Rust only) | `Operational::mldsa44_sign` | sk, msg, ctx | sig | registry `ML-DSA-44` | Operational, DRBG seeded |
 | n/a (Rust only) | `Operational::mldsa44_verify` | pk, msg, ctx, sig | none | registry `ML-DSA-44` | Operational |
+| `pqcore_slhdsa128f_keygen` | `Operational::slhdsa128f_keygen` | none | pk, sk | registry `SLH-DSA-SHA2-128f` | Operational, DRBG seeded, entropy declared |
+| `pqcore_slhdsa128f_sign` | `Operational::slhdsa128f_sign` | sk, msg, ctx | sig | registry `SLH-DSA-SHA2-128f` | Operational, DRBG seeded |
+| `pqcore_slhdsa128f_verify` | `Operational::slhdsa128f_verify` | pk, msg, ctx, sig | none | registry `SLH-DSA-SHA2-128f` | Operational |
 | `pqcore_module_random_bytes` | `Operational::random_bytes` | length | random bytes | registry `HMAC_DRBG-SHA256` | Operational, DRBG seeded |
 | `pqcore_module_reseed` | `Operational::reseed` | seed material | none | registry `HMAC_DRBG-SHA256` | Operational |
 | `pqcore_module_self_test` | `Operational::self_test` | none | CAST count | none (non-approved) | Operational or SelfTesting |
@@ -31,8 +34,8 @@ Every service returns `PQCORE_*` status. Cryptographic services also return a
 Non-service entry points: `pqcore_module_create`, `pqcore_module_destroy`,
 `pqcore_module_state`, `pqcore_module_policy` (HAL equivalent lives in other
 repositories), `pqcore_module_last_error`, and the initialization functions
-`pqcore_module_integrity_check`, `pqcore_module_instantiate_drbg`,
-`pqcore_module_finalize`.
+`pqcore_module_integrity_check`, `pqcore_module_integrity_check_embedded`,
+`pqcore_module_instantiate_drbg`, `pqcore_module_finalize`.
 
 ## Indicator rule
 

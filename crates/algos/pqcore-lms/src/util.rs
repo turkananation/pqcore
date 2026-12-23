@@ -27,6 +27,7 @@ pub(crate) fn u32_be(source: &[u8], offset: usize) -> u32 {
 }
 
 /// Reads a big-endian `u16` at `offset`, or zero when out of range.
+#[cfg(feature = "signing")]
 pub(crate) fn u16_be(source: &[u8], offset: usize) -> u16 {
     source
         .get(offset..offset.saturating_add(2))
@@ -36,6 +37,7 @@ pub(crate) fn u16_be(source: &[u8], offset: usize) -> u16 {
 }
 
 /// Reads a big-endian `u64` at `offset`, or zero when out of range.
+#[cfg(feature = "signing")]
 pub(crate) fn u64_be(source: &[u8], offset: usize) -> u64 {
     source
         .get(offset..offset.saturating_add(8))

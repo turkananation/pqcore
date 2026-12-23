@@ -7,8 +7,9 @@
 //! Key generation and signing are a **non-approved development feature**:
 //! SP 800-208 Section 8.1 restricts approved key generation and signature
 //! generation to hardware cryptographic modules. The stateful signer in
-//! [`state`] exists for testing and for a future hardware-backed service; it
-//! reports no approval.
+//! `state` exists for testing and for a future hardware-backed service; it
+//! reports no approval and is only compiled with the non-default `signing`
+//! Cargo feature.
 //!
 //! Implemented coverage: all 16 LM-OTS sets, all 20 LMS tree sets, and HSS
 //! with `L = 1..=8` (RFC 8554 Section 6), using the four SP 800-208 hash
@@ -38,6 +39,7 @@ pub mod kernel;
 pub mod lmots;
 pub mod lms;
 pub mod params;
+#[cfg(feature = "signing")]
 pub mod state;
 pub mod traversal;
 mod util;

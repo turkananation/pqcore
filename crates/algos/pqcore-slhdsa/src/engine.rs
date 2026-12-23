@@ -8,11 +8,14 @@ use crate::fors;
 use crate::ht;
 use crate::kernel::SlhDsaKernel;
 use crate::params::SlhDsaParams;
-use crate::util::{MAX_DIGEST, MAX_N, ceil_div, low_mask, put, slice, slice_mut, to_u64};
+use crate::util::{
+    MAX_DIGEST, MAX_N, MAX_SIGNATURE, ceil_div, low_mask, put, slice, slice_mut, to_u64,
+};
 use crate::xmss;
 
 const DETAIL_LENGTH: u32 = 0x0210;
 const DETAIL_PARAMS: u32 = 0x0211;
+const DETAIL_FAULT: u32 = 0x0212;
 
 /// Returns the WOTS+ signature length `k * (a + 1) * n`.
 pub(crate) fn fors_signature_bytes<P: SlhDsaParams>() -> Option<usize> {
@@ -113,6 +116,11 @@ fn fors_address(tree_index: u64, leaf_index: u32) -> Address {
 }
 
 /// FIPS 205 Algorithm 19: signs a formatted message.
+///
+/// The secret-dependent computation runs twice and the two encodings are
+/// compared before the signature is released, so a fault during signing is
+/// detected instead of leaking key material.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn sign<P: SlhDsaParams, K: SlhDsaKernel>(
     kernel: &K,
     secret_key: &[u8],
@@ -165,8 +173,46 @@ pub(crate) fn sign<P: SlhDsaParams, K: SlhDsaKernel>(
         leaf_index,
         signature,
     );
+    if result.is_err() {
+        pqcore_secret::zeroize_volatile(&mut digest);
+        return result;
+    }
+    // Redundant recompute-and-compare: a single verification would not catch a
+    // fault that leaks key material before the final signature is checked.
+    let length = signature_bytes::<P>().ok_or(Error::overflow(DETAIL_LENGTH))?;
+    let mut redundant = [0_u8; MAX_SIGNATURE];
+    let check = sign_digest::<P, _>(
+        kernel,
+        digest
+            .get(..fors_message_length)
+            .ok_or(Error::internal(DETAIL_PARAMS))?,
+        sk_seed,
+        pk_seed,
+        tree_index,
+        leaf_index,
+        redundant
+            .get_mut(..length)
+            .ok_or(Error::internal(DETAIL_LENGTH))?,
+    );
+    let consistent = match check {
+        Ok(()) => {
+            let first = signature
+                .get(n..length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?;
+            let second = redundant
+                .get(n..length)
+                .ok_or(Error::internal(DETAIL_LENGTH))?;
+            pqcore_ct::eq_bytes(first, second)
+        }
+        Err(_) => false,
+    };
+    pqcore_secret::zeroize_volatile(&mut redundant);
     pqcore_secret::zeroize_volatile(&mut digest);
-    result
+    if !consistent {
+        pqcore_secret::zeroize_volatile(signature);
+        return Err(Error::internal(DETAIL_FAULT));
+    }
+    Ok(())
 }
 
 fn sign_digest<P: SlhDsaParams, K: SlhDsaKernel>(
