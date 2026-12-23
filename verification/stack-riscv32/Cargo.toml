@@ -1,0 +1,20 @@
+[package]
+name = "pqcore-stack-riscv32"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone probe: outside the PQCore workspace.
+[workspace]
+
+[dependencies]
+pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
+
+[features]
+# Skip the ML-DSA call so the harness overhead can be measured separately.
+control = []
+
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = true

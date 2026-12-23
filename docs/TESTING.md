@@ -20,6 +20,7 @@ from the public API and from the separately compiled vector harness.
 | ctgrind | `verification/ct/` + `scripts/check-ctgrind.sh` | Valgrind memory-tag checks for secret-dependent branches |
 | Timing (informational) | `verification/ct/src/bin/timing.rs` | Welch t statistic; noisy, never a proof |
 | Stack measurement | `verification/stack/` + `scripts/check-stack.sh` | Worst-case ML-KEM stack by child-process bisection |
+| Stack measurement (RV32) | `verification/stack-riscv32/` + `scripts/check-stack-riscv32.sh` | ML-DSA verify stack high-water by stack painting under `qemu-system-riscv32` |
 | Portability | `scripts/check-portability.sh` | wasm32/thumbv7em builds for every `no_std` crate, aarch64 and s390x checks |
 | SBOM | `cargo xtask sbom [--check]` + `sbom/pqcore.spdx` | Deterministic SPDX 2.3 inventory |
 | Reproducible build | `scripts/check-reproducible.sh` | Two clean builds of the FFI static library must hash equal |

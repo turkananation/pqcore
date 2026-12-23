@@ -639,27 +639,27 @@ fn verify_prepared<P: MlDsaParams, K: MlDsaKernel>(
     }
     let mut mu = [0_u8; 64];
     resolve_mu(&tr, external_mu, message, &mut mu)?;
-    let mut matrix = [zero_poly(); MAX_MATRIX];
-    expand_a::<P>(&rho, &mut matrix)?;
     let mut c = sample_in_ball(c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(), P::TAU)?;
     kernel.ntt(&mut c)?;
-    let mut z_hat = [zero_poly(); MAX_L];
-    ntt_vector(kernel, &z, &mut z_hat)?;
-    let mut t1_hat = [zero_poly(); MAX_K];
-    for (index, poly) in t1.iter().take(P::K).enumerate() {
-        if let Some(slot) = t1_hat.get_mut(index) {
-            for position in 0..N {
-                set(
-                    slot,
-                    position,
-                    get(poly, position).wrapping_shl(crate::rounding::D),
-                );
-            }
-            kernel.ntt(slot)?;
+    // `z` and `t1` are transformed in place: their pre-NTT values are no
+    // longer needed, so no second vector of each is kept alive.
+    for poly in z.iter_mut().take(P::L) {
+        kernel.ntt(poly)?;
+    }
+    for poly in t1.iter_mut().take(P::K) {
+        for position in 0..N {
+            set(
+                poly,
+                position,
+                get(poly, position).wrapping_shl(crate::rounding::D),
+            );
         }
+        kernel.ntt(poly)?;
     }
     let mut w1 = [zero_poly(); MAX_K];
-    recompute_w1::<P, K>(kernel, &matrix, &c, &z_hat, &t1_hat, &hint, &mut w1)?;
+    // `A` is expanded row by row inside `recompute_w1` instead of being
+    // materialized as a full k x l matrix.
+    recompute_w1::<P, K>(kernel, &rho, &c, &z, &t1, &hint, &mut w1)?;
     check_challenge::<P>(
         &mu,
         &w1,
@@ -1051,7 +1051,7 @@ fn finish_attempt<P: MlDsaParams>(
 
 fn recompute_w1<P: MlDsaParams, K: MlDsaKernel>(
     kernel: &K,
-    matrix: &[Poly],
+    rho: &[u8; 32],
     c_hat: &Poly,
     z_hat: &[Poly],
     t1_hat: &[Poly],
@@ -1061,10 +1061,16 @@ fn recompute_w1<P: MlDsaParams, K: MlDsaKernel>(
     for row in 0..P::K {
         let mut accumulator = zero_poly();
         for column in 0..P::L {
-            let index = matrix_index(row, column, P::L)?;
-            let a = matrix.get(index).ok_or(Error::internal(DETAIL_LENGTH))?;
+            // Expand one entry of A on the fly. Each entry is consumed
+            // exactly once here, so storing the whole matrix only to read it
+            // back would waste k x l polynomial slots of stack.
+            let a = rej_ntt_poly(
+                rho,
+                u8::try_from(column).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+                u8::try_from(row).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+            )?;
             let v = z_hat.get(column).ok_or(Error::internal(DETAIL_LENGTH))?;
-            pointwise_accumulate(kernel, &mut accumulator, a, v)?;
+            pointwise_accumulate(kernel, &mut accumulator, &a, v)?;
         }
         let mut product = ScrubPoly::new();
         kernel.pointwise_mul(

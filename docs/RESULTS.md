@@ -9,7 +9,7 @@ certification result.
 | --- | --- |
 | Host | x86_64 Linux |
 | Rust | 1.100.0 (pinned) |
-| Targets verified | `x86_64-unknown-linux-gnu` (executed), `riscv32imac-unknown-none-elf` (build), `aarch64-unknown-linux-gnu` (workspace check), `wasm32-unknown-unknown` (build), `thumbv7em-none-eabihf` (build), `s390x-unknown-linux-gnu` (big-endian compile only) |
+| Targets verified | `x86_64-unknown-linux-gnu` (executed), `riscv32imac-unknown-none-elf` (build; ML-DSA stack probe executed under `qemu-system-riscv32`), `aarch64-unknown-linux-gnu` (workspace check), `wasm32-unknown-unknown` (build), `thumbv7em-none-eabihf` (build), `s390x-unknown-linux-gnu` (big-endian compile only) |
 | Kani | 0.68.0 |
 | Miri | nightly-2026-08-21 with `-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check` |
 | Valgrind | host package for ctgrind and timing shim headers |
@@ -32,6 +32,7 @@ certification result.
 | Big-endian compile | `cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release` | pass (compile only) |
 | Size budgets | `scripts/check-size.sh` | pass: riscv32imac `.text` hash 37,017/38,912 B, math 5,838/8,192 B, drbg 1,804/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 38,418/40,960 B |
 | Stack measurement | `scripts/check-stack.sh` | pass: ML-KEM worst-case stack 40,960 B (<= 40 KiB) against the 64 KiB normative embedded budget |
+| Stack measurement (ML-DSA) | `scripts/check-stack-riscv32.sh` | pass: ML-DSA-87 verify RV32IMAC high-water 46,228 B (down from 116,484 B), within the 48 KiB target and the 64 KiB normative embedded budget |
 | Kani (math) | `cargo kani -p pqcore-math` | pass: 9/9 harnesses (Barrett bounds/congruence, NTT roundtrip, ML-KEM field ops, compress/decompress identity, strict 12-bit decode range check, CBD centering at eta 2, lenient 12-bit multiply, compression bounds) |
 | Kani (hash) | `cargo kani -p pqcore-hash` | pass: 6/6 harnesses (sponge rates, padding/squeeze positions, named and unknown rate names, invalid rate rejection) |
 | Kani (ct) | `cargo kani -p pqcore-ct` | pass: 8/8 harnesses (equality/wide masks, less-than mask, selects, boolean masks, `eq_bytes`, FO selection, full-byte-range selection) |
@@ -55,6 +56,40 @@ certification result.
 | Reproducible build | `scripts/check-reproducible.sh` | pass: two clean FFI builds hash identically |
 | Supply chain | `cargo-deny check` | pass: advisories, bans, licenses, sources |
 | Fuzz targets | `cargo check --manifest-path verification/fuzz/Cargo.toml --locked` | pass |
+
+## Stack evidence
+
+`verification/stack` bisects a host thread stack for ML-KEM
+(`scripts/check-stack.sh`). `verification/stack-riscv32` is a `no_std`
+RV32IMAC probe that paints its stack region, runs one ML-DSA-87 verification
+of ACVP sigVer tcId 63 under `qemu-system-riscv32 -machine virt`, and scans
+the paint to report the high-water mark. It uses the firmware profile
+(`opt-level = "z"`, LTO, `panic = "abort"`).
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| ML-DSA-87 verify | 116,484 B | 46,228 B |
+| Control build (no verify) | 20 B | 20 B |
+
+The 64 KiB normative budget is the target; the 48 KiB ML-DSA goal is the
+acceptance threshold.
+
+Exact command: `scripts/check-stack-riscv32.sh`. Equivalently, from
+`verification/stack-riscv32`:
+
+```bash
+cargo build --release --offline
+qemu-system-riscv32 -machine virt -bios none \
+  -kernel target/riscv32imac-unknown-none-elf/release/pqcore-stack-riscv32 \
+  -nographic -monitor none
+```
+
+These are measured operational upper bounds for one build and toolchain, not
+exact frame sizes, and they are not timing or side-channel claims. The number
+includes the probe's own frames (public-key and signature copies and UART
+printing); the control build skips the verification and its unused copies are
+optimized away, so the verify figure is conservative for the library call
+chain.
 
 ## Kani harness tally
 
