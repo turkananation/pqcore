@@ -345,7 +345,7 @@ fn mldsa_full_backend<K: MlDsaKernel + Clone + 'static>(
         let mut secret = [0_u8; MlDsa44::SECRET_KEY_BYTES];
         counts_start();
         for _ in 0..reps {
-            let _ = keygen_with_kernel::<MlDsa44, _>(kernel, &seed, &mut public, &mut secret);
+            let _ = keygen_with_kernel::<MlDsa44, _, 4, 4>(kernel, &seed, &mut public, &mut secret);
         }
         counts_stop();
         u64::from(public.first().copied().unwrap_or(0))
@@ -355,11 +355,11 @@ fn mldsa_full_backend<K: MlDsaKernel + Clone + 'static>(
         let seed = [0x22_u8; 32];
         let mut public = [0_u8; MlDsa44::PUBLIC_KEY_BYTES];
         let mut secret = [0_u8; MlDsa44::SECRET_KEY_BYTES];
-        let _ = keygen_with_kernel::<MlDsa44, _>(kernel, &seed, &mut public, &mut secret);
+        let _ = keygen_with_kernel::<MlDsa44, _, 4, 4>(kernel, &seed, &mut public, &mut secret);
         let mut signature = [0_u8; MlDsa44::SIGNATURE_BYTES];
         counts_start();
         for _ in 0..reps {
-            let _ = sign_with_kernel::<MlDsa44, _>(
+            let _ = sign_with_kernel::<MlDsa44, _, 4, 4>(
                 kernel,
                 &secret,
                 &[b"pqcore benchmark"],
@@ -374,9 +374,9 @@ fn mldsa_full_backend<K: MlDsaKernel + Clone + 'static>(
         let seed = [0x33_u8; 32];
         let mut public = [0_u8; MlDsa44::PUBLIC_KEY_BYTES];
         let mut secret = [0_u8; MlDsa44::SECRET_KEY_BYTES];
-        let _ = keygen_with_kernel::<MlDsa44, _>(kernel, &seed, &mut public, &mut secret);
+        let _ = keygen_with_kernel::<MlDsa44, _, 4, 4>(kernel, &seed, &mut public, &mut secret);
         let mut signature = [0_u8; MlDsa44::SIGNATURE_BYTES];
-        let _ = sign_with_kernel::<MlDsa44, _>(
+        let _ = sign_with_kernel::<MlDsa44, _, 4, 4>(
             kernel,
             &secret,
             &[b"pqcore benchmark"],

@@ -56,7 +56,7 @@ fn first_record(file: &str) -> Result<BTreeMap<String, String>> {
     Ok(fields)
 }
 
-fn check<P: MlDsaParams>(file: &str) -> Result<()> {
+fn check<P: MlDsaParams, const KK: usize, const LL: usize>(file: &str) -> Result<()> {
     let fields = first_record(file)?;
     let xi = fixed::<32>(&fields, "xi")?;
     let expected_pk = hex_bytes(field(&fields, "pk")?)?;
@@ -65,7 +65,7 @@ fn check<P: MlDsaParams>(file: &str) -> Result<()> {
     assert_eq!(expected_sk.len(), P::SECRET_KEY_BYTES);
     let mut public_key = vec![0_u8; P::PUBLIC_KEY_BYTES];
     let mut secret_key = vec![0_u8; P::SECRET_KEY_BYTES];
-    keygen::<P>(&xi, &mut public_key, &mut secret_key)?;
+    keygen::<P, KK, LL>(&xi, &mut public_key, &mut secret_key)?;
     assert_eq!(public_key, expected_pk, "public key mismatch for {file}");
     for (index, (actual, expected)) in secret_key.iter().zip(expected_sk.iter()).enumerate() {
         assert_eq!(
@@ -79,9 +79,9 @@ fn check<P: MlDsaParams>(file: &str) -> Result<()> {
 // REQ: PQC-ALG-002
 #[test]
 fn keygen_matches_the_dart_kat_corpus() -> Result<()> {
-    check::<MlDsa44>("kat_MLDSA_44_det_pure.rsp")?;
-    check::<MlDsa65>("kat_MLDSA_65_det_pure.rsp")?;
-    check::<MlDsa87>("kat_MLDSA_87_det_pure.rsp")
+    check::<MlDsa44, 4, 4>("kat_MLDSA_44_det_pure.rsp")?;
+    check::<MlDsa65, 6, 5>("kat_MLDSA_65_det_pure.rsp")?;
+    check::<MlDsa87, 8, 7>("kat_MLDSA_87_det_pure.rsp")
 }
 
 /// Message-preparation flavour of a KAT file.
@@ -162,7 +162,11 @@ fn prepared_message(
     Ok(prepared)
 }
 
-fn check_signature<P: MlDsaParams>(file: &str, level: u8, flavour: Flavour) -> Result<()> {
+fn check_signature<P: MlDsaParams, const KK: usize, const LL: usize>(
+    file: &str,
+    level: u8,
+    flavour: Flavour,
+) -> Result<()> {
     let fields = first_record(file)?;
     let xi = fixed::<32>(&fields, "xi")?;
     let message = hex_bytes(field(&fields, "msg")?)?;
@@ -187,10 +191,10 @@ fn check_signature<P: MlDsaParams>(file: &str, level: u8, flavour: Flavour) -> R
     };
     let mut public_key = vec![0_u8; P::PUBLIC_KEY_BYTES];
     let mut secret_key = vec![0_u8; P::SECRET_KEY_BYTES];
-    keygen::<P>(&xi, &mut public_key, &mut secret_key)?;
+    keygen::<P, KK, LL>(&xi, &mut public_key, &mut secret_key)?;
     let prepared = prepared_message(flavour, level, &context, &message)?;
     let mut signature = vec![0_u8; signature_bytes::<P>()?];
-    sign::<P>(&secret_key, &[&prepared], &rnd, &mut signature)?;
+    sign::<P, KK, LL>(&secret_key, &[&prepared], &rnd, &mut signature)?;
     assert_eq!(signature, expected, "signature mismatch for {file}");
     verify::<P>(&public_key, &[&prepared], &signature)?;
     let mut tampered = signature.clone();
@@ -204,17 +208,17 @@ fn check_signature<P: MlDsaParams>(file: &str, level: u8, flavour: Flavour) -> R
 // REQ: PQC-ALG-002
 #[test]
 fn signatures_match_the_dart_kat_corpus() -> Result<()> {
-    check_signature::<MlDsa44>("kat_MLDSA_44_det_pure.rsp", 0, Flavour::Pure)?;
-    check_signature::<MlDsa65>("kat_MLDSA_65_det_pure.rsp", 1, Flavour::Pure)?;
-    check_signature::<MlDsa87>("kat_MLDSA_87_det_pure.rsp", 2, Flavour::Pure)?;
-    check_signature::<MlDsa44>("kat_MLDSA_44_hedged_pure.rsp", 0, Flavour::Pure)?;
-    check_signature::<MlDsa65>("kat_MLDSA_65_hedged_pure.rsp", 1, Flavour::Pure)?;
-    check_signature::<MlDsa87>("kat_MLDSA_87_hedged_pure.rsp", 2, Flavour::Pure)?;
-    check_signature::<MlDsa44>("kat_MLDSA_44_det_raw.rsp", 0, Flavour::Raw)?;
-    check_signature::<MlDsa65>("kat_MLDSA_65_det_raw.rsp", 1, Flavour::Raw)?;
-    check_signature::<MlDsa87>("kat_MLDSA_87_det_raw.rsp", 2, Flavour::Raw)?;
-    check_signature::<MlDsa44>("kat_MLDSA_44_det_hashed.rsp", 0, Flavour::Hashed)?;
-    check_signature::<MlDsa65>("kat_MLDSA_65_det_hashed.rsp", 1, Flavour::Hashed)?;
-    check_signature::<MlDsa87>("kat_MLDSA_87_det_hashed.rsp", 2, Flavour::Hashed)?;
+    check_signature::<MlDsa44, 4, 4>("kat_MLDSA_44_det_pure.rsp", 0, Flavour::Pure)?;
+    check_signature::<MlDsa65, 6, 5>("kat_MLDSA_65_det_pure.rsp", 1, Flavour::Pure)?;
+    check_signature::<MlDsa87, 8, 7>("kat_MLDSA_87_det_pure.rsp", 2, Flavour::Pure)?;
+    check_signature::<MlDsa44, 4, 4>("kat_MLDSA_44_hedged_pure.rsp", 0, Flavour::Pure)?;
+    check_signature::<MlDsa65, 6, 5>("kat_MLDSA_65_hedged_pure.rsp", 1, Flavour::Pure)?;
+    check_signature::<MlDsa87, 8, 7>("kat_MLDSA_87_hedged_pure.rsp", 2, Flavour::Pure)?;
+    check_signature::<MlDsa44, 4, 4>("kat_MLDSA_44_det_raw.rsp", 0, Flavour::Raw)?;
+    check_signature::<MlDsa65, 6, 5>("kat_MLDSA_65_det_raw.rsp", 1, Flavour::Raw)?;
+    check_signature::<MlDsa87, 8, 7>("kat_MLDSA_87_det_raw.rsp", 2, Flavour::Raw)?;
+    check_signature::<MlDsa44, 4, 4>("kat_MLDSA_44_det_hashed.rsp", 0, Flavour::Hashed)?;
+    check_signature::<MlDsa65, 6, 5>("kat_MLDSA_65_det_hashed.rsp", 1, Flavour::Hashed)?;
+    check_signature::<MlDsa87, 8, 7>("kat_MLDSA_87_det_hashed.rsp", 2, Flavour::Hashed)?;
     Ok(())
 }

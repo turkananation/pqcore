@@ -7,10 +7,30 @@ name = "pqcore-ct"
 version = "0.1.0"
 
 [[package]]
+name = "pqcore-fndsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-hash"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-hqc"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
  "pqcore-secret",
  "pqcore-types",
 ]
@@ -33,10 +53,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-slhdsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-stack-riscv32"
 version = "0.0.0"
 dependencies = [
+ "pqcore-fndsa",
+ "pqcore-hqc",
  "pqcore-mldsa",
+ "pqcore-slhdsa",
 ]
 
 [[package]]

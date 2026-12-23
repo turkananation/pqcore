@@ -9,10 +9,34 @@ publish = false
 
 [dependencies]
 pqcore-mldsa = { path = "../../crates/algos/pqcore-mldsa" }
+pqcore-slhdsa = { path = "../../crates/algos/pqcore-slhdsa" }
+pqcore-hqc = { path = "../../crates/algos/experimental/pqcore-hqc" }
+pqcore-fndsa = { path = "../../crates/algos/experimental/pqcore-fndsa" }
 
 [features]
-# Skip the ML-DSA call so the harness overhead can be measured separately.
+default = ["mldsa87-verify"]
+# Skip the measured call so the harness overhead can be measured separately.
 control = []
+# ML-DSA key generation and signing, one feature per set and operation.
+mldsa44-keygen = []
+mldsa44-sign = []
+mldsa65-keygen = []
+mldsa65-sign = []
+mldsa87-keygen = []
+mldsa87-sign = []
+# Reference row kept from the original probe.
+mldsa87-verify = []
+# SLH-DSA-128f signing (key generation happens before the measured region).
+slhdsa128f-sign = []
+# HQC-128/256 key generation and decapsulation (the mul kernel runs in all).
+hqc128-keygen = []
+hqc128-decaps = []
+hqc256-decaps = []
+# FN-DSA key generation and signing.
+fndsa512-keygen = []
+fndsa512-sign = []
+fndsa1024-keygen = []
+fndsa1024-sign = []
 
 [profile.release]
 panic = "abort"

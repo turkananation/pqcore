@@ -76,13 +76,13 @@ fn prepared_message(fields: &BTreeMap<String, String>) -> Result<Vec<u8>> {
     Ok(prepared)
 }
 
-fn check<P: MlDsaParams>(file: &str) -> Result<()> {
+fn check<P: MlDsaParams, const KK: usize, const LL: usize>(file: &str) -> Result<()> {
     let kernel = HwMlDsaKernel::new(SoftwareMlDsaAccelerator::new());
     let fields = first_record(file)?;
     let xi = fixed32(&fields, "xi")?;
     let mut public_key = vec![0_u8; P::PUBLIC_KEY_BYTES];
     let mut secret_key = vec![0_u8; P::SECRET_KEY_BYTES];
-    keygen_with_kernel::<P, _>(&kernel, &xi, &mut public_key, &mut secret_key)?;
+    keygen_with_kernel::<P, _, KK, LL>(&kernel, &xi, &mut public_key, &mut secret_key)?;
     assert_eq!(public_key, hex_bytes(field(&fields, "pk")?)?);
     assert_eq!(secret_key, hex_bytes(field(&fields, "sk")?)?);
 
@@ -103,7 +103,7 @@ fn check<P: MlDsaParams>(file: &str) -> Result<()> {
         None => [0_u8; 32],
     };
     let mut signature = vec![0_u8; signature_bytes::<P>()?];
-    sign_with_kernel::<P, _>(&kernel, &secret_key, &[&prepared], &rnd, &mut signature)?;
+    sign_with_kernel::<P, _, KK, LL>(&kernel, &secret_key, &[&prepared], &rnd, &mut signature)?;
     assert_eq!(signature, expected);
     verify_with_kernel::<P, _>(&kernel, &public_key, &[&prepared], &signature)?;
     Ok(())
@@ -112,7 +112,7 @@ fn check<P: MlDsaParams>(file: &str) -> Result<()> {
 // REQ: PQC-HW-004
 #[test]
 fn kat_round_trips_through_the_hardware_adapter() -> Result<()> {
-    check::<MlDsa44>("kat_MLDSA_44_det_pure.rsp")?;
-    check::<MlDsa65>("kat_MLDSA_65_det_pure.rsp")?;
-    check::<MlDsa87>("kat_MLDSA_87_det_pure.rsp")
+    check::<MlDsa44, 4, 4>("kat_MLDSA_44_det_pure.rsp")?;
+    check::<MlDsa65, 6, 5>("kat_MLDSA_65_det_pure.rsp")?;
+    check::<MlDsa87, 8, 7>("kat_MLDSA_87_det_pure.rsp")
 }
