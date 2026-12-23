@@ -337,6 +337,35 @@ pub fn root_from_sig<K: XmssKernel>(
     Ok(out)
 }
 
+/// Computes `H_msg(R || root || toByte(index, n) || message)`.
+fn message_digest<K: XmssKernel>(
+    kernel: &K,
+    spec: XmssSpec,
+    randomizer: &[u8],
+    root: &[u8],
+    index: u64,
+    message: &[u8],
+) -> Result<[u8; MAX_N]> {
+    let n = spec.hash.n();
+    if randomizer.len() != n || root.len() != n {
+        return Err(Error::invalid_length(DETAIL_LENGTH));
+    }
+    let mut index_part = [0_u8; MAX_N];
+    put_be(&mut index_part, 0, index, n);
+    let mut digest = [0_u8; MAX_N];
+    kernel.h_msg(
+        spec.hash,
+        randomizer,
+        &[
+            root,
+            index_part.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+            message,
+        ],
+        digest.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+    )?;
+    Ok(digest)
+}
+
 /// Signs one message with a single-tree XMSS key at `index`.
 ///
 /// The caller is responsible for journalling `index` before releasing the
@@ -408,16 +437,13 @@ pub fn sign_with_auth<K: XmssKernel>(
             .get_mut(..n)
             .ok_or(Error::internal(DETAIL_LENGTH))?,
     )?;
-    let mut digest = [0_u8; MAX_N];
-    kernel.h_msg(
-        spec.hash,
+    let mut digest = message_digest(
+        kernel,
+        spec,
         randomizer.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-        &[
-            key.root.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-            &index_bytes(index, n)?,
-            message,
-        ],
-        digest.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        key.root.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+        index,
+        message,
     )?;
     put(out, 0, &u32::try_from(index).unwrap_or(0).to_be_bytes());
     put(
@@ -441,12 +467,6 @@ pub fn sign_with_auth<K: XmssKernel>(
     zeroize_volatile(&mut randomizer);
     zeroize_volatile(&mut digest);
     Ok(())
-}
-
-fn index_bytes(index: u64, n: usize) -> Result<[u8; MAX_N]> {
-    let mut bytes = [0_u8; MAX_N];
-    put_be(&mut bytes, 0, index, n);
-    Ok(bytes)
 }
 
 /// Verifies a single-tree XMSS signature.
@@ -479,13 +499,7 @@ pub fn verify<K: XmssKernel>(
         return Err(Error::out_of_range(DETAIL_INDEX));
     }
     let randomizer = slice(signature, 4, n).ok_or(Error::invalid_length(DETAIL_LENGTH))?;
-    let mut digest = [0_u8; MAX_N];
-    kernel.h_msg(
-        spec.hash,
-        randomizer,
-        &[root, &index_bytes(index, n)?, message],
-        digest.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-    )?;
+    let digest = message_digest(kernel, spec, randomizer, root, index, message)?;
     let len = spec.wots().len();
     let ots = slice(signature, 4_usize.saturating_add(n), len.saturating_mul(n))
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;

@@ -5,8 +5,9 @@
 //! byte for byte. Taller trees are expensive to re-sign with the pure-Rust
 //! treehash (the full corpus took about 27 minutes in release), so they are
 //! covered by the ignored `oracle_resigns_tall_trees` test while their
-//! signatures are still verified here. The corpus covers the SHA-256 family
-//! only, as `testdata/xmss/README.md` explains.
+//! signatures are still verified here. The corpus covers every SP 800-208 set
+//! whose per-layer tree height is at most 16; `testdata/xmss/README.md` lists
+//! the twelve height-20 sets that are absent and why.
 
 #![allow(
     clippy::expect_used,
@@ -22,7 +23,7 @@ use std::path::Path;
 
 use pqcore_types::Result;
 use pqcore_xmss::kernel::PortableXmssKernel;
-use pqcore_xmss::params::{XmssHash, XmssSpec};
+use pqcore_xmss::params::XmssSpec;
 use pqcore_xmss::xmss::{self, SecretKey};
 use pqcore_xmss::xmssmt;
 
@@ -40,20 +41,6 @@ fn hex(text: &str) -> Vec<u8> {
             u8::from_str_radix(pair, 16).expect("hex")
         })
         .collect()
-}
-
-fn mt_oid(oid: u32) -> Option<(usize, usize)> {
-    Some(match oid {
-        1 => (20, 2),
-        2 => (20, 4),
-        3 => (40, 2),
-        4 => (40, 4),
-        5 => (40, 8),
-        6 => (60, 3),
-        7 => (60, 6),
-        8 => (60, 12),
-        _ => return None,
-    })
 }
 
 struct Record {
@@ -80,12 +67,14 @@ fn records() -> Vec<Record> {
         let pk = hex(fields.next().expect("pk"));
         let sig = hex(fields.next().expect("sig"));
         let msg = hex(fields.next().expect("msg"));
-        let spec = if kind == "xmss" {
-            XmssSpec::lookup_xmss(oid, XmssHash::Sha2_256).expect("xmss spec")
-        } else {
-            let (height, layers) = mt_oid(oid).expect("mt oid");
-            XmssSpec::lookup_mt(oid, XmssHash::Sha2_256, height, layers).expect("mt spec")
-        };
+        // The OID alone identifies the set: it is unique within the XMSS
+        // namespace and within the XMSS^MT namespace.
+        let single_tree = kind == "xmss";
+        let spec = XmssSpec::CATALOG
+            .iter()
+            .copied()
+            .find(|spec| spec.oid == oid && (spec.layers == 1) == single_tree)
+            .unwrap_or_else(|| panic!("{kind} parameter set {oid}"));
         out.push(Record {
             kind,
             oid,
@@ -160,7 +149,7 @@ fn resign(record: &Record) -> Vec<u8> {
 #[test]
 fn oracle_records_verify_and_short_trees_resign() {
     let records = records();
-    assert_eq!(records.len(), 8);
+    assert_eq!(records.len(), 32);
     let mut resigned = 0;
     for record in &records {
         verify(record).unwrap_or_else(|error| panic!("{} {}: {error}", record.kind, record.oid));
@@ -175,7 +164,7 @@ fn oracle_records_verify_and_short_trees_resign() {
             resigned += 1;
         }
     }
-    assert_eq!(resigned, 3);
+    assert_eq!(resigned, 12);
 }
 
 // REQ: PQC-ALG-003
