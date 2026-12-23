@@ -1,0 +1,275 @@
+name: XMSS oracle generation
+
+# Manual-only and expensive: generates the twelve missing h'=20 XMSS/XMSS^MT
+# oracle records, verifies them, and opens a pull request. Do not add a
+# push/pull_request trigger.
+#
+# Cost: this repository is public, so GitHub-hosted runner minutes are free.
+# The hard constraint is the 6-hour job limit on hosted runners: the four XMSS
+# h=20 sets are expected around 5 hours each and fit (timeout 355 minutes),
+# but the eight XMSS^MT 40/2 and 60/3 sets are expected 9.6-14.4 hours each
+# and therefore MUST run on a self-hosted runner labelled
+# [self-hosted, xmss-long] with the required packages installed
+# (bash, curl, tar, sha256sum, make, gcc, libssl-dev, git, python3).
+#
+# Each matrix job uploads its record as an artifact. The collect job merges
+# the artifacts into testdata/xmss/oracle.txt (deduplicated by kind+oid),
+# runs the Rust oracle test, and pushes a branch plus a pull request only if
+# the test passes.
+on:
+  workflow_dispatch:
+    inputs:
+      set:
+        description: 'Optional single set as <xmss|xmssmt>:<oid> (e.g. xmssmt:2). Empty runs all twelve.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+# One run per ref; never cancel a multi-hour generation run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  generate:
+    name: Generate ${{ matrix.set }} (expected ${{ matrix.expected }})
+    # An empty input runs every entry; otherwise only the requested set.
+    if: inputs.set == '' || format('{0}:{1}', matrix.kind, matrix.oid) == inputs.set
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # h' = 20 single trees. About 5 h each; 355 min leaves margin below
+          # the hosted 6 h cap.
+          - set: xmss-3
+            kind: xmss
+            oid: 3
+            runner: ubuntu-24.04
+            hosted: true
+            timeout: 355
+            expected: ~5 h
+          - set: xmss-15
+            kind: xmss
+            oid: 15
+            runner: ubuntu-24.04
+            hosted: true
+            timeout: 355
+            expected: ~5 h
+          - set: xmss-18
+            kind: xmss
+            oid: 18
+            runner: ubuntu-24.04
+            hosted: true
+            timeout: 355
+            expected: ~5 h
+          - set: xmss-21
+            kind: xmss
+            oid: 21
+            runner: ubuntu-24.04
+            hosted: true
+            timeout: 355
+            expected: ~5 h
+          # h' = 20 per layer, 2 layers. 9.6-14.4 h each: cannot finish inside
+          # the hosted 6 h limit, hence the self-hosted runner.
+          - set: xmssmt-3
+            kind: xmssmt
+            oid: 3
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+          - set: xmssmt-35
+            kind: xmssmt
+            oid: 35
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+          - set: xmssmt-43
+            kind: xmssmt
+            oid: 43
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+          - set: xmssmt-51
+            kind: xmssmt
+            oid: 51
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+          # h' = 20 per layer, 3 layers. Same 9.6-14.4 h estimate and
+          # self-hosted requirement.
+          - set: xmssmt-6
+            kind: xmssmt
+            oid: 6
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+          - set: xmssmt-38
+            kind: xmssmt
+            oid: 38
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+          - set: xmssmt-46
+            kind: xmssmt
+            oid: 46
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+          - set: xmssmt-54
+            kind: xmssmt
+            oid: 54
+            runner: [self-hosted, xmss-long]
+            hosted: false
+            timeout: 960
+            expected: 9.6-14.4 h
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install build dependencies (hosted runners only)
+        if: matrix.hosted
+        run: sudo apt-get update && sudo apt-get install -y build-essential libssl-dev
+
+      - name: Generate one record
+        env:
+          # Per-job cache: parallel matrix jobs may share one self-hosted
+          # machine.
+          XMSS_REFERENCE_CACHE: ${{ runner.temp }}/xmss-reference-cache
+        run: |
+          set -o pipefail
+          mkdir -p out
+          scripts/xmss-oracle-generate.sh "${{ matrix.kind }}" "${{ matrix.oid }}" \
+            "out/${{ matrix.set }}.txt" | tee "out/${{ matrix.set }}.log"
+
+      - name: Upload record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xmss-oracle-${{ matrix.set }}
+          path: |
+            out/${{ matrix.set }}.txt
+            out/${{ matrix.set }}.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  collect:
+    name: Merge records, verify, open pull request
+    needs: generate
+    # Always run: a partial run (single set, or one failed set) still has
+    # useful artifacts, and the test below is the gate before any PR.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Download record artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: xmss-oracle-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Merge records into the corpus
+        id: merge
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          corpus = Path("testdata/xmss/oracle.txt")
+          existing = {}
+          order = []
+          for line in corpus.read_text().splitlines():
+              if not line or line == "DONE":
+                  continue
+              kind, oid, *_ = line.split(" ")
+              key = (kind, int(oid))
+              if key in existing:
+                  sys.exit(f"duplicate {key} already in {corpus}")
+              existing[key] = line
+              order.append(key)
+
+          added = []
+          for path in sorted(Path("artifacts").glob("*.txt")):
+              for line in path.read_text().splitlines():
+                  if not line:
+                      continue
+                  fields = line.split(" ")
+                  if len(fields) != 6 or fields[0] not in ("xmss", "xmssmt"):
+                      sys.exit(f"malformed record in {path}: {line[:80]}")
+                  key = (fields[0], int(fields[1]))
+                  if path.stem != f"{key[0]}-{key[1]}":
+                      sys.exit(f"artifact {path.name} does not match record {key}")
+                  if key in existing:
+                      if existing[key] != line:
+                          sys.exit(f"conflicting record for {key}")
+                      continue
+                  existing[key] = line
+                  added.append(key)
+
+          if added:
+              merged = [existing[key] for key in order]
+              merged += [existing[key] for key in sorted(added)]
+              merged.append("DONE")
+              tmp = corpus.with_suffix(".txt.tmp")
+              tmp.write_text("\n".join(merged) + "\n")
+              tmp.replace(corpus)
+
+          summary = ", ".join(f"{kind} {oid}" for kind, oid in sorted(added))
+          print(f"added {len(added)} record(s): {summary or 'none'}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"added={len(added)}\n")
+          PY
+
+      # The gate: every record (old and new) must verify, and the short trees
+      # must re-sign byte for byte, before a PR is opened.
+      - name: Verify merged corpus with the Rust oracle test
+        if: steps.merge.outputs.added != '0'
+        run: cargo test -p pqcore-xmss --test oracle --locked
+
+      - name: Push branch and open pull request
+        if: steps.merge.outputs.added != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          branch=ci/xmss-oracle-records
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add testdata/xmss/oracle.txt
+          git commit -m "test(xmss): add h'=20 oracle records generated in CI"
+          git push --force origin "$branch"
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            gh pr create \
+              --base "${{ github.ref_name }}" \
+              --head "$branch" \
+              --title "test(xmss): add h'=20 XMSS/XMSS^MT oracle records" \
+              --body "Generated by [XMSS oracle generation](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+
+          Third-party oracle records from the pinned CC0 XMSS/xmss-reference, not NIST ACVP/CAVP data and not validation evidence. The merged corpus passed \`cargo test -p pqcore-xmss --test oracle --locked\` before this PR was opened. If not all twelve sets are listed as added, the remaining ones are still missing from \`testdata/xmss/oracle.txt\`."
+          fi
