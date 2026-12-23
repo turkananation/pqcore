@@ -8,10 +8,15 @@ description = "Cross-repository conformance checks for the PQCore, PQVerify, PQF
 [dependencies]
 pqcore-abi = { path = "../../crates/core/pqcore-abi" }
 pqcore-ffi = { path = "../../crates/ffi/pqcore-ffi" }
+pqcore-hash = { path = "../../crates/core/pqcore-hash" }
 pqverify-core = { path = "../../../pqverify/crates/pqverify-core" }
 pqverify-ffi = { path = "../../../pqverify/crates/pqverify-ffi" }
+pqforge-hal-core = { path = "../../../pqforge_hal/crates/pqforge-hal-core" }
 pqforge-hal-ffi = { path = "../../../pqforge_hal/crates/pqforge-hal-ffi" }
 pqfoundry-ffi = { path = "../../../pqfoundry/crates/pqfoundry-ffi" }
 pqfoundry-wire = { path = "../../../pqfoundry/crates/pqfoundry-wire" }
+
+[dev-dependencies]
+pqfoundry-image = { path = "../../../pqfoundry/crates/pqfoundry-image" }
 
 [workspace]

@@ -2,7 +2,8 @@ name: Conformance
 
 # Cross-repository conformance: links the PQCore, PQVerify, PQForge HAL and
 # PQFoundry C ABIs in one binary, checks that their ABI/protocol versions
-# agree, and compiles all four public headers in one translation unit.
+# agree, compiles the public C headers in one translation unit, and compares
+# PQFirmware's C++ image header with pqfoundry-image.
 #
 # This is conformance evidence only, not validation or certification.
 
@@ -25,7 +26,8 @@ env:
   # known revision instead of whatever main happens to be.
   PQVERIFY_COMMIT: f81aa73789498a4f2043d97f753c0aa2318dccd8
   PQFORGE_HAL_COMMIT: 498419715b3fba89218c48d11ea255a0629a9edb
-  PQFOUNDRY_COMMIT: 2b74e26d1f6972f6c66db537eb1cc514d12a4551
+  PQFOUNDRY_COMMIT: ba5f4da2b6dbfab2ad2b84be17604596c43a9517
+  PQFIRMWARE_COMMIT: a7f9624a41ef35df7c2a9f95dacc3d06eb8ed9ce
 
 jobs:
   conformance:
@@ -48,6 +50,8 @@ jobs:
           git -C "$root/pqforge_hal" checkout "$PQFORGE_HAL_COMMIT"
           git clone https://github.com/turkananation/pqfoundry.git "$root/pqfoundry"
           git -C "$root/pqfoundry" checkout "$PQFOUNDRY_COMMIT"
+          git clone https://github.com/turkananation/pqfirmware.git "$root/pqfirmware"
+          git -C "$root/pqfirmware" checkout "$PQFIRMWARE_COMMIT"
 
       - name: Run conformance tests
         run: cargo test --release --locked --manifest-path verification/conformance/Cargo.toml

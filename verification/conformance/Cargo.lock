@@ -70,8 +70,11 @@ version = "0.0.0"
 dependencies = [
  "pqcore-abi",
  "pqcore-ffi",
+ "pqcore-hash",
+ "pqforge-hal-core",
  "pqforge-hal-ffi",
  "pqfoundry-ffi",
+ "pqfoundry-image",
  "pqfoundry-wire",
  "pqverify-core",
  "pqverify-ffi",
@@ -228,6 +231,18 @@ version = "0.1.0"
 dependencies = [
  "pqfoundry-ceremony",
  "pqfoundry-wire",
+]
+
+[[package]]
+name = "pqfoundry-image"
+version = "0.1.0"
+dependencies = [
+ "pqcore-hash",
+ "pqcore-lms",
+ "pqcore-mldsa",
+ "pqcore-types",
+ "pqfoundry-wire",
+ "subtle",
 ]
 
 [[package]]
