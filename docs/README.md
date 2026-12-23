@@ -84,6 +84,7 @@ validation claim.
 | Document | What it covers |
 | --- | --- |
 | [MCP.md](MCP.md) | Development MCP setup |
+| [RELEASING.md](RELEASING.md) | Release pipeline: jobs, tag-on-main rule, approval, dry-run, artifacts |
 
 The original scaffold and phase plan is [`../PQCORE_SCAFFOLD.md`](../PQCORE_SCAFFOLD.md);
 open work is tracked in [`../TODO.md`](../TODO.md).
