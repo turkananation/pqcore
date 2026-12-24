@@ -8,9 +8,6 @@ commit, to be submittable for FIPS 140-3 validation.
 > exists, and no algorithm in this pass is ACVP-approved. Nothing here is
 > "FIPS ready" without that qualification.
 
-The scaffolding discipline is *aligned with, not certified to* NASA NPR 7150.2D
-and JPL Power of Ten practices. No NASA or JPL review has occurred.
-
 ## Why this shape
 
 A validated module is a small, frozen, owned cryptographic boundary inside a
