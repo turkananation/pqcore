@@ -180,7 +180,7 @@ const _: () = assert!(<MlKem1024 as Kem>::CIPHERTEXT_BYTES == 1568);
 
 /// # Safety
 ///
-/// The buffer descriptors must satisfy the contracts of [`output_buffer`].
+/// The buffer descriptors must satisfy the contracts of `output_buffer`.
 unsafe fn keygen<P: MlKemParams>(
     handle: PqcoreModule,
     encapsulation_key_out: PqcoreBuffer,
@@ -220,7 +220,7 @@ unsafe fn keygen<P: MlKemParams>(
 /// # Safety
 ///
 /// The input descriptor must satisfy the contract of [`input_buffer`], the
-/// output descriptors those of [`output_buffer`], and the buffers must not
+/// output descriptors those of `output_buffer`, and the buffers must not
 /// alias.
 unsafe fn encaps<P: MlKemParams>(
     handle: PqcoreModule,
@@ -267,7 +267,7 @@ unsafe fn encaps<P: MlKemParams>(
 /// # Safety
 ///
 /// The input descriptors must satisfy the contract of [`input_buffer`], the
-/// output descriptor that of [`output_buffer`], and the buffers must not
+/// output descriptor that of `output_buffer`, and the buffers must not
 /// alias.
 unsafe fn decaps<P: MlKemParams>(
     handle: PqcoreModule,

@@ -164,7 +164,7 @@ const _: () = assert!(<MlDsa87Params as MlDsaParams>::PUBLIC_KEY_BYTES == 2592);
 
 /// # Safety
 ///
-/// The buffer descriptors must satisfy the contracts of [`output_buffer`].
+/// The buffer descriptors must satisfy the contracts of `output_buffer`.
 unsafe fn keygen<P: MlDsaParams>(
     handle: PqcoreModule,
     public_key_out: PqcoreBuffer,

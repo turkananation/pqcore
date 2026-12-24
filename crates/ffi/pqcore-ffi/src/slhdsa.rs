@@ -259,7 +259,7 @@ slhdsa_set!(
 
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 unsafe fn keygen<P: SlhDsaSet>(
     handle: PqcoreModule,
@@ -410,7 +410,7 @@ unsafe fn verify<P: SlhDsaSet>(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa128s_keygen(
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn pqcore_slhdsa128s_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa128f_keygen(
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn pqcore_slhdsa128f_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa192s_keygen(
@@ -602,7 +602,7 @@ pub unsafe extern "C" fn pqcore_slhdsa192s_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa192f_keygen(
@@ -666,7 +666,7 @@ pub unsafe extern "C" fn pqcore_slhdsa192f_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa256s_keygen(
@@ -730,7 +730,7 @@ pub unsafe extern "C" fn pqcore_slhdsa256s_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa256f_keygen(
@@ -794,7 +794,7 @@ pub unsafe extern "C" fn pqcore_slhdsa256f_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa_shake128s_keygen(
@@ -858,7 +858,7 @@ pub unsafe extern "C" fn pqcore_slhdsa_shake128s_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa_shake128f_keygen(
@@ -922,7 +922,7 @@ pub unsafe extern "C" fn pqcore_slhdsa_shake128f_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa_shake192s_keygen(
@@ -986,7 +986,7 @@ pub unsafe extern "C" fn pqcore_slhdsa_shake192s_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa_shake192f_keygen(
@@ -1050,7 +1050,7 @@ pub unsafe extern "C" fn pqcore_slhdsa_shake192f_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa_shake256s_keygen(
@@ -1114,7 +1114,7 @@ pub unsafe extern "C" fn pqcore_slhdsa_shake256s_verify(
 ///
 /// # Safety
 ///
-/// Both descriptors must satisfy [`output_buffer`], must not alias, and
+/// Both descriptors must satisfy `output_buffer`, must not alias, and
 /// `service_out` must be valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pqcore_slhdsa_shake256f_keygen(
