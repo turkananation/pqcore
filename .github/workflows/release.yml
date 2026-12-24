@@ -1,0 +1,190 @@
+name: Release
+
+# Tag-driven release pipeline for the PQCore workspace.
+#
+#   v* tag push -> module-cmvp and full-build gates, then publish behind the
+#                  `release` environment (manual approval) once the tag is
+#                  proven to be an ancestor of origin/main.
+#   manual run  -> the same gates; publish runs only in dry-run mode
+#                  (`workflow_dispatch` input dry_run, default true).
+#
+# module-cmvp produces the CMVP-style submission inputs: the pqcore-module
+# release build and full test suite, the pqcore-ffi static/shared libraries,
+# the generated C header and the test logs. full-build produces every
+# workspace binary/library and every publishable .crate. Nothing here is a
+# validation or certification claim.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run cargo publish --dry-run for every crate instead of publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never cancel a release that is already publishing; queue the next one.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # CMVP-style submission inputs for pqcore-module and the C ABI it exposes.
+  module-cmvp:
+    name: pqcore-module CMVP package
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Install pinned cbindgen
+        run: cargo install cbindgen --version 0.29.4 --locked
+
+      - name: Build pqcore-module (release)
+        run: cargo build -p pqcore-module --release --locked
+
+      - name: Test pqcore-module (release, full suite)
+        run: |
+          set -o pipefail
+          mkdir -p dist/cmvp/logs
+          cargo test -p pqcore-module --release --locked 2>&1 | tee dist/cmvp/logs/pqcore-module-tests.log
+
+      - name: Build the FFI static and shared libraries
+        run: cargo build -p pqcore-ffi --release --locked
+
+      # ABI contract: cbindgen output must equal the checked-in header, and the
+      # header must stay valid C11 and C++17.
+      - name: Header contract
+        run: scripts/check-headers.sh
+
+      - name: Generate the C header shipped with the libraries
+        run: |
+          mkdir -p dist/cmvp/include
+          cbindgen --config cbindgen.toml --crate pqcore-ffi --output dist/cmvp/include/pqcore.h 2>/dev/null
+          diff -u include/pqcore.h dist/cmvp/include/pqcore.h
+
+      # Link the C ABI smoke against the exact static library being shipped,
+      # not a debug rebuild: this proves the release artifact and the header
+      # agree at the ABI level (layout asserts in tests/ffi_header_smoke.c).
+      - name: C ABI smoke over the release static library
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Iinclude \
+            tests/ffi_header_smoke.c target/release/libpqcore_ffi.a \
+            -lpthread -ldl -lm -o dist/cmvp/ffi_smoke
+          dist/cmvp/ffi_smoke
+
+      - name: Stage the CMVP inputs
+        run: |
+          mkdir -p dist/cmvp/lib
+          cp target/release/libpqcore_ffi.a dist/cmvp/lib/
+          cp target/release/libpqcore_ffi.so dist/cmvp/lib/
+          cp target/release/libpqcore_module.rlib dist/cmvp/lib/
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "ref: $GITHUB_REF"
+            echo "rustc: $(rustc --version)"
+            echo "cargo: $(cargo --version)"
+            echo "cbindgen: $(cbindgen --version)"
+          } > dist/cmvp/MANIFEST.txt
+          (cd dist/cmvp && sha256sum lib/* include/* logs/* >> MANIFEST.txt)
+
+      - name: Upload the CMVP package inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-module-cmvp
+          path: dist/cmvp
+          if-no-files-found: error
+          retention-days: 30
+
+  # Every binary and library the workspace can produce, plus the exact .crate
+  # tarballs crates.io would receive (cargo skips publish = false packages).
+  full-build:
+    name: Full workspace build and crate packaging
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Build every workspace binary and library
+        run: cargo build --workspace --release --locked
+
+      - name: Package every publishable crate
+        run: cargo package --workspace --locked
+
+      # `cargo package --workspace` also packages publish = false members
+      # (xtask today); stage only the crates that can actually be published.
+      - name: Collect the publishable .crate packages
+        run: |
+          mkdir -p dist/crates
+          while read -r crate _; do
+            cp target/package/"$crate"-*.crate dist/crates/
+          done < <(python3 scripts/publish-workspace.py --print-order)
+          ls -l dist/crates
+
+      - name: Upload .crate packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqcore-crates
+          path: dist/crates/*.crate
+          if-no-files-found: error
+          retention-days: 30
+
+  # Real publishing only from a v* tag; a manual dispatch can rehearse the
+  # publish path (dry_run defaults to true) from any ref.
+  publish:
+    name: Publish crates
+    needs: [module-cmvp, full-build]
+    if: >-
+      success() &&
+      (startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.dry_run))
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Full history so the tag's commit can be compared with origin/main.
+          fetch-depth: 0
+
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Verify the tag is an ancestor of origin/main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/main"
+            exit 1
+          fi
+          echo "tag $GITHUB_REF_NAME ($GITHUB_SHA) is on origin/main"
+
+      - name: Publish in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+        run: |
+          if [[ "$DRY_RUN" == "true" ]]; then
+            python3 scripts/publish-workspace.py --dry-run
+          else
+            python3 scripts/publish-workspace.py
+          fi
