@@ -16,7 +16,6 @@ use crate::address::Address;
 use crate::hashing::Hashes;
 use crate::params::SlhDsaParams;
 use crate::util::{MAX_N, put, slice, slice_mut};
-use crate::wots;
 
 const DETAIL_LENGTH: u32 = 0x0300;
 
@@ -273,24 +272,48 @@ impl SlhDsaKernel for PortableSlhDsaKernel {
         {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
+        let hashes = crate::hashing::SeededHashes::new::<P>(pk_seed)?;
         let mut base = *address;
         let mut current = [0_u8; MAX_N];
+        let mut next = [0_u8; MAX_N];
+        let w = 1_u32
+            .checked_shl(u32::try_from(P::LG_W).unwrap_or(0))
+            .unwrap_or(0);
         for index in 0..count {
             let offset = index.wrapping_mul(n);
             let input = slice(inputs, offset, n).ok_or(Error::internal(DETAIL_LENGTH))?;
             let output = slice_mut(outputs, offset, n).ok_or(Error::internal(DETAIL_LENGTH))?;
+            let start = starts.get(index).copied().unwrap_or(0);
+            let step_count = steps.get(index).copied().unwrap_or(0);
+            let end = start
+                .checked_add(step_count)
+                .ok_or(Error::out_of_range(DETAIL_LENGTH))?;
+            if end >= w {
+                return Err(Error::out_of_range(DETAIL_LENGTH));
+            }
+            current
+                .get_mut(..n)
+                .ok_or(Error::internal(DETAIL_LENGTH))?
+                .copy_from_slice(input);
             base.set_chain(chains.get(index).copied().unwrap_or(0));
-            wots::chain::<P, _>(
-                self,
-                input,
-                starts.get(index).copied().unwrap_or(0),
-                steps.get(index).copied().unwrap_or(0),
-                pk_seed,
-                &base,
-                current.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
-            )?;
+            let mut position = start;
+            while position < end {
+                base.set_hash(position);
+                hashes.f(
+                    pk_seed,
+                    &base,
+                    current.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+                    next.get_mut(..n).ok_or(Error::internal(DETAIL_LENGTH))?,
+                )?;
+                current
+                    .get_mut(..n)
+                    .ok_or(Error::internal(DETAIL_LENGTH))?
+                    .copy_from_slice(next.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?);
+                position = position.wrapping_add(1);
+            }
             output.copy_from_slice(current.get(..n).ok_or(Error::internal(DETAIL_LENGTH))?);
             pqcore_secret::zeroize_volatile(&mut current);
+            pqcore_secret::zeroize_volatile(&mut next);
         }
         Ok(())
     }

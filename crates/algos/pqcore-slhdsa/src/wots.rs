@@ -10,6 +10,7 @@ use crate::util::{MAX_N, MAX_WOTS_LEN, base2b, ceil_div, slice_mut, to_bytes};
 
 const DETAIL_LENGTH: u32 = 0x01D0;
 const DETAIL_DIGITS: u32 = 0x01D1;
+#[cfg(test)]
 const DETAIL_RANGE: u32 = 0x01D2;
 
 /// Returns the Winternitz parameter `w = 2^lg(w)`.
@@ -19,6 +20,7 @@ pub(crate) fn winternitz<P: SlhDsaParams>() -> u32 {
 }
 
 /// FIPS 205 Algorithm 5: applies `steps` hash iterations starting at `start`.
+#[cfg(test)]
 pub(crate) fn chain<P: SlhDsaParams, K: SlhDsaKernel + ?Sized>(
     kernel: &K,
     input: &[u8],
