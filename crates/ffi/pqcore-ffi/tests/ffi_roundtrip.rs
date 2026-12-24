@@ -140,7 +140,7 @@ fn module_initializes_and_serves() {
     };
     assert!(error.is_ok());
     assert_eq!(output.written, 32);
-    assert_eq!(output.indicator, 1, "no registry row is approved yet");
+    assert_eq!(output.indicator, 0, "registry row must be approved");
     assert_eq!(
         digest,
         [
@@ -277,7 +277,7 @@ fn mlkem_768_services_roundtrip_through_the_c_abi() {
     };
     assert!(error.is_ok());
     assert_eq!(output.written, 3584);
-    assert_eq!(output.indicator, 1, "no registry row is approved yet");
+    assert_eq!(output.indicator, 0, "registry row must be approved");
 
     let mut ciphertext = [0_u8; 1088];
     let mut shared = [0_u8; 32];

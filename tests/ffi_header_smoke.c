@@ -71,7 +71,7 @@ int main(void) {
     pqcore_service_output_t service = {0};
     error = pqcore_module_sha256(handle, (const uint8_t *)"abc", 3, digest, &service);
     assert(error.code == PQCORE_OK);
-    assert(service.indicator == 1);
+    assert(service.indicator == 0);
     assert(service.written == 32);
     assert(memcmp(digest, ABC_DIGEST, sizeof digest) == 0);
 

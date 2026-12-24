@@ -22,8 +22,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# ABI 1 is fixed at 75 pqcore_* exports; pqcore.def is the canonical list.
-$expectedAbiCount = 75
+# ABI 1 is fixed at 97 pqcore_* exports; pqcore.def is the canonical list.
+$expectedAbiCount = 97
 
 if (-not (Test-Path -LiteralPath $Dll)) {
     throw "exports check: DLL not found: $Dll"

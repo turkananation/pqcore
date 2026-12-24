@@ -115,8 +115,8 @@ fn sha3_256_matches_known_answers() {
         digest,
         decode_hex("3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532")
     );
-    // The registry marks no service approved yet, so the indicator is 1.
-    assert_eq!(output.indicator, 1);
+    // The registry marks SHA-256 approved, so the indicator is 0 (Approved).
+    assert_eq!(output.indicator, 0);
 
     let mut empty_digest = [0_u8; 32];
     let empty_input = 0_u8;
