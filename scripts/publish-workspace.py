@@ -135,7 +135,7 @@ def wait_for_index(name, version):
     )
 
 
-def publish(package, dry_run):
+def publish(package, dry_run, workspace_names):
     command = ["cargo", "publish", "-p", package["name"], "--locked"]
     if dry_run:
         command.append("--dry-run")
@@ -150,6 +150,19 @@ def publish(package, dry_run):
         if result.returncode == 0:
             return
         output = result.stdout + result.stderr
+        if dry_run and "no matching package named" in output:
+            missing = [
+                name for name in workspace_names
+                if f"no matching package named `{name}`" in output
+            ]
+            if missing:
+                print(
+                    f"{package['name']}: dry-run skipped because workspace "
+                    f"dependencies are not on crates.io yet ({', '.join(missing)}); "
+                    "real publish resolves them in dependency order",
+                    flush=True,
+                )
+                return
         if attempt < PUBLISH_ATTEMPTS and any(
             marker in output for marker in INDEX_LAG_MARKERS
         ):
@@ -184,8 +197,9 @@ def main():
         return
 
     print("publish order: " + ", ".join(package["name"] for package in ordered), flush=True)
+    workspace_names = {package["name"] for package in ordered}
     for package in ordered:
-        publish(package, args.dry_run)
+        publish(package, args.dry_run, workspace_names)
         if not args.dry_run:
             wait_for_index(package["name"], package["version"])
 
