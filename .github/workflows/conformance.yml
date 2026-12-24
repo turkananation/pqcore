@@ -24,10 +24,10 @@ env:
   CARGO_TERM_COLOR: always
   # Peer checkouts are pinned so the cross-repo contract is checked against a
   # known revision instead of whatever main happens to be.
-  PQVERIFY_COMMIT: 88f58433ecffa0032c0884f2ea1306da601868ed
-  PQFORGE_HAL_COMMIT: 498419715b3fba89218c48d11ea255a0629a9edb
-  PQFOUNDRY_COMMIT: 0636bf2a0b19a7ca289448b3cf1bb7d84c7d6c09
-  PQFIRMWARE_COMMIT: a24cfd4687274f9f543f75027c1b4d54ab73a092
+  PQVERIFY_COMMIT: c796a269f52a742a3f67eba50e616e493759e7a9
+  PQFORGE_HAL_COMMIT: 86799c4c29104966d7c4f47a9ef9b7bcf7b07ae2
+  PQFOUNDRY_COMMIT: 9592cdeac5a65cc7e17684005a348dafec05a735
+  PQFIRMWARE_COMMIT: d1c936bbd09a2b644e444d91accfd0d553f6e658
 
 jobs:
   conformance:
