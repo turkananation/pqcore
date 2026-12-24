@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       set:
-        description: 'Optional single set as <xmss|xmssmt>:<oid> (e.g. xmssmt:2). Empty runs all twelve.'
+        description: 'Optional single set as <xmss|xmssmt>:<oid> (e.g. xmssmt:3). Empty runs all twelve.'
         required: false
         default: ''
         type: string
@@ -37,106 +37,88 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    name: Select the XMSS sets to generate
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Resolve the requested set
+        id: select
+        env:
+          REQUESTED: ${{ inputs.set }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          # h' = 20 records still missing from the oracle corpus. The four
+          # single trees need about 5 h each (hosted jobs have a 6 h cap);
+          # the eight XMSS^MT sets need 9.6-14.4 h each and therefore run
+          # only on the self-hosted [xmss-long] runner.
+          sets = [
+              {"set": "xmss-3", "kind": "xmss", "oid": 3,
+               "runner": "ubuntu-24.04", "hosted": True, "timeout": 355,
+               "expected": "~5 h"},
+              {"set": "xmss-15", "kind": "xmss", "oid": 15,
+               "runner": "ubuntu-24.04", "hosted": True, "timeout": 355,
+               "expected": "~5 h"},
+              {"set": "xmss-18", "kind": "xmss", "oid": 18,
+               "runner": "ubuntu-24.04", "hosted": True, "timeout": 355,
+               "expected": "~5 h"},
+              {"set": "xmss-21", "kind": "xmss", "oid": 21,
+               "runner": "ubuntu-24.04", "hosted": True, "timeout": 355,
+               "expected": "~5 h"},
+              {"set": "xmssmt-3", "kind": "xmssmt", "oid": 3,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+              {"set": "xmssmt-35", "kind": "xmssmt", "oid": 35,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+              {"set": "xmssmt-43", "kind": "xmssmt", "oid": 43,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+              {"set": "xmssmt-51", "kind": "xmssmt", "oid": 51,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+              {"set": "xmssmt-6", "kind": "xmssmt", "oid": 6,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+              {"set": "xmssmt-38", "kind": "xmssmt", "oid": 38,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+              {"set": "xmssmt-46", "kind": "xmssmt", "oid": 46,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+              {"set": "xmssmt-54", "kind": "xmssmt", "oid": 54,
+               "runner": ["self-hosted", "xmss-long"], "hosted": False,
+               "timeout": 960, "expected": "9.6-14.4 h"},
+          ]
+          requested = os.environ["REQUESTED"].strip()
+          if requested:
+              selected = [
+                  entry for entry in sets
+                  if f"{entry['kind']}:{entry['oid']}" == requested
+              ]
+              if not selected:
+                  known = ", ".join(f"{e['kind']}:{e['oid']}" for e in sets)
+                  sys.exit(f"unknown set {requested!r}; expected one of: {known}")
+          else:
+              selected = sets
+          print("selected: " + ", ".join(entry["set"] for entry in selected))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("matrix=" + json.dumps({"include": selected}) + "\n")
+          PY
+
   generate:
     name: Generate ${{ matrix.set }} (expected ${{ matrix.expected }})
-    # An empty input runs every entry; otherwise only the requested set.
-    if: inputs.set == '' || format('{0}:{1}', matrix.kind, matrix.oid) == inputs.set
+    needs: plan
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # h' = 20 single trees. About 5 h each; 355 min leaves margin below
-          # the hosted 6 h cap.
-          - set: xmss-3
-            kind: xmss
-            oid: 3
-            runner: ubuntu-24.04
-            hosted: true
-            timeout: 355
-            expected: ~5 h
-          - set: xmss-15
-            kind: xmss
-            oid: 15
-            runner: ubuntu-24.04
-            hosted: true
-            timeout: 355
-            expected: ~5 h
-          - set: xmss-18
-            kind: xmss
-            oid: 18
-            runner: ubuntu-24.04
-            hosted: true
-            timeout: 355
-            expected: ~5 h
-          - set: xmss-21
-            kind: xmss
-            oid: 21
-            runner: ubuntu-24.04
-            hosted: true
-            timeout: 355
-            expected: ~5 h
-          # h' = 20 per layer, 2 layers. 9.6-14.4 h each: cannot finish inside
-          # the hosted 6 h limit, hence the self-hosted runner.
-          - set: xmssmt-3
-            kind: xmssmt
-            oid: 3
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
-          - set: xmssmt-35
-            kind: xmssmt
-            oid: 35
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
-          - set: xmssmt-43
-            kind: xmssmt
-            oid: 43
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
-          - set: xmssmt-51
-            kind: xmssmt
-            oid: 51
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
-          # h' = 20 per layer, 3 layers. Same 9.6-14.4 h estimate and
-          # self-hosted requirement.
-          - set: xmssmt-6
-            kind: xmssmt
-            oid: 6
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
-          - set: xmssmt-38
-            kind: xmssmt
-            oid: 38
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
-          - set: xmssmt-46
-            kind: xmssmt
-            oid: 46
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
-          - set: xmssmt-54
-            kind: xmssmt
-            oid: 54
-            runner: [self-hosted, xmss-long]
-            hosted: false
-            timeout: 960
-            expected: 9.6-14.4 h
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -169,10 +151,11 @@ jobs:
 
   collect:
     name: Merge records, verify, open pull request
-    needs: generate
-    # Always run: a partial run (single set, or one failed set) still has
-    # useful artifacts, and the test below is the gate before any PR.
-    if: always()
+    needs: [plan, generate]
+    # Always run when the set selection succeeded: a partial run (single set,
+    # or one failed set) still has useful artifacts, and the test below is
+    # the gate before any PR.
+    if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
