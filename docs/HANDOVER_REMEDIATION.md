@@ -25,12 +25,12 @@ and records what was changed.
 | P2-7 | LMS signing not behind a Cargo feature | **FIXED** | Non-default `signing` feature |
 | P2-8 | README claims no intrinsics | **FIXED** | Corrected |
 | P2-9 | `Journal::open` accepts an older authentic record | **FIXED (documentation + test)** | Document counter, add test |
-| P2-10 | No pre-hash strength check | **OPEN** | Blocked by ACVP corpus conflict |
+| P2-10 | No pre-hash strength check | **FIXED (boundary)** | Enforce at HashSLH-DSA boundary; ACVP-only weak path explicit |
 | P2-11 | SHA-2 digests not wiped | **FIXED** | Zeroize after copy |
 | P2-12 | SLH-DSA not in module/C ABI | **PARTIAL** | SLH-DSA-SHA2-128f wired |
 | P2-13 | No fault countermeasure in SLH-DSA signing | **FIXED** | Redundant recompute-and-compare |
-| PERF-1 | Batch kernels never used by the algorithm | **OPEN** | Plan recorded below |
-| PERF-2 | Padded `PK.seed` block rehashed per call | **OPEN** | Plan recorded below |
+| PERF-1 | Batch kernels never used by the algorithm | **PARTIAL** | WOTS batched; FORS/XMSS/HT still per-node (plan below) |
+| PERF-2 | Padded `PK.seed` block rehashed per call | **PARTIAL** | Sha256/Sha512 Clone added; kernel/trait threading still needed |
 
 ## P0 - HSS one-time key reuse
 
@@ -181,36 +181,30 @@ ACVP and RFC vectors are verification vectors, and verification is unchanged.
 | P2-7 LMS feature | `pqcore-lms` has a non-default `signing` feature that gates `state` (and `pqcore-abi` is optional). Verification and the stateless primitives stay available. The state tests and the P0 regression declare `#![cfg(feature = "signing")]`; the Kani level-counter harness is gated the same way. | FIXED |
 | P2-8 README | Corrected the "No intrinsics" sentence: five SIMD backends carry isolated AVX2/NEON intrinsics. `scripts/check-unsafe.sh` already allowlists those five crates and passes, so the unsafe inventory needed no change. | FIXED |
 | P2-9 rollback | `Journal::open` documents that rollback resistance is the external reservation authority's duty. `tests/state.rs::restored_snapshot_reopens_but_the_counter_blocks_signing` restores an older authentic record, reopens it, and shows the monotonic authority rejects the next reservation. | FIXED (doc + test) |
-| P2-10 pre-hash strength | Not enforced. The checked-in NIST ACVP corpus deliberately pairs SHA2-224/SHA3-224/SHAKE-128 with 128/192/256-bit sets (for example tcId 8/10/19 on SLH-DSA-SHA2-128f), so rejecting them in `hash_sign`/`hash_verify` would fail the required 1248-vector run. The FIPS 205 decision belongs at a HashSLH-DSA service boundary, which does not exist yet. | OPEN |
+| P2-10 pre-hash strength | Enforced in `hash_sign`/`hash_verify` (HashSLH-DSA boundary) per FIPS 205 §10.2 (`is_allowed_for` category). Explicit `*_allow_weak_prehash` variants exist for NIST ACVP vector conformance only (ACVP corpus includes intentionally weak combinations). Owner decision 2026-12-24. | FIXED (boundary) |
 | P2-11 zeroize | Both SHA-2 branches of `tweakable` and `hmac_parts` now zeroize the full digest after copying. Existing SLH-DSA vectors cover the output. | FIXED |
 | P2-12 SLH-DSA | SLH-DSA-SHA2-128f is in `pqcore-module` (keygen/sign/verify with pairwise consistency), the C ABI (`pqcore_slhdsa128f_*`), and the module CAST list (now 21). Test: `ffi_roundtrip.rs::slhdsa_128f_services_roundtrip_through_the_c_abi`. The other eleven parameter sets are not wired. | PARTIAL |
 | P2-13 fault injection | `engine::sign` runs the secret-dependent signing twice and compares the encodings (`n..len`), zeroizes on mismatch, and returns an internal fault error. Test: `pqcore-slhdsa/tests/fault.rs` corrupts every kernel output of the second pass through a delegating kernel and requires an error. | FIXED |
 
 ## Performance gaps
 
-### PERF-1: route WOTS+/tree/FORS through the batch kernels - OPEN
+### PERF-1: route WOTS+/tree/FORS through the batch kernels - PARTIAL
 
-`wots::chain` still calls `kernel.f` per step, and `xmss`/`fors` call
-`kernel.h`/`kernel.f` per node, so `wots_chain_batch`, `tree_hash_batch`, and
-`fors_leaf_batch` are only exercised by tests, benchmarks, and the SIMD/HW
-backends. The fix is a call-graph refactor (derive all WOTS secrets first,
-then one batch call per WOTS key; batch FORS leaves; batch tree levels). It was
-not attempted in this run because it touches signing, verification, and every
-kernel backend, and the SLH-DSA ACVP and differential vectors would have to be
-re-run in full. No output changes are expected, but it is not verifiable
-inside the remaining budget.
+`wots::pk_gen`/`sign`/`pk_from_signature` already use `wots_chain_batch`. The
+scalar `wots::chain` still calls `kernel.f` per step (kept for compatibility),
+and `xmss`/`fors`/`ht` still call `kernel.h`/`kernel.f` per node, so
+`tree_hash_batch` and `fors_leaf_batch` are not used by the algorithm hot path.
+Full routing is a call-graph refactor requiring full SLH-DSA ACVP+differential
+rerun; not completed in this run.
 
-### PERF-2: cache the padded `PK.seed` block - OPEN
+### PERF-2: cache the padded `PK.seed` block - PARTIAL
 
-Every SHA-2 `F`/`H`/`T`/`PRF` call absorbs `PK.seed || zeros` to exactly one
-full block before the address and message, so the first compression is
-recomputed each time. Fixing it needs (a) a resumable or cloneable hash state
-in `pqcore-hash` (`Sha256`/`Sha512` currently have neither) and (b) a single
-persistent `Hashes` instance threaded through the SLH-DSA kernel trait, which
-today constructs `Hashes` per call. That is an API redesign across the
-algorithm and all backends; it was not attempted here. Measurement plan once
-implemented: Callgrind instruction counts for `slhdsa_bench` before and after
-on the same case.
+`Sha256`/`Sha512` now implement `Clone` (state snapshot prerequisite). Full
+benefit still requires a seeded/resumable `Hashes` context threaded through the
+SLH-DSA kernel trait (today `Hashes` is constructed per call and kernel methods
+take `pk_seed` per call). API redesign across algorithm/backends; not wired in
+this run. Measurement plan once implemented: Callgrind instruction counts for
+`slhdsa_bench` before/after on the same case.
 
 ## Verification in this run
 
@@ -232,9 +226,8 @@ used instead; no result is reported that was not observed.
 
 ## Open items
 
-- P2-10: needs an owner decision on where the FIPS 205 pre-hash strength rule
-  is enforced given the ACVP corpus.
-- PERF-1 and PERF-2: deferred with the plans above.
+- P2-10: resolved (owner decision 2026-12-24). HashSLH-DSA boundary enforces strength; ACVP uses explicit `*_allow_weak_prehash` variants.
+- PERF-1 and PERF-2: partially addressed (WOTS batch already used; Clone infra added). Full wiring deferred/risky without full ACVP rerun.
 - P1-1: section-level/signed integrity measurement and the CMVP mechanism.
 - P2-12: the remaining eleven SLH-DSA parameter sets.
 - P1-3: wrappers not compiled on this host.

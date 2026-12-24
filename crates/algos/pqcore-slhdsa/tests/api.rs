@@ -112,7 +112,7 @@ fn prehash_sign_verify_roundtrip() -> Result<()> {
 }
 
 #[test]
-fn prehash_strength_is_reported_but_not_enforced_in_the_raw_api() -> Result<()> {
+fn prehash_strength_enforced_at_hashslhdsa_boundary() -> Result<()> {
     // The strength table matches FIPS 205 Section 10.2.
     assert!(!PreHash::Sha224.is_allowed_for(1));
     assert!(PreHash::Sha256.is_allowed_for(1));
@@ -123,19 +123,43 @@ fn prehash_strength_is_reported_but_not_enforced_in_the_raw_api() -> Result<()> 
     assert_eq!(PreHash::from_oid_last(0x04), Some(PreHash::Sha224));
     assert_eq!(PreHash::from_oid_last(0xFF), None);
 
-    // The raw API stays ACVP-compatible: the NIST corpus pairs weak
-    // pre-hashes with stronger sets on purpose, so the policy lives at the
-    // module boundary (`pqcore-module`).
+    // Owner decision (2026-12-24): enforce pre-hash strength at the HashSLH-DSA
+    // boundary. Production hash_sign/hash_verify reject weak pre-hash/category
+    // combinations; explicit *_allow_weak_prehash variants exist only for NIST
+    // ACVP vector conformance.
     let (public, secret) = SlhDsaSha2_128f::keygen_derand(&XI)?;
     let mut signature = SlhDsaSha2_128fSignature::zeroed();
-    SlhDsaSha2_128f::hash_sign_deterministic(
+    let err = status(SlhDsaSha2_128f::hash_sign_deterministic(
+        &secret,
+        MESSAGE,
+        CONTEXT,
+        PreHash::Sha224,
+        &mut signature,
+    ));
+    assert_eq!(err, Err(ErrorCode::InvalidLength));
+
+    SlhDsaSha2_128f::hash_sign_deterministic_allow_weak_prehash(
         &secret,
         MESSAGE,
         CONTEXT,
         PreHash::Sha224,
         &mut signature,
     )?;
-    SlhDsaSha2_128f::hash_verify(&public, MESSAGE, CONTEXT, PreHash::Sha224, &signature)?;
+    SlhDsaSha2_128f::hash_verify_allow_weak_prehash(
+        &public,
+        MESSAGE,
+        CONTEXT,
+        PreHash::Sha224,
+        &signature,
+    )?;
+    let err = status(SlhDsaSha2_128f::hash_verify(
+        &public,
+        MESSAGE,
+        CONTEXT,
+        PreHash::Sha224,
+        &signature,
+    ));
+    assert_eq!(err, Err(ErrorCode::InvalidLength));
     Ok(())
 }
 

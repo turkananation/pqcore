@@ -57,6 +57,8 @@ pub use params::{
 
 const DETAIL_LENGTH: u32 = 0x01C0;
 const DETAIL_CONTEXT: u32 = 0x01C2;
+/// Pre-hash digest strength below the parameter-set security category (FIPS 205 §10.2).
+const DETAIL_PREHASH_STRENGTH: u32 = 0x01C3;
 const MAX_CONTEXT_BYTES: usize = 255;
 
 /// SLH-DSA public verification key.
@@ -645,6 +647,29 @@ macro_rules! slhdsa_level {
                 )
             }
 
+            /// Signs a pre-hashed message without FIPS 205 pre-hash strength enforcement.
+            ///
+            /// For NIST ACVP test-vector conformance only. Production use MUST use
+            /// [`Self::hash_sign`], which enforces the category-strength rule.
+            pub fn hash_sign_allow_weak_prehash(
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                opt_rand: &[u8; $n],
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
+                Self::hash_sign_impl_allow_weak(
+                    &PortableSlhDsaKernel::new(),
+                    secret_key,
+                    message,
+                    context,
+                    prehash,
+                    Some(opt_rand),
+                    signature,
+                )
+            }
+
             /// Signs a pre-hashed message with `kernel`.
             ///
             /// # Errors
@@ -692,6 +717,28 @@ macro_rules! slhdsa_level {
                 )
             }
 
+            /// Signs a pre-hashed message deterministically without FIPS 205 pre-hash strength enforcement.
+            ///
+            /// For NIST ACVP test-vector conformance only. Production use MUST use
+            /// [`Self::hash_sign_deterministic`], which enforces the category-strength rule.
+            pub fn hash_sign_deterministic_allow_weak_prehash(
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
+                Self::hash_sign_impl_allow_weak(
+                    &PortableSlhDsaKernel::new(),
+                    secret_key,
+                    message,
+                    context,
+                    prehash,
+                    None,
+                    signature,
+                )
+            }
+
             /// Signs a pre-hashed message deterministically with `kernel`.
             ///
             /// # Errors
@@ -719,6 +766,43 @@ macro_rules! slhdsa_level {
                 opt_rand: Option<&[u8; $n]>,
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
+                Self::hash_sign_impl_inner(
+                    kernel, secret_key, message, context, prehash, opt_rand, signature, true,
+                )
+            }
+
+            #[allow(clippy::too_many_arguments)]
+            fn hash_sign_impl_allow_weak<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                opt_rand: Option<&[u8; $n]>,
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
+                Self::hash_sign_impl_inner(
+                    kernel, secret_key, message, context, prehash, opt_rand, signature, false,
+                )
+            }
+
+            #[allow(clippy::too_many_arguments)]
+            fn hash_sign_impl_inner<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                opt_rand: Option<&[u8; $n]>,
+                signature: &mut SignatureBytes<$sig>,
+                enforce_prehash_strength: bool,
+            ) -> Result<()> {
+                if enforce_prehash_strength
+                    && !prehash
+                        .is_allowed_for(<$name as pqcore_types::ParameterSet>::SECURITY_CATEGORY)
+                {
+                    return Err(Error::invalid_length(DETAIL_PREHASH_STRENGTH));
+                }
                 let prefix = context_prefix(context, 1)?;
                 let oid = prehash.oid();
                 let mut digest = [0_u8; 64];
@@ -864,6 +948,28 @@ macro_rules! slhdsa_level {
                 )
             }
 
+            /// Verifies a pre-hashed message without FIPS 205 pre-hash strength enforcement.
+            ///
+            /// For NIST ACVP test-vector conformance only. Production use MUST use
+            /// [`Self::hash_verify`], which enforces the category-strength rule.
+            pub fn hash_verify_allow_weak_prehash(
+                public_key: &PublicKey<$pk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                signature: &SignatureBytes<$sig>,
+            ) -> Result<()> {
+                Self::hash_verify_with_kernel_inner(
+                    &PortableSlhDsaKernel::new(),
+                    public_key,
+                    message,
+                    context,
+                    prehash,
+                    signature,
+                    false,
+                )
+            }
+
             /// Verifies a pre-hashed message with `kernel`.
             ///
             /// # Errors
@@ -880,6 +986,26 @@ macro_rules! slhdsa_level {
                 prehash: PreHash,
                 signature: &SignatureBytes<$sig>,
             ) -> Result<()> {
+                Self::hash_verify_with_kernel_inner(
+                    kernel, public_key, message, context, prehash, signature, true,
+                )
+            }
+
+            fn hash_verify_with_kernel_inner<K: SlhDsaKernel>(
+                kernel: &K,
+                public_key: &PublicKey<$pk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                signature: &SignatureBytes<$sig>,
+                enforce_prehash_strength: bool,
+            ) -> Result<()> {
+                if enforce_prehash_strength
+                    && !prehash
+                        .is_allowed_for(<$name as pqcore_types::ParameterSet>::SECURITY_CATEGORY)
+                {
+                    return Err(Error::invalid_length(DETAIL_PREHASH_STRENGTH));
+                }
                 let prefix = context_prefix(context, 1)?;
                 let oid = prehash.oid();
                 let mut digest = [0_u8; 64];

@@ -294,6 +294,7 @@ const SHA512_256_IV: [u64; 8] = [
 macro_rules! sha256_family {
     ($name:ident, $iv:expr, $output:expr, $doc:expr) => {
         #[doc = $doc]
+        #[derive(Clone)]
         pub struct $name {
             state: [u32; 8],
             buffer: [u8; SHA256_BLOCK],
@@ -406,6 +407,7 @@ macro_rules! sha256_family {
 macro_rules! sha512_family {
     ($name:ident, $iv:expr, $output:expr, $doc:expr) => {
         #[doc = $doc]
+        #[derive(Clone)]
         pub struct $name {
             state: [u64; 8],
             buffer: [u8; SHA512_BLOCK],

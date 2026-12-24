@@ -271,3 +271,10 @@ size, stack, clippy, rustdoc, and reproducible-build results are recorded in
 the gate table). The HQC and SLH-DSA corpora are checked in and consumed by
 their suites; no NIST validation exists for either. The workspace is a tested
 implementation foundation, not a validated cryptographic module.
+
+## 2026-12-24 update (this session)
+
+- P2-10 (owner decision): HashSLH-DSA `hash_sign`/`hash_verify` enforce FIPS 205 pre-hash strength at the boundary; explicit `*_allow_weak_prehash` variants retained for NIST ACVP vector conformance only. SLH-DSA tests passed (27 tests, 0 failed) after the change.
+- PERF-2 prerequisite: `Sha256`/`Sha512` implement `Clone` for state snapshotting; full seeded `PK.seed` block caching across SLH-DSA kernel calls remains unwired (API/threading change).
+- PERF-1 factual: WOTS `pk_gen`/`sign`/`pk_from_signature` already use `wots_chain_batch`; XMSS/FORS/HT still use per-node hash calls. No full ACVP/differential rerun performed in this session.
+- Added `docs/CRATESIO.md` and `docs/DEVELOPERS.md` (publishing/support strategy and integration guide). No new certification/validation claim.
