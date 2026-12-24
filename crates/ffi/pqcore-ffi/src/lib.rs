@@ -25,7 +25,9 @@
 pub mod entropy;
 pub mod error;
 pub mod ffi;
+pub mod fndsa;
 pub mod handle;
+pub mod hqc;
 pub mod integrity;
 pub mod lms;
 pub mod mldsa;

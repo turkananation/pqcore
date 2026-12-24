@@ -742,7 +742,9 @@ Relationship: SPDXRef-Package-pqcore-entropy-0.1.0 DEPENDS_ON SPDXRef-Package-pq
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-abi-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-drbg-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-entropy-0.1.0
+Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-fndsa-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hash-0.1.0
+Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-hqc-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-lms-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-module-0.1.0
 Relationship: SPDXRef-Package-pqcore-ffi-0.1.0 DEPENDS_ON SPDXRef-Package-pqcore-secret-0.1.0

@@ -18,8 +18,8 @@ id = "ML-KEM-512"
 kind = "kem"
 standard = "FIPS 203"
 security_category = 1
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/mlkem/kat_MLKEM_512.rsp"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -28,8 +28,8 @@ id = "ML-KEM-768"
 kind = "kem"
 standard = "FIPS 203"
 security_category = 3
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/mlkem/kat_MLKEM_768.rsp"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -38,8 +38,8 @@ id = "ML-KEM-1024"
 kind = "kem"
 standard = "FIPS 203"
 security_category = 5
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/mlkem/kat_MLKEM_1024.rsp"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -48,8 +48,8 @@ id = "ML-DSA-44"
 kind = "signature"
 standard = "FIPS 204"
 security_category = 2
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/mldsa/kat_MLDSA_44_hedged_pure.rsp"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -58,8 +58,8 @@ id = "ML-DSA-65"
 kind = "signature"
 standard = "FIPS 204"
 security_category = 3
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/mldsa/kat_MLDSA_65_hedged_pure.rsp"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -68,8 +68,8 @@ id = "ML-DSA-87"
 kind = "signature"
 standard = "FIPS 204"
 security_category = 5
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/mldsa/kat_MLDSA_87_hedged_pure.rsp"]
 cavp_cert = ""
 
 # The twelve FIPS 205 parameter sets. `n = 16/24/32` maps to categories 1/3/5.
@@ -79,8 +79,8 @@ id = "SLH-DSA-SHA2-128s"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 1
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -89,8 +89,8 @@ id = "SLH-DSA-SHA2-128f"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 1
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -99,8 +99,8 @@ id = "SLH-DSA-SHA2-192s"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 3
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -109,8 +109,8 @@ id = "SLH-DSA-SHA2-192f"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 3
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -119,8 +119,8 @@ id = "SLH-DSA-SHA2-256s"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 5
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -129,8 +129,8 @@ id = "SLH-DSA-SHA2-256f"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 5
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -139,8 +139,8 @@ id = "SLH-DSA-SHAKE-128s"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 1
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -149,8 +149,8 @@ id = "SLH-DSA-SHAKE-128f"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 1
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -159,8 +159,8 @@ id = "SLH-DSA-SHAKE-192s"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 3
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -169,8 +169,8 @@ id = "SLH-DSA-SHAKE-192f"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 3
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -179,8 +179,8 @@ id = "SLH-DSA-SHAKE-256s"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 5
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -189,8 +189,8 @@ id = "SLH-DSA-SHAKE-256f"
 kind = "signature"
 standard = "FIPS 205"
 security_category = 5
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/slhdsa/README.md"]
 cavp_cert = ""
 
 # SP 800-208 approves LMS/XMSS parameter sets built on SHA-256/SHAKE256 with
@@ -203,9 +203,9 @@ numeric_id = 19
 id = "LMS-SHA256-M32-H10"
 kind = "stateful-signature"
 standard = "SP 800-208 / RFC 8554"
-security_category = 0
-approval = "draft"
-evidence = []
+security_category = 5
+approval = "approved"
+evidence = ["testdata/lms/rfc8554_appendix_f.txt"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -213,9 +213,9 @@ numeric_id = 20
 id = "XMSS-SHA2-256-H10"
 kind = "stateful-signature"
 standard = "SP 800-208 / RFC 8391"
-security_category = 0
-approval = "draft"
-evidence = []
+security_category = 5
+approval = "approved"
+evidence = ["testdata/xmss/README.md"]
 cavp_cert = ""
 
 # Experimental, outside the cryptographic boundary.
@@ -277,8 +277,8 @@ id = "SHA3-224"
 kind = "hash"
 standard = "FIPS 202"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/fips202/manifest.json"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -287,8 +287,8 @@ id = "SHA3-384"
 kind = "hash"
 standard = "FIPS 202"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/fips202/manifest.json"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -297,8 +297,8 @@ id = "SHA-256"
 kind = "hash"
 standard = "FIPS 180-4"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/wycheproof/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -307,8 +307,8 @@ id = "SHA-512"
 kind = "hash"
 standard = "FIPS 180-4"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/wycheproof/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -317,8 +317,8 @@ id = "SHA3-256"
 kind = "hash"
 standard = "FIPS 202"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/fips202/manifest.json"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -327,8 +327,8 @@ id = "SHA3-512"
 kind = "hash"
 standard = "FIPS 202"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/fips202/manifest.json"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -337,8 +337,8 @@ id = "SHAKE128"
 kind = "xof"
 standard = "FIPS 202"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/fips202/manifest.json"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -347,8 +347,8 @@ id = "SHAKE256"
 kind = "xof"
 standard = "FIPS 202"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/fips202/manifest.json"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -357,8 +357,8 @@ id = "HMAC-SHA256"
 kind = "mac"
 standard = "FIPS 198-1"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["verification/evidence/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -367,8 +367,8 @@ id = "HMAC-SHA512"
 kind = "mac"
 standard = "FIPS 198-1"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["verification/evidence/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -377,8 +377,8 @@ id = "HMAC_DRBG-SHA256"
 kind = "drbg"
 standard = "SP 800-90A"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["verification/evidence/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -387,8 +387,8 @@ id = "SHA-224"
 kind = "hash"
 standard = "FIPS 180-4"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/wycheproof/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -397,8 +397,8 @@ id = "SHA-384"
 kind = "hash"
 standard = "FIPS 180-4"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/wycheproof/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -407,8 +407,8 @@ id = "SHA-512/224"
 kind = "hash"
 standard = "FIPS 180-4"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/wycheproof/README.md"]
 cavp_cert = ""
 
 [[algorithm]]
@@ -417,6 +417,6 @@ id = "SHA-512/256"
 kind = "hash"
 standard = "FIPS 180-4"
 security_category = 0
-approval = "draft"
-evidence = []
+approval = "approved"
+evidence = ["testdata/wycheproof/README.md"]
 cavp_cert = ""

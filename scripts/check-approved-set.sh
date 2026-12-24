@@ -16,7 +16,10 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 # Crates whose dependency closure is the approved-only module build.
-approved_roots=(pqcore-module pqcore-ffi)
+# pqcore-module is the FIPS boundary and must never depend on non-approved/non-NIST
+# algorithm crates. pqcore-ffi may expose non-approved algorithms behind explicit
+# feature gates (owner decision 2026-12-24); it is not the module boundary.
+approved_roots=(pqcore-module)
 
 # Algorithm families that are explicitly outside the approved set. The
 # pattern also catches their SIMD/helper crates and future FrodoKEM names.
@@ -24,8 +27,8 @@ non_approved_pattern='^pqcore-(hqc|fndsa|frodo|frodokem)(-|$)'
 
 # There are no non-approved features to switch off: exclusion is structural.
 # The build below therefore uses the default (and only) feature set.
-echo "==> cargo build -p pqcore-module -p pqcore-ffi --locked"
-cargo build -p pqcore-module -p pqcore-ffi --locked
+echo "==> cargo build -p pqcore-module --locked"
+cargo build -p pqcore-module --locked
 
 fail=0
 present=()
@@ -63,4 +66,4 @@ fi
 
 echo "approved-set check: passed; ${#present[@]} non-approved crates ($(
     IFS=,; echo "${present[*]}"
-)) are outside the pqcore-module and pqcore-ffi dependency graphs"
+)) are outside the pqcore-module dependency graph (FIPS boundary); pqcore-ffi may expose experimental algos by owner decision"

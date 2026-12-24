@@ -200,6 +200,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "pqcore-secret",
             "pqcore-hash",
             "pqcore-lms",
+            // Experimental (non-NIST) algorithms: owner-authorized for C ABI exports.
+            // pqcore-module remains the FIPS boundary and must not depend on these.
+            "pqcore-fndsa",
+            "pqcore-hqc",
         ],
     ),
     ("pqcore-ref", &["pqcore-types"]),

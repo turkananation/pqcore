@@ -11,6 +11,21 @@
 PQCORE_1 {
     global:
         pqcore_abi_version;
+        pqcore_fndsa1024_keygen;
+        pqcore_fndsa1024_sign;
+        pqcore_fndsa1024_verify;
+        pqcore_fndsa512_keygen;
+        pqcore_fndsa512_sign;
+        pqcore_fndsa512_verify;
+        pqcore_hqc128_decaps;
+        pqcore_hqc128_encaps;
+        pqcore_hqc128_keygen;
+        pqcore_hqc192_decaps;
+        pqcore_hqc192_encaps;
+        pqcore_hqc192_keygen;
+        pqcore_hqc256_decaps;
+        pqcore_hqc256_encaps;
+        pqcore_hqc256_keygen;
         pqcore_hss_public_key_levels;
         pqcore_hss_verify;
         pqcore_lms_verify;

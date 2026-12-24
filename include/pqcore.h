@@ -274,27 +274,6 @@ typedef struct PqcoreEntropyCallbackDescriptor {
 } PqcoreEntropyCallbackDescriptor;
 
 /**
- * Caller-owned input buffer descriptor.
- *
- * The callee only reads the first `len` bytes and never frees the buffer.
- * `reserved` must be zero.
- */
-typedef struct pqcore_const_buffer_t {
-    /**
-     * Readable data pointer, non-null whenever `len` is non-zero.
-     */
-    const uint8_t *data;
-    /**
-     * Buffer length in bytes.
-     */
-    uint32_t len;
-    /**
-     * Reserved; must be zero.
-     */
-    uint32_t reserved;
-} pqcore_const_buffer_t;
-
-/**
  * Caller-owned output buffer descriptor.
  *
  * The callee borrows the buffer for the duration of one call and never
@@ -315,6 +294,27 @@ typedef struct pqcore_buffer_t {
      */
     uint32_t reserved;
 } pqcore_buffer_t;
+
+/**
+ * Caller-owned input buffer descriptor.
+ *
+ * The callee only reads the first `len` bytes and never frees the buffer.
+ * `reserved` must be zero.
+ */
+typedef struct pqcore_const_buffer_t {
+    /**
+     * Readable data pointer, non-null whenever `len` is non-zero.
+     */
+    const uint8_t *data;
+    /**
+     * Buffer length in bytes.
+     */
+    uint32_t len;
+    /**
+     * Reserved; must be zero.
+     */
+    uint32_t reserved;
+} pqcore_const_buffer_t;
 
 #ifdef __cplusplus
 extern "C" {
@@ -529,6 +529,196 @@ struct pqcore_error_t pqcore_module_zeroize(pqcore_module_t handle);
  * `out` must be non-null and valid for writing one `pqcore_error_t`.
  */
 struct pqcore_error_t pqcore_module_last_error(pqcore_module_t handle, struct pqcore_error_t *out);
+
+/**
+ * Generates an FN-DSA-512 key pair.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_fndsa512_keygen(pqcore_module_t handle,
+                                             struct pqcore_buffer_t public_key_out,
+                                             struct pqcore_buffer_t secret_key_out,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs a message with FN-DSA-512.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_fndsa512_sign(pqcore_module_t handle,
+                                           struct pqcore_const_buffer_t secret_key,
+                                           struct pqcore_const_buffer_t message,
+                                           struct pqcore_buffer_t signature_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies an FN-DSA-512 signature.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_fndsa512_verify(pqcore_module_t handle,
+                                             struct pqcore_const_buffer_t public_key,
+                                             struct pqcore_const_buffer_t message,
+                                             struct pqcore_const_buffer_t signature,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an FN-DSA-1024 key pair.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_fndsa1024_keygen(pqcore_module_t handle,
+                                              struct pqcore_buffer_t public_key_out,
+                                              struct pqcore_buffer_t secret_key_out,
+                                              struct pqcore_service_output_t *service_out);
+
+/**
+ * Signs a message with FN-DSA-1024.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_fndsa1024_sign(pqcore_module_t handle,
+                                            struct pqcore_const_buffer_t secret_key,
+                                            struct pqcore_const_buffer_t message,
+                                            struct pqcore_buffer_t signature_out,
+                                            struct pqcore_service_output_t *service_out);
+
+/**
+ * Verifies an FN-DSA-1024 signature.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_fndsa1024_verify(pqcore_module_t handle,
+                                              struct pqcore_const_buffer_t public_key,
+                                              struct pqcore_const_buffer_t message,
+                                              struct pqcore_const_buffer_t signature,
+                                              struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an HQC-128 key pair.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc128_keygen(pqcore_module_t handle,
+                                           struct pqcore_buffer_t encapsulation_key_out,
+                                           struct pqcore_buffer_t decapsulation_key_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Encapsulates a shared secret with HQC-128.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc128_encaps(pqcore_module_t handle,
+                                           struct pqcore_const_buffer_t encapsulation_key,
+                                           struct pqcore_buffer_t ciphertext_out,
+                                           struct pqcore_buffer_t shared_secret_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Decapsulates an HQC-128 ciphertext.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc128_decaps(pqcore_module_t handle,
+                                           struct pqcore_const_buffer_t decapsulation_key,
+                                           struct pqcore_const_buffer_t ciphertext,
+                                           struct pqcore_buffer_t shared_secret_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an HQC-192 key pair.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc192_keygen(pqcore_module_t handle,
+                                           struct pqcore_buffer_t encapsulation_key_out,
+                                           struct pqcore_buffer_t decapsulation_key_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Encapsulates a shared secret with HQC-192.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc192_encaps(pqcore_module_t handle,
+                                           struct pqcore_const_buffer_t encapsulation_key,
+                                           struct pqcore_buffer_t ciphertext_out,
+                                           struct pqcore_buffer_t shared_secret_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Decapsulates an HQC-192 ciphertext.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc192_decaps(pqcore_module_t handle,
+                                           struct pqcore_const_buffer_t decapsulation_key,
+                                           struct pqcore_const_buffer_t ciphertext,
+                                           struct pqcore_buffer_t shared_secret_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Generates an HQC-256 key pair.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc256_keygen(pqcore_module_t handle,
+                                           struct pqcore_buffer_t encapsulation_key_out,
+                                           struct pqcore_buffer_t decapsulation_key_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Encapsulates a shared secret with HQC-256.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc256_encaps(pqcore_module_t handle,
+                                           struct pqcore_const_buffer_t encapsulation_key,
+                                           struct pqcore_buffer_t ciphertext_out,
+                                           struct pqcore_buffer_t shared_secret_out,
+                                           struct pqcore_service_output_t *service_out);
+
+/**
+ * Decapsulates an HQC-256 ciphertext.
+ *
+ * # Safety
+ *
+ * Buffer descriptors must point to valid memory of the stated lengths; `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_hqc256_decaps(pqcore_module_t handle,
+                                           struct pqcore_const_buffer_t decapsulation_key,
+                                           struct pqcore_const_buffer_t ciphertext,
+                                           struct pqcore_buffer_t shared_secret_out,
+                                           struct pqcore_service_output_t *service_out);
 
 /**
  * Verifies a single-level LMS signature over `message`.
