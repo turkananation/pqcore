@@ -68,14 +68,14 @@ distributable binary.
 ## ABI and export rules
 
 - ABI version 1 (`PQCORE_ABI_VERSION`), workspace version 0.1.0.
-- Exactly the 36 functions declared in `include/pqcore.h` are exported. The
+- Exactly the 75 functions declared in `include/pqcore.h` are exported. The
   canonical lists are `crates/ffi/pqcore-ffi/pqcore.map` (ELF names),
   `pqcore.def` (Windows), and `pqcore.symbols` (macOS, leading underscore).
 - Rust's cdylib link already applies an anonymous ELF version script that
   hides every non-`#[no_mangle]` symbol. A second named script conflicts on
   GNU ld, so `pqcore.map` is the reviewable list checked against the binary,
   not a second link input. `packaging/checks/check-ffi-abi.sh` proves the
-  binary exports exactly the header's 36 names and nothing else.
+  binary exports exactly the header's 75 names and nothing else.
 - `pqcore_error_t` and `pqcore_service_output_t` are 8 bytes aligned to 4;
   `pqcore_module_t` is 8 bytes aligned to 8. Asserted in Rust, C11, and C++17.
 - Release FFI artifacts use `panic = "abort"`. The check reads the actual

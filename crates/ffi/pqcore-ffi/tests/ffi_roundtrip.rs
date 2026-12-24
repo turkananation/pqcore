@@ -13,8 +13,8 @@ use pqcore_ffi::ffi::{
 use pqcore_ffi::mldsa::{pqcore_mldsa44_keygen, pqcore_mldsa44_sign, pqcore_mldsa44_verify};
 use pqcore_ffi::mlkem::{pqcore_mlkem768_decaps, pqcore_mlkem768_encaps, pqcore_mlkem768_keygen};
 use pqcore_ffi::slhdsa::{
-    pqcore_slhdsa128f_keygen, pqcore_slhdsa128f_sign, pqcore_slhdsa128f_verify,
     pqcore_slhdsa_shake128s_keygen, pqcore_slhdsa_shake128s_sign, pqcore_slhdsa_shake128s_verify,
+    pqcore_slhdsa128f_keygen, pqcore_slhdsa128f_sign, pqcore_slhdsa128f_verify,
 };
 use pqcore_ffi::types::{
     PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_OS_CSPRNG, PQCORE_ENTROPY_CLASS_TEST_MOCK,
@@ -455,6 +455,7 @@ fn slhdsa_128f_services_roundtrip_through_the_c_abi() {
 
 // REQ: PQC-ALG-003
 #[test]
+#[ignore = "SLH-DSA-SHAKE-128s keygen/sign is slow unoptimised; runs in the ignored-tests release job"]
 fn slhdsa_shake128s_services_roundtrip_through_the_c_abi() {
     let handle = initialized();
     let mut public_key = [0_u8; 32];

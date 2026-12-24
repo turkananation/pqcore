@@ -99,6 +99,7 @@ name = "pqcore-ffi"
 version = "0.1.0"
 dependencies = [
  "pqcore-abi",
+ "pqcore-hash",
  "pqcore-lms",
  "pqcore-module",
  "pqcore-secret",
@@ -118,7 +119,6 @@ dependencies = [
 name = "pqcore-lms"
 version = "0.1.0"
 dependencies = [
- "pqcore-abi",
  "pqcore-ct",
  "pqcore-hash",
  "pqcore-secret",
@@ -165,6 +165,7 @@ dependencies = [
  "pqcore-mlkem",
  "pqcore-registry",
  "pqcore-secret",
+ "pqcore-slhdsa",
  "pqcore-types",
 ]
 
@@ -180,6 +181,16 @@ name = "pqcore-secret"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
+]
+
+[[package]]
+name = "pqcore-slhdsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
 ]
 
 [[package]]
@@ -220,6 +231,8 @@ dependencies = [
 name = "pqfoundry-ceremony"
 version = "0.1.0"
 dependencies = [
+ "pqcore-mldsa",
+ "pqcore-types",
  "pqfoundry-wire",
  "sha3",
  "subtle",
@@ -230,6 +243,7 @@ name = "pqfoundry-ffi"
 version = "0.1.0"
 dependencies = [
  "pqfoundry-ceremony",
+ "pqfoundry-image",
  "pqfoundry-wire",
 ]
 

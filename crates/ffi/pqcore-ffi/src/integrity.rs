@@ -559,14 +559,24 @@ mod tests {
     fn running_image_parses_and_embedded_digest_fails_closed() -> Result<()> {
         let path = std::env::current_exe().expect("current exe");
         let image = std::fs::read(path).expect("read self");
-        let sections = executable_sections(&image)?;
-        assert!(
-            !sections.is_empty(),
-            "a real binary has executable sections"
-        );
-        let first = measure_executable_sections(&image)?;
-        let second = measure_executable_sections(&image)?;
-        assert_eq!(first, second, "measurement is deterministic");
+        if image.starts_with(&super::ELF_MAGIC) {
+            let sections = executable_sections(&image)?;
+            assert!(
+                !sections.is_empty(),
+                "a real ELF binary has executable sections"
+            );
+            let first = measure_executable_sections(&image)?;
+            let second = measure_executable_sections(&image)?;
+            assert_eq!(first, second, "measurement is deterministic");
+        } else {
+            // The documented contract is ELF-only measurement: any other
+            // executable format (PE on Windows, Mach-O on macOS) must fail
+            // closed rather than being measured as if it were ELF.
+            let error =
+                executable_sections(&image).expect_err("non-ELF running images must be rejected");
+            assert_eq!(error.code(), pqcore_types::ErrorCode::Unsupported);
+            assert!(measure_executable_sections(&image).is_err());
+        }
         assert!(
             embedded_digest().is_err(),
             "the test build does not provision PQCORE_INTEGRITY_DIGEST"

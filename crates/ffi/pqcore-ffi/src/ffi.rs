@@ -176,8 +176,20 @@ pub extern "C" fn pqcore_abi_version() -> u32 {
 }
 
 /// Returns the operating-system process identity.
+#[cfg(not(target_family = "wasm"))]
 fn process_id() -> u64 {
     u64::from(std::process::id())
+}
+
+/// Returns the process identity used by the DRBG probe on WebAssembly.
+///
+/// WebAssembly has no OS process identity or `fork`, and the standard
+/// library's `process::id()` panics on `wasm32-unknown-unknown`. The probe
+/// therefore returns a constant identity, so the process-change check never
+/// triggers.
+#[cfg(target_family = "wasm")]
+fn process_id() -> u64 {
+    1
 }
 
 /// Creates a module with the platform process probe installed.
