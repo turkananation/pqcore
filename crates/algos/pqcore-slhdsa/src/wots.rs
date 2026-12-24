@@ -19,7 +19,7 @@ pub(crate) fn winternitz<P: SlhDsaParams>() -> u32 {
 }
 
 /// FIPS 205 Algorithm 5: applies `steps` hash iterations starting at `start`.
-pub(crate) fn chain<P: SlhDsaParams, K: SlhDsaKernel>(
+pub(crate) fn chain<P: SlhDsaParams, K: SlhDsaKernel + ?Sized>(
     kernel: &K,
     input: &[u8],
     start: u32,

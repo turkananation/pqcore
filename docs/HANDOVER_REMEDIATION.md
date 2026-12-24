@@ -197,14 +197,15 @@ and `xmss`/`fors`/`ht` still call `kernel.h`/`kernel.f` per node, so
 Full routing is a call-graph refactor requiring full SLH-DSA ACVP+differential
 rerun; not completed in this run.
 
-### PERF-2: cache the padded `PK.seed` block - PARTIAL
+### PERF-2: cache the padded `PK.seed` block - PARTIAL (wired in portable batch kernels)
 
-`Sha256`/`Sha512` now implement `Clone` (state snapshot prerequisite). Full
-benefit still requires a seeded/resumable `Hashes` context threaded through the
-SLH-DSA kernel trait (today `Hashes` is constructed per call and kernel methods
-take `pk_seed` per call). API redesign across algorithm/backends; not wired in
-this run. Measurement plan once implemented: Callgrind instruction counts for
-`slhdsa_bench` before/after on the same case.
+`Sha256`/`Sha512` implement `Clone`. `SeededHashes` precomputes the SHA-2
+`PK.seed || zeros` block once and is used by `PortableSlhDsaKernel` for
+`wots_chain_batch`, `tree_hash_batch`, and `fors_leaf_batch` (real reuse across
+all elements in a batch). Single-call trait methods (`f/h/t/prf`) still
+construct per call; full end-to-end reuse across an entire sign/verify operation
+would require a seeded context threaded through the kernel trait/backends.
+Measurement plan: Callgrind instruction counts for `slhdsa_bench` before/after.
 
 ## Verification in this run
 

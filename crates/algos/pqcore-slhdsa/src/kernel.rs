@@ -308,7 +308,7 @@ impl SlhDsaKernel for PortableSlhDsaKernel {
         if right.len() != left.len() || outputs.len() != left.len() || addresses.len() != count {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
-        let hashes = Hashes::new::<P>();
+        let hashes = crate::hashing::SeededHashes::new::<P>(pk_seed)?;
         let mut pair = [0_u8; MAX_N * 2];
         for index in 0..count {
             let offset = index.wrapping_mul(n);
@@ -341,7 +341,7 @@ impl SlhDsaKernel for PortableSlhDsaKernel {
         if outputs.len() != secrets.len() || addresses.len() != count {
             return Err(Error::invalid_length(DETAIL_LENGTH));
         }
-        let hashes = Hashes::new::<P>();
+        let hashes = crate::hashing::SeededHashes::new::<P>(pk_seed)?;
         for index in 0..count {
             let offset = index.wrapping_mul(n);
             let address = *addresses.get(index).ok_or(Error::internal(DETAIL_LENGTH))?;

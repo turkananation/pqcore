@@ -266,6 +266,163 @@ impl Hashes {
     }
 }
 
+/// Hash suite pre-seeded with the SHA-2 `PK.seed || zeros` block.
+///
+/// PERF-2: for SHA-2 parameter sets the first compression block is fixed for a
+/// given `PK.seed` and `n`; precomputing it avoids recomputing it on every
+/// `F/H/T/PRF` call. SHAKE sets keep no seed state.
+pub(crate) struct SeededHashes {
+    n: usize,
+    family: HashFamily,
+    sha256: Option<Sha256>,
+    sha512: Option<Sha512>,
+}
+
+impl SeededHashes {
+    /// Builds a seeded hash suite for `pk_seed`.
+    pub(crate) fn new<P: SlhDsaParams>(pk_seed: &[u8]) -> Result<Self> {
+        let n = P::N;
+        if pk_seed.len() != n {
+            return Err(Error::invalid_length(DETAIL_LENGTH));
+        }
+        let mut seeded = Self {
+            n,
+            family: P::FAMILY,
+            sha256: None,
+            sha512: None,
+        };
+        match P::FAMILY {
+            HashFamily::Shake => {}
+            HashFamily::Sha2 => {
+                if n == 16 {
+                    let mut hasher = Sha256::new();
+                    hasher.update(pk_seed)?;
+                    hasher.update(
+                        ZEROES
+                            .get(..64_usize.wrapping_sub(n))
+                            .ok_or(Error::internal(DETAIL_HASH))?,
+                    )?;
+                    seeded.sha256 = Some(hasher);
+                } else {
+                    let mut hasher = Sha512::new();
+                    hasher.update(pk_seed)?;
+                    hasher.update(
+                        ZEROES
+                            .get(..MAX_BLOCK.wrapping_sub(n))
+                            .ok_or(Error::internal(DETAIL_HASH))?,
+                    )?;
+                    seeded.sha512 = Some(hasher);
+                }
+            }
+        }
+        Ok(seeded)
+    }
+
+    fn uses_sha512(&self) -> bool {
+        self.n != 16
+    }
+    fn check_n(&self, value: &[u8]) -> Result<()> {
+        if value.len() != self.n {
+            return Err(Error::invalid_length(DETAIL_LENGTH));
+        }
+        Ok(())
+    }
+    fn check_out(&self, out: &[u8]) -> Result<()> {
+        if out.len() != self.n {
+            return Err(Error::invalid_length(DETAIL_LENGTH));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn f(
+        &self,
+        pk_seed: &[u8],
+        address: &Address,
+        message: &[u8],
+        out: &mut [u8],
+    ) -> Result<()> {
+        self.check_n(pk_seed)?;
+        self.check_n(message)?;
+        self.check_out(out)?;
+        self.tweakable(pk_seed, address, message, out, false)
+    }
+    pub(crate) fn h(
+        &self,
+        pk_seed: &[u8],
+        address: &Address,
+        message: &[u8],
+        out: &mut [u8],
+    ) -> Result<()> {
+        self.check_n(pk_seed)?;
+        if message.len() != self.n.wrapping_mul(2) {
+            return Err(Error::invalid_length(DETAIL_LENGTH));
+        }
+        self.check_out(out)?;
+        let sha512 = self.uses_sha512();
+        self.tweakable(pk_seed, address, message, out, sha512)
+    }
+    fn tweakable(
+        &self,
+        pk_seed: &[u8],
+        address: &Address,
+        message: &[u8],
+        out: &mut [u8],
+        sha512: bool,
+    ) -> Result<()> {
+        match self.family {
+            HashFamily::Shake => {
+                let mut hasher = Shake256::new()?;
+                hasher.update(pk_seed)?;
+                hasher.update(address.as_bytes())?;
+                hasher.update(message)?;
+                hasher.squeeze(out)
+            }
+            HashFamily::Sha2 => {
+                let compressed = address.compressed();
+                if sha512 {
+                    let mut hasher = if let Some(base) = &self.sha512 {
+                        base.clone()
+                    } else {
+                        let mut h = Sha512::new();
+                        h.update(pk_seed)?;
+                        h.update(
+                            ZEROES
+                                .get(..MAX_BLOCK.wrapping_sub(self.n))
+                                .ok_or(Error::internal(DETAIL_HASH))?,
+                        )?;
+                        h
+                    };
+                    hasher.update(&compressed)?;
+                    hasher.update(message)?;
+                    let mut digest = hasher.digest()?;
+                    let result = copy_prefix(&digest, out);
+                    pqcore_secret::zeroize_volatile(&mut digest);
+                    result
+                } else {
+                    let mut hasher = if let Some(base) = &self.sha256 {
+                        base.clone()
+                    } else {
+                        let mut h = Sha256::new();
+                        h.update(pk_seed)?;
+                        h.update(
+                            ZEROES
+                                .get(..64_usize.wrapping_sub(self.n))
+                                .ok_or(Error::internal(DETAIL_HASH))?,
+                        )?;
+                        h
+                    };
+                    hasher.update(&compressed)?;
+                    hasher.update(message)?;
+                    let mut digest = hasher.digest()?;
+                    let result = copy_prefix(&digest, out);
+                    pqcore_secret::zeroize_volatile(&mut digest);
+                    result
+                }
+            }
+        }
+    }
+}
+
 fn copy_prefix(source: &[u8], out: &mut [u8]) -> Result<()> {
     if out.len() > source.len() {
         return Err(Error::invalid_length(DETAIL_LENGTH));
