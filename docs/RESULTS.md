@@ -113,7 +113,17 @@ Two reductions landed in this branch:
   Karatsuba workspace are sized for the running set instead of HQC-256. The
   instantiation is `#[inline(never)]`: when LLVM inlines it, it merges the
   three arms back into one frame sized for the largest set and the saving
-  disappears.
+  disappears. A single-word `n <= 64` arm keeps the bounded Kani proofs
+  executable without reintroducing a largest-set fallback buffer.
+- **SLH-DSA**: signing retains its redundant recompute-and-compare fault
+  check, but the redundant signature buffer is now allocated by each concrete
+  parameter-set signing method in `lib.rs` as `[0_u8; $sig]` and passed into
+  `engine::sign`, then zeroized by the caller. Previously `engine::sign`
+  allocated `[0_u8; MAX_SIGNATURE]` (49,856 B, the 256f size) for every set.
+  For SLH-DSA-128f (17,088 B signature) this removes 32,768 B from the signing
+  stack frame; larger sets pay only their own signature size. The
+  fault-injection test still drives a fault in the second pass and checks that
+  no signature is released.
 
 | Operation | Before | After | Saving |
 | --- | ---: | ---: | ---: |
@@ -137,11 +147,12 @@ Notes:
 
 - Rows marked no change were not edited. The 16-32 B differences seen in
   earlier runs of unchanged HQC rows are code-layout noise between builds.
-- SLH-DSA signing already fits the 64 KiB floor. The plan's `MAX_SIGNATURE`
-  redundant-signature buffer does not exist anywhere in this tree (no
-  `MAX_SIGNATURE` or redundant signing buffer in any PQCore commit), so there
-  was nothing to parameter-size; the redundant recompute-and-compare
-  countermeasure is not implemented here and was neither added nor weakened.
+- The SLH-DSA-128f probe row above predates the per-set redundant-buffer
+  change and is not the full firmware signing measurement. Firmware
+  measurements before that change recorded SLH-DSA-128f signing at 95,016 B
+  (RV32) / 95,824 B (RV64); the per-set buffer removes the 32,768 B
+  `MAX_SIGNATURE` excess for 128f. Reliable full-call-chain stack figures are
+  the firmware measurements in `pqfirmware`, not this probe table.
 - FN-DSA is unchanged: the plan's decision matrix assigns it to a static
   arena or a larger per-platform budget, not to a local refactor that can be
   verified here.

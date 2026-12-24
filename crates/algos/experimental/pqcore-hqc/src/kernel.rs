@@ -223,10 +223,14 @@ fn mul_for<const WORDS: usize, const UNREDUCED: usize, const SCRATCH: usize>(
 
 impl HqcKernel for PortableHqcKernel {
     fn mul(&self, n: usize, out: &mut [u8], left: &[u8], right: &[u8]) -> Result<()> {
-        // One monomorphized copy per parameter set: the word buffers and the
-        // Karatsuba workspace are sized for the set actually running instead
-        // of the largest set. `n` is public metadata, never secret.
-        if n == Hqc128::N {
+        // One monomorphized copy per parameter set, plus a single-word path
+        // for small vectors (the bounded Kani properties use n = 8). The
+        // out-of-line copies own only their own buffers: there is no fallback
+        // instantiation sized for the largest parameter set. `n` is public
+        // metadata, never secret.
+        if n <= 64 {
+            mul_for::<1, 2, 132>(n, out, left, right)
+        } else if n == Hqc128::N {
             mul_for::<277, 554, 1236>(n, out, left, right)
         } else if n == Hqc192::N {
             mul_for::<561, 1122, 2372>(n, out, left, right)

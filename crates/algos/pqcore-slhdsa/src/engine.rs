@@ -8,9 +8,7 @@ use crate::fors;
 use crate::ht;
 use crate::kernel::SlhDsaKernel;
 use crate::params::SlhDsaParams;
-use crate::util::{
-    MAX_DIGEST, MAX_N, MAX_SIGNATURE, ceil_div, low_mask, put, slice, slice_mut, to_u64,
-};
+use crate::util::{MAX_DIGEST, MAX_N, ceil_div, low_mask, put, slice, slice_mut, to_u64};
 use crate::xmss;
 
 const DETAIL_LENGTH: u32 = 0x0210;
@@ -127,10 +125,12 @@ pub(crate) fn sign<P: SlhDsaParams, K: SlhDsaKernel>(
     message: &[&[u8]],
     opt_rand: Option<&[u8]>,
     signature: &mut [u8],
+    redundant: &mut [u8],
 ) -> Result<()> {
     let n = P::N;
     let total = signature_bytes::<P>().ok_or(Error::overflow(DETAIL_LENGTH))?;
-    if secret_key.len() != n.wrapping_mul(4) || signature.len() != total {
+    if secret_key.len() != n.wrapping_mul(4) || signature.len() != total || redundant.len() != total
+    {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
     let sk_seed = slice(secret_key, 0, n).ok_or(Error::internal(DETAIL_LENGTH))?;
@@ -180,7 +180,6 @@ pub(crate) fn sign<P: SlhDsaParams, K: SlhDsaKernel>(
     // Redundant recompute-and-compare: a single verification would not catch a
     // fault that leaks key material before the final signature is checked.
     let length = signature_bytes::<P>().ok_or(Error::overflow(DETAIL_LENGTH))?;
-    let mut redundant = [0_u8; MAX_SIGNATURE];
     let check = sign_digest::<P, _>(
         kernel,
         digest
@@ -206,7 +205,6 @@ pub(crate) fn sign<P: SlhDsaParams, K: SlhDsaKernel>(
         }
         Err(_) => false,
     };
-    pqcore_secret::zeroize_volatile(&mut redundant);
     pqcore_secret::zeroize_volatile(&mut digest);
     if !consistent {
         pqcore_secret::zeroize_volatile(signature);

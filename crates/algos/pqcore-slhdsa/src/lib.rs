@@ -499,13 +499,16 @@ macro_rules! slhdsa_level {
                 opt_rand: &[u8; $n],
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
+                let mut redundant = [0_u8; $sig];
                 let result = engine::sign::<Self, K>(
                     kernel,
                     secret_key.as_secret_slice(),
                     &[message],
                     Some(opt_rand),
                     signature.0.as_mut_slice(),
+                    &mut redundant,
                 );
+                pqcore_secret::zeroize_volatile(&mut redundant);
                 if result.is_err() {
                     pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
                 }
@@ -602,13 +605,16 @@ macro_rules! slhdsa_level {
             ) -> Result<()> {
                 let prefix = context_prefix(context, 0)?;
                 let random = opt_rand.map(|value| value.as_slice());
+                let mut redundant = [0_u8; $sig];
                 let result = engine::sign::<Self, K>(
                     kernel,
                     secret_key.as_secret_slice(),
                     &[&prefix, context, message],
                     random,
                     signature.0.as_mut_slice(),
+                    &mut redundant,
                 );
+                pqcore_secret::zeroize_volatile(&mut redundant);
                 if result.is_err() {
                     pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
                 }
@@ -717,6 +723,7 @@ macro_rules! slhdsa_level {
                 let oid = prehash.oid();
                 let mut digest = [0_u8; 64];
                 let length = prehash.digest_bytes();
+                let mut redundant = [0_u8; $sig];
                 let result =
                     match prehash.digest(message, digest.get_mut(..length).unwrap_or_default()) {
                         Ok(()) => engine::sign::<Self, K>(
@@ -730,9 +737,11 @@ macro_rules! slhdsa_level {
                             ],
                             opt_rand.map(|value| value.as_slice()),
                             signature.0.as_mut_slice(),
+                            &mut redundant,
                         ),
                         Err(error) => Err(error),
                     };
+                pqcore_secret::zeroize_volatile(&mut redundant);
                 pqcore_secret::zeroize_volatile(&mut digest);
                 if result.is_err() {
                     pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
