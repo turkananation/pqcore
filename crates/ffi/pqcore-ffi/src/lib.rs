@@ -57,5 +57,5 @@ pub use types::{
     PQCORE_MLKEM1024_CIPHERTEXT_BYTES, PQCORE_MLKEM1024_DECAPSULATION_KEY_BYTES,
     PQCORE_MLKEM1024_ENCAPSULATION_KEY_BYTES, PQCORE_STATE_ERROR, PQCORE_STATE_OPERATIONAL,
     PQCORE_STATE_SELF_TESTING, PQCORE_STATE_UNINITIALIZED, PqcoreBuffer, PqcoreConstBuffer,
-    PqcoreEntropyCallbackDescriptor, PqcoreEntropyFillFn, PqcoreModule, PqcoreServiceOutput,
+    PqcoreEntropyCallbackDescriptor, PqcoreModule, PqcoreServiceOutput,
 };

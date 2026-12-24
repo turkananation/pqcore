@@ -195,15 +195,12 @@ const _: () = assert!(core::mem::size_of::<pqcore_module::MlDsa65Signature>() ==
 const _: () = assert!(core::mem::size_of::<pqcore_module::MlDsa87PublicKey>() == 2592);
 const _: () = assert!(core::mem::size_of::<pqcore_module::MlDsa87Signature>() == 4627);
 
-/// Entropy callback function pointer type.
-pub type PqcoreEntropyFillFn = unsafe extern "C" fn(*mut core::ffi::c_void, *mut u8, usize) -> i32;
-
 /// FFI-safe entropy callback descriptor (C ABI).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PqcoreEntropyCallbackDescriptor {
     /// Opaque platform context, passed to the callback unchanged.
     pub context: *mut core::ffi::c_void,
-    /// Fill function; `None` in a zero-initialized descriptor.
-    pub fill: Option<PqcoreEntropyFillFn>,
+    /// Fill function; null/None in a zero-initialized descriptor.
+    pub fill: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut u8, usize) -> i32>,
 }

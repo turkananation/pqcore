@@ -220,8 +220,6 @@
  */
 #define PQCORE_MLDSA87_SIGNATURE_BYTES 4627
 
-typedef struct Option_PqcoreEntropyFillFn Option_PqcoreEntropyFillFn;
-
 /**
  * Error value returned by every C entry point.
  */
@@ -268,9 +266,9 @@ typedef struct PqcoreEntropyCallbackDescriptor {
      */
     void *context;
     /**
-     * Fill function; `None` in a zero-initialized descriptor.
+     * Fill function; null/None in a zero-initialized descriptor.
      */
-    struct Option_PqcoreEntropyFillFn fill;
+    int32_t (*fill)(void*, uint8_t*, uintptr_t);
 } PqcoreEntropyCallbackDescriptor;
 
 /**

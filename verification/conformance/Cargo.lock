@@ -99,9 +99,21 @@ name = "pqcore-ffi"
 version = "0.1.0"
 dependencies = [
  "pqcore-abi",
+ "pqcore-fndsa",
  "pqcore-hash",
+ "pqcore-hqc",
  "pqcore-lms",
  "pqcore-module",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-fndsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
  "pqcore-secret",
  "pqcore-types",
 ]
@@ -111,6 +123,16 @@ name = "pqcore-hash"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-hqc"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
  "pqcore-secret",
  "pqcore-types",
 ]
