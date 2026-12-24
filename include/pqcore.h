@@ -828,7 +828,7 @@ struct pqcore_error_t pqcore_mlkem1024_decaps(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa128s_keygen(pqcore_module_t handle,
@@ -871,7 +871,7 @@ struct pqcore_error_t pqcore_slhdsa128s_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa128f_keygen(pqcore_module_t handle,
@@ -914,7 +914,7 @@ struct pqcore_error_t pqcore_slhdsa128f_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa192s_keygen(pqcore_module_t handle,
@@ -957,7 +957,7 @@ struct pqcore_error_t pqcore_slhdsa192s_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa192f_keygen(pqcore_module_t handle,
@@ -1000,7 +1000,7 @@ struct pqcore_error_t pqcore_slhdsa192f_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa256s_keygen(pqcore_module_t handle,
@@ -1043,7 +1043,7 @@ struct pqcore_error_t pqcore_slhdsa256s_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa256f_keygen(pqcore_module_t handle,
@@ -1086,7 +1086,7 @@ struct pqcore_error_t pqcore_slhdsa256f_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa_shake128s_keygen(pqcore_module_t handle,
@@ -1129,7 +1129,7 @@ struct pqcore_error_t pqcore_slhdsa_shake128s_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa_shake128f_keygen(pqcore_module_t handle,
@@ -1172,7 +1172,7 @@ struct pqcore_error_t pqcore_slhdsa_shake128f_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa_shake192s_keygen(pqcore_module_t handle,
@@ -1215,7 +1215,7 @@ struct pqcore_error_t pqcore_slhdsa_shake192s_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa_shake192f_keygen(pqcore_module_t handle,
@@ -1258,7 +1258,7 @@ struct pqcore_error_t pqcore_slhdsa_shake192f_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa_shake256s_keygen(pqcore_module_t handle,
@@ -1301,7 +1301,7 @@ struct pqcore_error_t pqcore_slhdsa_shake256s_verify(pqcore_module_t handle,
  *
  * # Safety
  *
- * Both descriptors must satisfy [`output_buffer`], must not alias, and
+ * Both descriptors must satisfy `output_buffer`, must not alias, and
  * `service_out` must be valid for one write.
  */
 struct pqcore_error_t pqcore_slhdsa_shake256f_keygen(pqcore_module_t handle,
