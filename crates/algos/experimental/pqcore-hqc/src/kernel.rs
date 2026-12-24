@@ -12,7 +12,7 @@ use pqcore_types::{Error, Result};
 
 use crate::gf256;
 use crate::mul::{MulWork, vect_mul};
-use crate::params::MAX_WORDS;
+use crate::params::{Hqc128, Hqc192, Hqc256, HqcParams};
 use crate::poly::truncate_bits;
 
 const DETAIL_LENGTH: u32 = 0x0D01;
@@ -108,23 +108,23 @@ impl PortableHqcKernel {
     }
 }
 
-struct WordBuffers {
-    left: [u64; MAX_WORDS],
-    right: [u64; MAX_WORDS],
-    product: [u64; MAX_WORDS],
+struct WordBuffers<const WORDS: usize> {
+    left: [u64; WORDS],
+    right: [u64; WORDS],
+    product: [u64; WORDS],
 }
 
-impl WordBuffers {
+impl<const WORDS: usize> WordBuffers<WORDS> {
     const fn new() -> Self {
         Self {
-            left: [0; MAX_WORDS],
-            right: [0; MAX_WORDS],
-            product: [0; MAX_WORDS],
+            left: [0; WORDS],
+            right: [0; WORDS],
+            product: [0; WORDS],
         }
     }
 }
 
-impl Drop for WordBuffers {
+impl<const WORDS: usize> Drop for WordBuffers<WORDS> {
     fn drop(&mut self) {
         zeroize_volatile_u64(&mut self.left);
         zeroize_volatile_u64(&mut self.right);
@@ -186,22 +186,55 @@ fn from_words(n: usize, words: &[u64], bytes: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
+/// One multiplication with buffers sized for `WORDS` 64-bit words.
+///
+/// `UNREDUCED` is `2 * WORDS` and `SCRATCH` is `4 * WORDS + 128`; they are
+/// separate const parameters because stable Rust cannot compute array lengths
+/// from a generic parameter. `n` must match the word count, so a dispatch arm
+/// and a parameter set can never silently disagree.
+///
+/// `inline(never)` is a stack-budget decision: inlined, LLVM merges the three
+/// instantiations into one frame sized for the largest set, which defeats the
+/// per-set sizing entirely.
+#[inline(never)]
+fn mul_for<const WORDS: usize, const UNREDUCED: usize, const SCRATCH: usize>(
+    n: usize,
+    out: &mut [u8],
+    left: &[u8],
+    right: &[u8],
+) -> Result<()> {
+    if n.div_ceil(64) != WORDS {
+        return Err(length_error());
+    }
+    let mut buffers = WordBuffers::<WORDS>::new();
+    let mut work = MulWork::<UNREDUCED, SCRATCH>::new();
+    let left_words = buffers.left.get_mut(..WORDS).ok_or_else(length_error)?;
+    to_words(n, left, left_words)?;
+    let right_words = buffers.right.get_mut(..WORDS).ok_or_else(length_error)?;
+    to_words(n, right, right_words)?;
+    let product = buffers.product.get_mut(..WORDS).ok_or_else(length_error)?;
+    {
+        let left_words = buffers.left.get(..WORDS).ok_or_else(length_error)?;
+        let right_words = buffers.right.get(..WORDS).ok_or_else(length_error)?;
+        vect_mul(n, product, left_words, right_words, &mut work)?;
+    }
+    from_words(n, product, out)
+}
+
 impl HqcKernel for PortableHqcKernel {
     fn mul(&self, n: usize, out: &mut [u8], left: &[u8], right: &[u8]) -> Result<()> {
-        let count = n.div_ceil(64);
-        let mut buffers = WordBuffers::new();
-        let mut work = MulWork::new();
-        let left_words = buffers.left.get_mut(..count).ok_or_else(length_error)?;
-        to_words(n, left, left_words)?;
-        let right_words = buffers.right.get_mut(..count).ok_or_else(length_error)?;
-        to_words(n, right, right_words)?;
-        let product = buffers.product.get_mut(..count).ok_or_else(length_error)?;
-        {
-            let left_words = buffers.left.get(..count).ok_or_else(length_error)?;
-            let right_words = buffers.right.get(..count).ok_or_else(length_error)?;
-            vect_mul(n, product, left_words, right_words, &mut work)?;
+        // One monomorphized copy per parameter set: the word buffers and the
+        // Karatsuba workspace are sized for the set actually running instead
+        // of the largest set. `n` is public metadata, never secret.
+        if n == Hqc128::N {
+            mul_for::<277, 554, 1236>(n, out, left, right)
+        } else if n == Hqc192::N {
+            mul_for::<561, 1122, 2372>(n, out, left, right)
+        } else if n == Hqc256::N {
+            mul_for::<901, 1802, 3732>(n, out, left, right)
+        } else {
+            Err(length_error())
         }
-        from_words(n, product, out)
     }
 
     fn mul_truncate(

@@ -320,7 +320,7 @@ fn context_prefix(context: &[u8], domain: u8) -> Result<([u8; 2], u8)> {
 }
 
 macro_rules! mldsa_level {
-    ($name:ident, $pk:expr, $sk:expr, $sig:expr, $default:expr) => {
+    ($name:ident, $pk:expr, $sk:expr, $sig:expr, $default:expr, $k:expr, $l:expr) => {
         impl $name {
             /// Encoded public key length.
             pub const PUBLIC_KEY_BYTES: usize = $pk;
@@ -354,7 +354,7 @@ macro_rules! mldsa_level {
             ) -> Result<(PublicKey<$pk>, SecretBytes<$sk>)> {
                 let mut public_key = [0_u8; $pk];
                 let mut secret_key = [0_u8; $sk];
-                let result = engine::keygen_with_kernel::<Self, K>(
+                let result = engine::keygen_with_kernel::<Self, K, $k, $l>(
                     kernel,
                     xi,
                     &mut public_key,
@@ -382,7 +382,7 @@ macro_rules! mldsa_level {
                 rnd: &[u8; 32],
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
-                let result = engine::sign::<Self>(
+                let result = engine::sign::<Self, $k, $l>(
                     secret_key.as_secret_slice(),
                     &[message],
                     rnd,
@@ -431,7 +431,7 @@ macro_rules! mldsa_level {
                 rnd: &[u8; 32],
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
-                let result = engine::sign_with_mu_with_kernel::<Self, K>(
+                let result = engine::sign_with_mu_with_kernel::<Self, K, $k, $l>(
                     kernel,
                     secret_key.as_secret_slice(),
                     mu,
@@ -480,7 +480,7 @@ macro_rules! mldsa_level {
                 signature: &mut SignatureBytes<$sig>,
             ) -> Result<()> {
                 let (prefix, _) = context_prefix(context, 0)?;
-                let result = engine::sign_with_kernel::<Self, K>(
+                let result = engine::sign_with_kernel::<Self, K, $k, $l>(
                     kernel,
                     secret_key.as_secret_slice(),
                     &[&prefix, context, message],
@@ -513,7 +513,7 @@ macro_rules! mldsa_level {
                 let digest_result =
                     prehash.digest(message, digest.get_mut(..length).unwrap_or_default());
                 let result = match digest_result {
-                    Ok(()) => engine::sign::<Self>(
+                    Ok(()) => engine::sign::<Self, $k, $l>(
                         secret_key.as_secret_slice(),
                         &[
                             &prefix,
@@ -727,6 +727,6 @@ macro_rules! mldsa_level {
     };
 }
 
-mldsa_level!(MlDsa44, 1312, 2560, 2420, PreHash::Sha256);
-mldsa_level!(MlDsa65, 1952, 4032, 3309, PreHash::Sha384);
-mldsa_level!(MlDsa87, 2592, 4896, 4627, PreHash::Sha512);
+mldsa_level!(MlDsa44, 1312, 2560, 2420, PreHash::Sha256, 4, 4);
+mldsa_level!(MlDsa65, 1952, 4032, 3309, PreHash::Sha384, 6, 5);
+mldsa_level!(MlDsa87, 2592, 4896, 4627, PreHash::Sha512, 8, 7);

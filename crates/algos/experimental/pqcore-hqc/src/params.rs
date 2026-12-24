@@ -9,6 +9,10 @@
 use pqcore_types::{AlgId, ParameterSet};
 
 /// Largest ambient length in bits over all parameter sets (HQC-5).
+///
+/// Only the tests and the fallback workspace size use it now: the kernel
+/// instantiates one word count per parameter set.
+#[cfg(test)]
 pub(crate) const MAX_WORDS: usize = 901;
 /// Largest code length in bytes over all parameter sets.
 pub(crate) const MAX_N1N2_BYTES: usize = 7200;

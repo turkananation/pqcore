@@ -19,7 +19,6 @@ use crate::sampling::{expand_mask, rej_bounded_poly, rej_ntt_poly, sample_in_bal
 
 const MAX_K: usize = 8;
 const MAX_L: usize = 7;
-const MAX_MATRIX: usize = 56;
 
 const DETAIL_LENGTH: u32 = 0x0131;
 const DETAIL_HINT: u32 = 0x0133;
@@ -149,12 +148,6 @@ fn set(poly: &mut Poly, index: usize, value: i32) {
     }
 }
 
-fn matrix_index(row: usize, column: usize, columns: usize) -> Result<usize> {
-    row.checked_mul(columns)
-        .and_then(|value| value.checked_add(column))
-        .ok_or(Error::overflow(DETAIL_LENGTH))
-}
-
 /// Reduces every coefficient to `[0, q)`.
 fn poly_canonical(poly: &mut Poly) {
     for coefficient in poly.iter_mut() {
@@ -204,23 +197,6 @@ fn count_hints(hint: &[Poly], count: usize) -> usize {
     total
 }
 
-fn expand_a<P: MlDsaParams>(rho: &[u8; 32], matrix: &mut [Poly]) -> Result<()> {
-    for row in 0..P::K {
-        for column in 0..P::L {
-            let index = matrix_index(row, column, P::L)?;
-            let poly = rej_ntt_poly(
-                rho,
-                u8::try_from(column).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
-                u8::try_from(row).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
-            )?;
-            if let Some(slot) = matrix.get_mut(index) {
-                *slot = poly;
-            }
-        }
-    }
-    Ok(())
-}
-
 fn expand_s<P: MlDsaParams>(rho_prime: &[u8; 64], s1: &mut [Poly], s2: &mut [Poly]) -> Result<()> {
     for (index, poly) in s1.iter_mut().take(P::L).enumerate() {
         *poly = rej_bounded_poly(
@@ -242,13 +218,13 @@ fn expand_s<P: MlDsaParams>(rho_prime: &[u8; 64], s1: &mut [Poly], s2: &mut [Pol
     Ok(())
 }
 
-fn matrix_times_vector<P: MlDsaParams, K: MlDsaKernel>(
+fn matrix_times_vector<P: MlDsaParams, K: MlDsaKernel, const LL: usize>(
     kernel: &K,
-    matrix: &[Poly],
+    rho: &[u8; 32],
     vector: &[Poly],
     out: &mut [Poly],
 ) -> Result<()> {
-    let mut transformed = ScrubPolys::<MAX_L>::new();
+    let mut transformed = ScrubPolys::<LL>::new();
     for (index, poly) in vector.iter().take(P::L).enumerate() {
         if let Some(slot) = transformed.get_mut(index) {
             *slot = *poly;
@@ -258,12 +234,18 @@ fn matrix_times_vector<P: MlDsaParams, K: MlDsaKernel>(
     for row in 0..P::K {
         let mut accumulator = ScrubPoly::new();
         for column in 0..P::L {
-            let index = matrix_index(row, column, P::L)?;
-            let a = matrix.get(index).ok_or(Error::internal(DETAIL_LENGTH))?;
+            // Expand one entry of A on the fly. Each entry is consumed
+            // exactly once here, so storing the whole matrix only to read it
+            // back would waste k x l polynomial slots of stack.
+            let a = rej_ntt_poly(
+                rho,
+                u8::try_from(column).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+                u8::try_from(row).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
+            )?;
             let v = transformed
                 .get(column)
                 .ok_or(Error::internal(DETAIL_LENGTH))?;
-            pointwise_accumulate(kernel, accumulator.as_mut_array(), a, v)?;
+            pointwise_accumulate(kernel, accumulator.as_mut_array(), &a, v)?;
         }
         kernel.inv_ntt(accumulator.as_mut_array())?;
         if let Some(slot) = out.get_mut(row) {
@@ -278,12 +260,12 @@ fn matrix_times_vector<P: MlDsaParams, K: MlDsaKernel>(
 /// # Errors
 ///
 /// Rejects wrong output lengths and propagates sampling errors.
-pub fn keygen<P: MlDsaParams>(
+pub fn keygen<P: MlDsaParams, const KK: usize, const LL: usize>(
     xi: &[u8; 32],
     public_key: &mut [u8],
     secret_key: &mut [u8],
 ) -> Result<()> {
-    keygen_with_kernel::<P, _>(&PortableMlDsaKernel::new(), xi, public_key, secret_key)
+    keygen_with_kernel::<P, _, KK, LL>(&PortableMlDsaKernel::new(), xi, public_key, secret_key)
 }
 
 /// Kernel-parameterized key generation.
@@ -295,7 +277,7 @@ pub fn keygen<P: MlDsaParams>(
 /// # Errors
 ///
 /// Rejects wrong output lengths and propagates sampling or kernel errors.
-pub fn keygen_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+pub fn keygen_with_kernel<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usize>(
     kernel: &K,
     xi: &[u8; 32],
     public_key: &mut [u8],
@@ -309,15 +291,13 @@ pub fn keygen_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
         u8::try_from(P::K).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
         u8::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
     )?;
-    let mut matrix = [zero_poly(); MAX_MATRIX];
-    let mut s1 = ScrubPolys::<MAX_L>::new();
-    let mut s2 = ScrubPolys::<MAX_K>::new();
-    let mut t = ScrubPolys::<MAX_K>::new();
-    expand_a::<P>(&rho, &mut matrix)?;
+    let mut s1 = ScrubPolys::<LL>::new();
+    let mut s2 = ScrubPolys::<KK>::new();
+    let mut t = ScrubPolys::<KK>::new();
     expand_s::<P>(rho_prime.as_array(), s1.as_mut_slice(), s2.as_mut_slice())?;
-    matrix_times_vector::<P, K>(kernel, &matrix, s1.as_slice(), t.as_mut_slice())?;
+    matrix_times_vector::<P, K, LL>(kernel, &rho, s1.as_slice(), t.as_mut_slice())?;
     add_noise::<P>(t.as_mut_slice(), s2.as_slice())?;
-    encode_keypair::<P>(
+    encode_keypair::<P, KK>(
         &rho,
         key.as_array(),
         t.as_mut_slice(),
@@ -363,13 +343,13 @@ fn resolve_mu(
 /// # Errors
 ///
 /// Rejects malformed keys or signatures and propagates internal failures.
-pub fn sign<P: MlDsaParams>(
+pub fn sign<P: MlDsaParams, const KK: usize, const LL: usize>(
     secret_key: &[u8],
     message: &[&[u8]],
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
-    sign_prepared::<P, _>(
+    sign_prepared::<P, _, KK, LL>(
         &PortableMlDsaKernel::new(),
         secret_key,
         None,
@@ -388,14 +368,14 @@ pub fn sign<P: MlDsaParams>(
 ///
 /// Rejects malformed keys or signatures and propagates internal or kernel
 /// failures.
-pub fn sign_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+pub fn sign_with_kernel<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usize>(
     kernel: &K,
     secret_key: &[u8],
     message: &[&[u8]],
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
-    sign_prepared::<P, K>(kernel, secret_key, None, message, rnd, signature)
+    sign_prepared::<P, K, KK, LL>(kernel, secret_key, None, message, rnd, signature)
 }
 
 /// Signs with a caller-supplied `mu` (the FIPS 204 `externalMu` interface).
@@ -403,13 +383,13 @@ pub fn sign_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
 /// # Errors
 ///
 /// Rejects malformed keys or signatures and propagates internal failures.
-pub fn sign_with_mu<P: MlDsaParams>(
+pub fn sign_with_mu<P: MlDsaParams, const KK: usize, const LL: usize>(
     secret_key: &[u8],
     mu: &[u8; 64],
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
-    sign_prepared::<P, _>(
+    sign_prepared::<P, _, KK, LL>(
         &PortableMlDsaKernel::new(),
         secret_key,
         Some(mu),
@@ -425,30 +405,35 @@ pub fn sign_with_mu<P: MlDsaParams>(
 ///
 /// Rejects malformed keys or signatures and propagates internal or kernel
 /// failures.
-pub fn sign_with_mu_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
+pub fn sign_with_mu_with_kernel<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
     kernel: &K,
     secret_key: &[u8],
     mu: &[u8; 64],
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
-    sign_prepared::<P, K>(kernel, secret_key, Some(mu), &[], rnd, signature)
+    sign_prepared::<P, K, KK, LL>(kernel, secret_key, Some(mu), &[], rnd, signature)
 }
 
-struct SignWork {
-    s1: ScrubPolys<MAX_L>,
-    s2: ScrubPolys<MAX_K>,
-    t0: ScrubPolys<MAX_K>,
-    s1_hat: ScrubPolys<MAX_L>,
-    s2_hat: ScrubPolys<MAX_K>,
-    t0_hat: ScrubPolys<MAX_K>,
+struct SignWork<const KK: usize, const LL: usize> {
+    s1: ScrubPolys<LL>,
+    s2: ScrubPolys<KK>,
+    t0: ScrubPolys<KK>,
+    s1_hat: ScrubPolys<LL>,
+    s2_hat: ScrubPolys<KK>,
+    t0_hat: ScrubPolys<KK>,
     key: ScrubBytes<32>,
     tr: ScrubBytes<64>,
     mu: ScrubBytes<64>,
     rho_pp: ScrubBytes<64>,
 }
 
-impl SignWork {
+impl<const KK: usize, const LL: usize> SignWork<KK, LL> {
     const fn new() -> Self {
         Self {
             s1: ScrubPolys::new(),
@@ -465,7 +450,7 @@ impl SignWork {
     }
 }
 
-fn sign_prepared<P: MlDsaParams, K: MlDsaKernel>(
+fn sign_prepared<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usize>(
     kernel: &K,
     secret_key: &[u8],
     external_mu: Option<&[u8; 64]>,
@@ -477,7 +462,7 @@ fn sign_prepared<P: MlDsaParams, K: MlDsaKernel>(
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
     let mut rho = [0_u8; 32];
-    let mut work = SignWork::new();
+    let mut work = SignWork::<KK, LL>::new();
     sk_decode::<P>(
         secret_key,
         &mut rho,
@@ -500,15 +485,13 @@ fn sign_prepared<P: MlDsaParams, K: MlDsaKernel>(
         hasher.update(work.mu.as_slice())?;
         hasher.squeeze(work.rho_pp.as_mut_slice())?;
     }
-    let mut matrix = [zero_poly(); MAX_MATRIX];
-    expand_a::<P>(&rho, &mut matrix)?;
     ntt_vector(kernel, work.s1.as_slice(), work.s1_hat.as_mut_slice())?;
     ntt_vector(kernel, work.s2.as_slice(), work.s2_hat.as_mut_slice())?;
     ntt_vector(kernel, work.t0.as_slice(), work.t0_hat.as_mut_slice())?;
     let step = u16::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?;
     let mut kappa = 0_u16;
     let context = sign_context(
-        &matrix,
+        &rho,
         work.s1_hat.as_slice(),
         work.s2_hat.as_slice(),
         work.t0_hat.as_slice(),
@@ -516,7 +499,7 @@ fn sign_prepared<P: MlDsaParams, K: MlDsaKernel>(
         work.rho_pp.as_array(),
     );
     for _ in 0..1000 {
-        if sign_attempt::<P, K>(kernel, &context, kappa, signature)? {
+        if sign_attempt::<P, K, KK, LL>(kernel, &context, kappa, signature)? {
             return Ok(());
         }
         kappa = kappa.wrapping_add(step);
@@ -708,7 +691,7 @@ fn add_noise<P: MlDsaParams>(t: &mut [Poly], s2: &[Poly]) -> Result<()> {
     Ok(())
 }
 
-fn encode_keypair<P: MlDsaParams>(
+fn encode_keypair<P: MlDsaParams, const KK: usize>(
     rho: &[u8; 32],
     key: &[u8; 32],
     t: &mut [Poly],
@@ -717,8 +700,8 @@ fn encode_keypair<P: MlDsaParams>(
     public_key: &mut [u8],
     secret_key: &mut [u8],
 ) -> Result<()> {
-    let mut t1 = ScrubPolys::<MAX_K>::new();
-    let mut t0 = ScrubPolys::<MAX_K>::new();
+    let mut t1 = ScrubPolys::<KK>::new();
+    let mut t0 = ScrubPolys::<KK>::new();
     for row in 0..P::K {
         let source = t.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?;
         poly_canonical(source);
@@ -912,7 +895,7 @@ fn build_hint<P: MlDsaParams>(
 }
 
 fn sign_context<'a>(
-    matrix: &'a [Poly],
+    rho: &'a [u8; 32],
     s1_hat: &'a [Poly],
     s2_hat: &'a [Poly],
     t0_hat: &'a [Poly],
@@ -920,7 +903,7 @@ fn sign_context<'a>(
     rho_pp: &'a [u8; 64],
 ) -> SignContext<'a> {
     SignContext {
-        matrix,
+        rho,
         s1_hat,
         s2_hat,
         t0_hat,
@@ -930,7 +913,7 @@ fn sign_context<'a>(
 }
 
 struct SignContext<'a> {
-    matrix: &'a [Poly],
+    rho: &'a [u8; 32],
     s1_hat: &'a [Poly],
     s2_hat: &'a [Poly],
     t0_hat: &'a [Poly],
@@ -938,20 +921,20 @@ struct SignContext<'a> {
     rho_pp: &'a [u8; 64],
 }
 
-struct SignAttemptWork {
-    y: ScrubPolys<MAX_L>,
-    w: ScrubPolys<MAX_K>,
-    w1: ScrubPolys<MAX_K>,
+struct SignAttemptWork<const KK: usize, const LL: usize> {
+    y: ScrubPolys<LL>,
+    w: ScrubPolys<KK>,
+    w1: ScrubPolys<KK>,
     c_tilde: ScrubBytes<64>,
     c_hat: ScrubPoly,
-    z: ScrubPolys<MAX_L>,
-    w0: ScrubPolys<MAX_K>,
-    cs2_all: ScrubPolys<MAX_K>,
-    ct0: ScrubPolys<MAX_K>,
-    hint: ScrubPolys<MAX_K>,
+    z: ScrubPolys<LL>,
+    w0: ScrubPolys<KK>,
+    cs2_all: ScrubPolys<KK>,
+    ct0: ScrubPolys<KK>,
+    hint: ScrubPolys<KK>,
 }
 
-impl SignAttemptWork {
+impl<const KK: usize, const LL: usize> SignAttemptWork<KK, LL> {
     const fn new() -> Self {
         Self {
             y: ScrubPolys::new(),
@@ -968,22 +951,22 @@ impl SignAttemptWork {
     }
 }
 
-fn sign_attempt<P: MlDsaParams, K: MlDsaKernel>(
+fn sign_attempt<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usize>(
     kernel: &K,
     context: &SignContext<'_>,
     kappa: u16,
     signature: &mut [u8],
 ) -> Result<bool> {
-    let mut work = SignAttemptWork::new();
+    let mut work = SignAttemptWork::<KK, LL>::new();
     let y_out = work
         .y
         .as_mut_slice()
         .get_mut(..P::L)
         .ok_or(Error::internal(DETAIL_LENGTH))?;
     expand_mask(context.rho_pp, kappa, P::GAMMA1, y_out)?;
-    matrix_times_vector::<P, K>(
+    matrix_times_vector::<P, K, LL>(
         kernel,
-        context.matrix,
+        context.rho,
         work.y.as_slice(),
         work.w.as_mut_slice(),
     )?;
@@ -1022,11 +1005,11 @@ fn sign_attempt<P: MlDsaParams, K: MlDsaKernel>(
     )? {
         return Ok(false);
     }
-    finish_attempt::<P>(&mut work, signature)
+    finish_attempt::<P, KK, LL>(&mut work, signature)
 }
 
-fn finish_attempt<P: MlDsaParams>(
-    work: &mut SignAttemptWork,
+fn finish_attempt<P: MlDsaParams, const KK: usize, const LL: usize>(
+    work: &mut SignAttemptWork<KK, LL>,
     signature: &mut [u8],
 ) -> Result<bool> {
     if !build_hint::<P>(

@@ -91,6 +91,61 @@ printing); the control build skips the verification and its unused copies are
 optimized away, so the verify figure is conservative for the library call
 chain.
 
+### RV32IMAC operation matrix and reductions
+
+The same probe now has one Cargo feature per operation, and
+`scripts/measure-stack-riscv32-matrix.sh` builds and runs each one under
+`qemu-system-riscv32 -machine virt`. Each operation re-paints the unused stack
+below the current frame before running, so the reported number is that
+operation's high-water (plus the probe frames), not the maximum over several
+operations.
+
+Two reductions landed in this branch:
+
+- **ML-DSA**: `A` is expanded entry by entry in keygen and signing (the pattern
+  verification already used) instead of being materialised as
+  `[Poly; MAX_MATRIX]`, and the work vectors (`SignWork`,
+  `SignAttemptWork`, the keygen vectors and `encode_keypair`'s `t1`/`t0`) are
+  sized by the parameter set's own `K`/`L`. Signing re-expands `A` per attempt,
+  which trades hash work for stack.
+- **HQC**: the portable `mul` dispatches on the public vector length to one
+  monomorphized instantiation per parameter set, so the word buffers and the
+  Karatsuba workspace are sized for the running set instead of HQC-256. The
+  instantiation is `#[inline(never)]`: when LLVM inlines it, it merges the
+  three arms back into one frame sized for the largest set and the saving
+  disappears.
+
+| Operation | Before | After | Saving |
+| --- | ---: | ---: | ---: |
+| ML-DSA-44 keygen | 112,256 | 32,608 | 79,648 |
+| ML-DSA-44 sign | 219,008 | 93,808 | 125,200 |
+| ML-DSA-65 keygen | 114,368 | 45,984 | 68,384 |
+| ML-DSA-65 sign | 223,232 | 129,776 | 93,456 |
+| ML-DSA-87 keygen | 115,872 | 59,776 | 56,096 |
+| ML-DSA-87 sign | 226,240 | 171,696 | 54,544 |
+| ML-DSA-87 verify | 46,244 | 46,244 | 0 |
+| SLH-DSA-128f sign | 24,228 | 24,228 | 0 (no change) |
+| HQC-128 keygen | 98,952 | 53,620 | 45,332 |
+| HQC-128 decaps | 167,172 | 122,228 | 44,944 |
+| HQC-256 decaps | 199,476 | 199,444 | 0 (layout noise) |
+| FN-DSA-512 keygen | 299,640 | 299,640 | 0 (no change) |
+| FN-DSA-512 sign | 180,688 | 180,688 | 0 (no change) |
+| FN-DSA-1024 keygen | 301,576 | 301,576 | 0 (no change) |
+| FN-DSA-1024 sign | 290,576 | 290,576 | 0 (no change) |
+
+Notes:
+
+- Rows marked no change were not edited. The 16-32 B differences seen in
+  earlier runs of unchanged HQC rows are code-layout noise between builds.
+- SLH-DSA signing already fits the 64 KiB floor. The plan's `MAX_SIGNATURE`
+  redundant-signature buffer does not exist anywhere in this tree (no
+  `MAX_SIGNATURE` or redundant signing buffer in any PQCore commit), so there
+  was nothing to parameter-size; the redundant recompute-and-compare
+  countermeasure is not implemented here and was neither added nor weakened.
+- FN-DSA is unchanged: the plan's decision matrix assigns it to a static
+  arena or a larger per-platform budget, not to a local refactor that can be
+  verified here.
+
 ## Kani harness tally
 
 Verified with Kani 0.68.0 on 2026-12-21 (HQC with `-Z stubbing`).

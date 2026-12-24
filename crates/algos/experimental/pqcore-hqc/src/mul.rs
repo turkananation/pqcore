@@ -7,8 +7,6 @@
 use pqcore_secret::zeroize_volatile_u64;
 use pqcore_types::{Error, Result};
 
-use crate::params::MAX_WORDS;
-
 const DETAIL_LENGTH: u32 = 0x0C01;
 const DETAIL_SCRATCH: u32 = 0x0C02;
 
@@ -17,24 +15,29 @@ const KARATSUBA_THRESHOLD: usize = 16;
 
 /// Scratch space for one multiplication.
 ///
-/// Holds the unreduced double-length product and the Karatsuba workspace. The
-/// buffers are volatile-zeroized on drop.
-pub(crate) struct MulWork {
-    unreduced: [u64; MAX_WORDS * 2],
-    scratch: [u64; MAX_WORDS * 4 + 128],
+/// Holds the unreduced double-length product and the Karatsuba workspace,
+/// sized in 64-bit words for one parameter set. The buffers are
+/// volatile-zeroized on drop.
+///
+/// `UNREDUCED` is twice the set's word count and `SCRATCH` is four times it
+/// plus 128; both are separate const parameters because stable Rust cannot
+/// compute array lengths from a generic parameter.
+pub(crate) struct MulWork<const UNREDUCED: usize, const SCRATCH: usize> {
+    unreduced: [u64; UNREDUCED],
+    scratch: [u64; SCRATCH],
 }
 
-impl MulWork {
+impl<const UNREDUCED: usize, const SCRATCH: usize> MulWork<UNREDUCED, SCRATCH> {
     /// Creates a zeroed workspace.
     pub(crate) const fn new() -> Self {
         Self {
-            unreduced: [0; MAX_WORDS * 2],
-            scratch: [0; MAX_WORDS * 4 + 128],
+            unreduced: [0; UNREDUCED],
+            scratch: [0; SCRATCH],
         }
     }
 }
 
-impl Drop for MulWork {
+impl<const UNREDUCED: usize, const SCRATCH: usize> Drop for MulWork<UNREDUCED, SCRATCH> {
     fn drop(&mut self) {
         zeroize_volatile_u64(&mut self.unreduced);
         zeroize_volatile_u64(&mut self.scratch);
@@ -49,12 +52,12 @@ fn length_error() -> Error {
 ///
 /// `out`, `left`, and `right` are `ceil(n / 64)` words of a little-endian bit
 /// string; unused high bits of the inputs and the output are zero.
-pub(crate) fn vect_mul(
+pub(crate) fn vect_mul<const UNREDUCED: usize, const SCRATCH: usize>(
     n_bits: usize,
     out: &mut [u64],
     left: &[u64],
     right: &[u64],
-    work: &mut MulWork,
+    work: &mut MulWork<UNREDUCED, SCRATCH>,
 ) -> Result<()> {
     let words = n_bits.div_ceil(64);
     if out.len() != words || left.len() != words || right.len() != words {
@@ -214,6 +217,9 @@ fn combine(result: &mut [u64], middle: &mut [u64], half: usize) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{MulWork, karatsuba, schoolbook, vect_mul};
+    use crate::params::MAX_WORDS;
+
+    type MaxWork = MulWork<{ MAX_WORDS * 2 }, { MAX_WORDS * 4 + 128 }>;
     use pqcore_types::{Error, Result};
 
     const fn words(bits: usize) -> usize {
@@ -317,7 +323,7 @@ mod tests {
         let mut a = [0_u64; COUNT];
         let mut b = [0_u64; COUNT];
         let mut out = [0_u64; COUNT];
-        let mut work = MulWork::new();
+        let mut work = MaxWork::new();
         for left in [0_usize, 1, 63, 64, 99] {
             for right in [0_usize, 2, 65, 100] {
                 for word in a.iter_mut().chain(b.iter_mut()).chain(out.iter_mut()) {
@@ -346,7 +352,7 @@ mod tests {
         let mut first = [0_u64; COUNT];
         let mut second = [0_u64; COUNT];
         fill(&mut a, &mut b);
-        let mut work = MulWork::new();
+        let mut work = MaxWork::new();
         vect_mul(N, &mut first, &a, &b, &mut work)?;
         vect_mul(N, &mut second, &b, &a, &mut work)?;
         assert_eq!(first, second);
@@ -361,7 +367,7 @@ mod tests {
         let mut b = [0_u64; COUNT];
         let mut out = [0_u64; COUNT];
         let mut expected = [0_u64; COUNT];
-        let mut work = MulWork::new();
+        let mut work = MaxWork::new();
         if let Some(slot) = a.first_mut() {
             *slot = 0b1011_0101;
         }
