@@ -9,9 +9,11 @@ use pqcore_module::Module;
 use pqcore_module::integrity::SliceIntegrityRegion;
 use pqcore_types::{Entropy, EntropyDeclaration, EntropySourceClass, Result};
 
+use crate::entropy::CallbackEntropy;
 use crate::error::{DETAIL_NULL_POINTER, PqcoreError};
 use crate::handle::{self, with_entry};
 use crate::integrity::SectionIntegrityRegion;
+use crate::types::PqcoreEntropyCallbackDescriptor;
 use crate::types::{
     PQCORE_ABI_VERSION, PQCORE_ENTROPY_CLASS_HARDWARE_TRNG, PQCORE_ENTROPY_CLASS_HYBRID,
     PQCORE_ENTROPY_CLASS_OS_CSPRNG, PQCORE_ENTROPY_CLASS_QRNG, PQCORE_ENTROPY_CLASS_TEST_MOCK,
@@ -447,6 +449,210 @@ pub unsafe extern "C" fn pqcore_module_sha3_256(
         }
         Err(error) => PqcoreError::from_error(error),
     }
+}
+
+/// Squeezes SHAKE128 output.
+///
+/// # Safety
+///
+/// `input_data` must be valid for `input_len` reads, `output` must be valid
+/// for `output_len` writes, and `service_out` must be valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_shake128(
+    handle: PqcoreModule,
+    input_data: *const u8,
+    input_len: u32,
+    output_data: *mut u8,
+    output_len: u32,
+    service_out: *mut PqcoreServiceOutput,
+) -> PqcoreError {
+    if output_data.is_null() || service_out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let in_len = match usize::try_from(input_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    let out_len = match usize::try_from(output_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    // SAFETY: caller guarantees `input_data` validity; helper checks null/len.
+    let input = match unsafe { input(input_data, in_len) } {
+        Ok(input) => input,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    // SAFETY: caller guarantees `output` validity for `out_len` writes.
+    let out = match unsafe { output(output_data, out_len) } {
+        Ok(out) => out,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    let result = with_entry(handle, |module| {
+        let mut operational = module.operational()?;
+        let service = operational.shake128(input, out)?;
+        Ok(PqcoreServiceOutput::from_service(service))
+    });
+    match result {
+        Ok(service) => {
+            // SAFETY: `service_out` is non-null and valid for one write.
+            unsafe { write_result(Ok(service), service_out) }
+        }
+        Err(error) => {
+            pqcore_secret::zeroize_volatile(out);
+            PqcoreError::from_error(error)
+        }
+    }
+}
+
+/// Squeezes SHAKE256 output.
+///
+/// # Safety
+///
+/// `input_data` must be valid for `input_len` reads, `output` must be valid
+/// for `output_len` writes, and `service_out` must be valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_shake256(
+    handle: PqcoreModule,
+    input_data: *const u8,
+    input_len: u32,
+    output_data: *mut u8,
+    output_len: u32,
+    service_out: *mut PqcoreServiceOutput,
+) -> PqcoreError {
+    if output_data.is_null() || service_out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let in_len = match usize::try_from(input_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    let out_len = match usize::try_from(output_len) {
+        Ok(length) => length,
+        Err(_) => return PqcoreError::invalid_argument(DETAIL_NULL_POINTER),
+    };
+    // SAFETY: caller guarantees `input_data` validity; helper checks null/len.
+    let input = match unsafe { input(input_data, in_len) } {
+        Ok(input) => input,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    // SAFETY: caller guarantees `output` validity for `out_len` writes.
+    let out = match unsafe { output(output_data, out_len) } {
+        Ok(out) => out,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    let result = with_entry(handle, |module| {
+        let mut operational = module.operational()?;
+        let service = operational.shake256(input, out)?;
+        Ok(PqcoreServiceOutput::from_service(service))
+    });
+    match result {
+        Ok(service) => {
+            // SAFETY: `service_out` is non-null and valid for one write.
+            unsafe { write_result(Ok(service), service_out) }
+        }
+        Err(error) => {
+            pqcore_secret::zeroize_volatile(out);
+            PqcoreError::from_error(error)
+        }
+    }
+}
+
+/// Applies Keccak-f[1600] to one or more 25-word states in place.
+///
+/// `state_count` must be 1, 2, or 4. Each state is 25 little-endian `u64`
+/// lanes (200 bytes).
+///
+/// # Safety
+///
+/// `states` must point to `state_count * 25` contiguous `u64` values, be
+/// 8-byte aligned, valid for reads and writes for the duration of the call,
+/// and `service_out` must be valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_keccak_permute(
+    handle: PqcoreModule,
+    states: *mut u64,
+    state_count: u32,
+    service_out: *mut PqcoreServiceOutput,
+) -> PqcoreError {
+    if service_out.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let count = match state_count {
+        1 => 1_usize,
+        2 => 2_usize,
+        4 => 4_usize,
+        _ => return PqcoreError::invalid_argument(DETAIL_BUFFER_LENGTH),
+    };
+    if states.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    if states.align_offset(core::mem::align_of::<u64>()) != 0 {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    let words = match count.checked_mul(25) {
+        Some(words) => words,
+        None => return PqcoreError::invalid_argument(DETAIL_BUFFER_LENGTH),
+    };
+    // SAFETY: caller guarantees `states` points to `count*25` u64 values.
+    let slice = unsafe { core::slice::from_raw_parts_mut(states, words) };
+    let result = with_entry(handle, |module| {
+        let mut operational = module.operational()?;
+        let mut arrays: [[u64; 25]; 4] = [[0_u64; 25]; 4];
+        let (chunks, _rem) = slice.as_chunks::<25>();
+        for (idx, chunk) in chunks.iter().take(count).enumerate() {
+            if let Some(dst) = arrays.get_mut(idx) {
+                *dst = *chunk;
+            }
+        }
+        let active = arrays
+            .get_mut(..count)
+            .ok_or(pqcore_types::Error::invalid_length(DETAIL_BUFFER_LENGTH))?;
+        let service = operational.keccak_f1600_permute(active)?;
+        let (chunks_mut, _rem) = slice.as_chunks_mut::<25>();
+        for (idx, chunk) in chunks_mut.iter_mut().take(count).enumerate() {
+            if let Some(src) = arrays.get(idx) {
+                *chunk = *src;
+            }
+        }
+        Ok(PqcoreServiceOutput::from_service(service))
+    });
+    match result {
+        Ok(service) => {
+            // SAFETY: `service_out` is non-null and valid for one write.
+            unsafe { write_result(Ok(service), service_out) }
+        }
+        Err(error) => PqcoreError::from_error(error),
+    }
+}
+
+/// Installs an entropy callback and instantiates the module DRBG from it.
+///
+/// # Safety
+///
+/// `descriptor` must be valid for one read and its callback must follow the
+/// pqcore-abi entropy contract for the lifetime of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqcore_module_set_entropy_callback(
+    handle: PqcoreModule,
+    descriptor: *const PqcoreEntropyCallbackDescriptor,
+) -> PqcoreError {
+    if descriptor.is_null() {
+        return PqcoreError::invalid_argument(DETAIL_NULL_POINTER);
+    }
+    // SAFETY: caller guarantees descriptor is valid for one read.
+    let descriptor = unsafe { *descriptor };
+    let abi_descriptor = pqcore_abi::EntropyCallbackDescriptor {
+        context: descriptor.context,
+        fill: descriptor.fill,
+    };
+    // SAFETY: caller guarantees callback follows the contract.
+    let mut source = match unsafe { CallbackEntropy::new(abi_descriptor) } {
+        Ok(source) => source,
+        Err(error) => return PqcoreError::from_error(error),
+    };
+    to_c(with_entry(handle, |module| {
+        module.instantiate_drbg(&mut source)
+    }))
 }
 
 /// Generates random bytes from the module DRBG.

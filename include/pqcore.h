@@ -220,6 +220,8 @@
  */
 #define PQCORE_MLDSA87_SIGNATURE_BYTES 4627
 
+typedef struct Option_PqcoreEntropyFillFn Option_PqcoreEntropyFillFn;
+
 /**
  * Error value returned by every C entry point.
  */
@@ -256,6 +258,20 @@ typedef struct pqcore_service_output_t {
      */
     uint32_t written;
 } pqcore_service_output_t;
+
+/**
+ * FFI-safe entropy callback descriptor (C ABI).
+ */
+typedef struct PqcoreEntropyCallbackDescriptor {
+    /**
+     * Opaque platform context, passed to the callback unchanged.
+     */
+    void *context;
+    /**
+     * Fill function; `None` in a zero-initialized descriptor.
+     */
+    struct Option_PqcoreEntropyFillFn fill;
+} PqcoreEntropyCallbackDescriptor;
 
 /**
  * Caller-owned input buffer descriptor.
@@ -415,6 +431,64 @@ struct pqcore_error_t pqcore_module_sha3_256(pqcore_module_t handle,
                                              uint32_t input_len,
                                              uint8_t *digest_out,
                                              struct pqcore_service_output_t *service_out);
+
+/**
+ * Squeezes SHAKE128 output.
+ *
+ * # Safety
+ *
+ * `input_data` must be valid for `input_len` reads, `output` must be valid
+ * for `output_len` writes, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_module_shake128(pqcore_module_t handle,
+                                             const uint8_t *input_data,
+                                             uint32_t input_len,
+                                             uint8_t *output_data,
+                                             uint32_t output_len,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Squeezes SHAKE256 output.
+ *
+ * # Safety
+ *
+ * `input_data` must be valid for `input_len` reads, `output` must be valid
+ * for `output_len` writes, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_module_shake256(pqcore_module_t handle,
+                                             const uint8_t *input_data,
+                                             uint32_t input_len,
+                                             uint8_t *output_data,
+                                             uint32_t output_len,
+                                             struct pqcore_service_output_t *service_out);
+
+/**
+ * Applies Keccak-f[1600] to one or more 25-word states in place.
+ *
+ * `state_count` must be 1, 2, or 4. Each state is 25 little-endian `u64`
+ * lanes (200 bytes).
+ *
+ * # Safety
+ *
+ * `states` must point to `state_count * 25` contiguous `u64` values, be
+ * 8-byte aligned, valid for reads and writes for the duration of the call,
+ * and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_module_keccak_permute(pqcore_module_t handle,
+                                                   uint64_t *states,
+                                                   uint32_t state_count,
+                                                   struct pqcore_service_output_t *service_out);
+
+/**
+ * Installs an entropy callback and instantiates the module DRBG from it.
+ *
+ * # Safety
+ *
+ * `descriptor` must be valid for one read and its callback must follow the
+ * pqcore-abi entropy contract for the lifetime of this call.
+ */
+struct pqcore_error_t pqcore_module_set_entropy_callback(pqcore_module_t handle,
+                                                         const struct PqcoreEntropyCallbackDescriptor *descriptor);
 
 /**
  * Generates random bytes from the module DRBG.
@@ -822,6 +896,45 @@ struct pqcore_error_t pqcore_mlkem1024_decaps(pqcore_module_t handle,
                                               struct pqcore_const_buffer_t ciphertext,
                                               struct pqcore_buffer_t shared_secret_out,
                                               struct pqcore_service_output_t *service_out);
+
+/**
+ * Exports the ML-KEM-512 encapsulation key embedded in a decapsulation key.
+ *
+ * # Safety
+ *
+ * `decapsulation_key` must reference a 1632-byte buffer, `encapsulation_key_out`
+ * an 800-byte writable buffer, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem512_export_public(pqcore_module_t handle,
+                                                    struct pqcore_const_buffer_t decapsulation_key,
+                                                    struct pqcore_buffer_t encapsulation_key_out,
+                                                    struct pqcore_service_output_t *service_out);
+
+/**
+ * Exports the ML-KEM-768 encapsulation key embedded in a decapsulation key.
+ *
+ * # Safety
+ *
+ * `decapsulation_key` must reference a 2400-byte buffer, `encapsulation_key_out`
+ * an 1184-byte writable buffer, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem768_export_public(pqcore_module_t handle,
+                                                    struct pqcore_const_buffer_t decapsulation_key,
+                                                    struct pqcore_buffer_t encapsulation_key_out,
+                                                    struct pqcore_service_output_t *service_out);
+
+/**
+ * Exports the ML-KEM-1024 encapsulation key embedded in a decapsulation key.
+ *
+ * # Safety
+ *
+ * `decapsulation_key` must reference a 3168-byte buffer, `encapsulation_key_out`
+ * a 1568-byte writable buffer, and `service_out` must be valid for one write.
+ */
+struct pqcore_error_t pqcore_mlkem1024_export_public(pqcore_module_t handle,
+                                                     struct pqcore_const_buffer_t decapsulation_key,
+                                                     struct pqcore_buffer_t encapsulation_key_out,
+                                                     struct pqcore_service_output_t *service_out);
 
 /**
  * Generates a SLH-DSA-SHA2-128s key pair.

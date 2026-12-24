@@ -482,6 +482,25 @@ impl Operational<'_> {
         ))
     }
 
+    /// Applies Keccak-f[1600] to one or more 25-word states in place.
+    ///
+    /// # Errors
+    ///
+    /// Returns an overflow error when the byte count cannot be represented.
+    pub fn keccak_f1600_permute(&mut self, states: &mut [[u64; 25]]) -> Result<ServiceOutput> {
+        for state in states.iter_mut() {
+            pqcore_hash::keccak_f1600(state);
+        }
+        let bytes = states
+            .len()
+            .checked_mul(200)
+            .ok_or(Error::overflow(DETAIL_LENGTH))?;
+        Ok(ServiceOutput::new(
+            indicator("KECCAK-F1600"),
+            written_length(bytes)?,
+        ))
+    }
+
     /// Computes HMAC-SHA-256.
     ///
     /// # Errors
