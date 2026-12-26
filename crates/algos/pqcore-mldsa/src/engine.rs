@@ -92,12 +92,18 @@ impl<const COUNT: usize> ScrubPolys<COUNT> {
         &mut self.0
     }
 
+    #[allow(dead_code)]
     fn get(&self, index: usize) -> Option<&Poly> {
         self.0.get(index)
     }
 
     fn get_mut(&mut self, index: usize) -> Option<&mut Poly> {
         self.0.get_mut(index)
+    }
+
+    /// Explicit volatile zeroization (for caller-owned workspaces).
+    fn zeroize(&mut self) {
+        zeroize_polys(&mut self.0);
     }
 }
 
@@ -129,6 +135,11 @@ impl<const LENGTH: usize> ScrubBytes<LENGTH> {
 
     fn as_mut_slice(&mut self) -> &mut [u8] {
         &mut self.0
+    }
+
+    /// Explicit volatile zeroization (for caller-owned workspaces).
+    fn zeroize(&mut self) {
+        zeroize_volatile(&mut self.0);
     }
 }
 
@@ -218,13 +229,17 @@ fn expand_s<P: MlDsaParams>(rho_prime: &[u8; 64], s1: &mut [Poly], s2: &mut [Pol
     Ok(())
 }
 
-fn matrix_times_vector<P: MlDsaParams, K: MlDsaKernel, const LL: usize>(
+/// Multiplies the matrix `A(rho)` by `vector`, writing `P::K` polynomials to
+/// `out`. `transformed` is caller-owned scratch for the NTT of `vector`
+/// (`P::L` polynomials): passing it in keeps the frame small for callers
+/// that own a workspace.
+fn matrix_times_vector<P: MlDsaParams, K: MlDsaKernel>(
     kernel: &K,
     rho: &[u8; 32],
     vector: &[Poly],
     out: &mut [Poly],
+    transformed: &mut [Poly],
 ) -> Result<()> {
-    let mut transformed = ScrubPolys::<LL>::new();
     for (index, poly) in vector.iter().take(P::L).enumerate() {
         if let Some(slot) = transformed.get_mut(index) {
             *slot = *poly;
@@ -268,6 +283,44 @@ pub fn keygen<P: MlDsaParams, const KK: usize, const LL: usize>(
     keygen_with_kernel::<P, _, KK, LL>(&PortableMlDsaKernel::new(), xi, public_key, secret_key)
 }
 
+/// Caller-owned workspace for ML-DSA key generation.
+pub struct KeygenWorkspace<const KK: usize, const LL: usize> {
+    s1: ScrubPolys<LL>,
+    s2: ScrubPolys<KK>,
+    t: ScrubPolys<KK>,
+    transformed: ScrubPolys<LL>,
+    t1: ScrubPolys<KK>,
+    t0: ScrubPolys<KK>,
+    tr: ScrubBytes<64>,
+}
+
+#[allow(clippy::new_without_default)]
+impl<const KK: usize, const LL: usize> KeygenWorkspace<KK, LL> {
+    /// Creates a zeroed key-generation workspace.
+    pub const fn new() -> Self {
+        Self {
+            s1: ScrubPolys::new(),
+            s2: ScrubPolys::new(),
+            t: ScrubPolys::new(),
+            transformed: ScrubPolys::new(),
+            t1: ScrubPolys::new(),
+            t0: ScrubPolys::new(),
+            tr: ScrubBytes::new(),
+        }
+    }
+
+    /// Volatile-zeroizes every buffer in the workspace.
+    pub fn zeroize(&mut self) {
+        self.s1.zeroize();
+        self.s2.zeroize();
+        self.t.zeroize();
+        self.transformed.zeroize();
+        self.t1.zeroize();
+        self.t0.zeroize();
+        self.tr.zeroize();
+    }
+}
+
 /// Kernel-parameterized key generation.
 ///
 /// Produces exactly the same bytes as [`keygen`] when `kernel` is the portable
@@ -283,6 +336,58 @@ pub fn keygen_with_kernel<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const
     public_key: &mut [u8],
     secret_key: &mut [u8],
 ) -> Result<()> {
+    let mut workspace = KeygenWorkspace::<KK, LL>::new();
+    let result = keygen_with_kernel_workspace::<P, K, KK, LL>(
+        kernel,
+        xi,
+        public_key,
+        secret_key,
+        &mut workspace,
+    );
+    workspace.zeroize();
+    result
+}
+
+/// Workspace-backed kernel-parameterized key generation.
+///
+/// The caller owns `workspace`; it is zeroized on entry and on every exit
+/// path (including errors), and public/secret outputs are zeroized on error.
+pub fn keygen_with_kernel_workspace<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
+    kernel: &K,
+    xi: &[u8; 32],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+    workspace: &mut KeygenWorkspace<KK, LL>,
+) -> Result<()> {
+    workspace.zeroize();
+    let result = keygen_with_kernel_workspace_inner::<P, K, KK, LL>(
+        kernel, xi, public_key, secret_key, workspace,
+    );
+    if result.is_err() {
+        zeroize_volatile(public_key);
+        zeroize_volatile(secret_key);
+    }
+    workspace.zeroize();
+    result
+}
+
+fn keygen_with_kernel_workspace_inner<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
+    kernel: &K,
+    xi: &[u8; 32],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+    workspace: &mut KeygenWorkspace<KK, LL>,
+) -> Result<()> {
     if public_key.len() != P::PUBLIC_KEY_BYTES || secret_key.len() != P::SECRET_KEY_BYTES {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
@@ -291,20 +396,31 @@ pub fn keygen_with_kernel<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const
         u8::try_from(P::K).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
         u8::try_from(P::L).map_err(|_| Error::overflow(DETAIL_LENGTH))?,
     )?;
-    let mut s1 = ScrubPolys::<LL>::new();
-    let mut s2 = ScrubPolys::<KK>::new();
-    let mut t = ScrubPolys::<KK>::new();
-    expand_s::<P>(rho_prime.as_array(), s1.as_mut_slice(), s2.as_mut_slice())?;
-    matrix_times_vector::<P, K, LL>(kernel, &rho, s1.as_slice(), t.as_mut_slice())?;
-    add_noise::<P>(t.as_mut_slice(), s2.as_slice())?;
+    expand_s::<P>(
+        rho_prime.as_array(),
+        workspace.s1.as_mut_slice(),
+        workspace.s2.as_mut_slice(),
+    )?;
+    matrix_times_vector::<P, K>(
+        kernel,
+        &rho,
+        workspace.s1.as_slice(),
+        workspace.t.as_mut_slice(),
+        workspace.transformed.as_mut_slice(),
+    )?;
+    workspace.transformed.zeroize();
+    add_noise::<P>(workspace.t.as_mut_slice(), workspace.s2.as_slice())?;
     encode_keypair::<P, KK>(
         &rho,
         key.as_array(),
-        t.as_mut_slice(),
-        s1.as_slice(),
-        s2.as_slice(),
+        workspace.t.as_mut_slice(),
+        workspace.s1.as_slice(),
+        workspace.s2.as_slice(),
         public_key,
         secret_key,
+        &mut workspace.t1,
+        &mut workspace.t0,
+        &mut workspace.tr,
     )
 }
 
@@ -448,6 +564,95 @@ impl<const KK: usize, const LL: usize> SignWork<KK, LL> {
             rho_pp: ScrubBytes::new(),
         }
     }
+
+    fn zeroize(&mut self) {
+        self.s1.zeroize();
+        self.s2.zeroize();
+        self.t0.zeroize();
+        self.s1_hat.zeroize();
+        self.s2_hat.zeroize();
+        self.t0_hat.zeroize();
+        self.key.zeroize();
+        self.tr.zeroize();
+        self.mu.zeroize();
+        self.rho_pp.zeroize();
+    }
+}
+
+/// Caller-owned workspace for ML-DSA signing: the expanded secret-key
+/// material and one attempt's intermediates (plus the matrix-vector NTT
+/// scratch), so a signing frame holds only small hashing and sampling state.
+///
+/// [`SignWorkspace::new`] and [`SignWorkspace::zeroize`] are the contract for
+/// embedded callers: the workspace must be zeroized before use and after the
+/// operation on every exit path; the workspace entry points in this crate do
+/// exactly that.
+pub struct SignWorkspace<const KK: usize, const LL: usize> {
+    prepared: SignWork<KK, LL>,
+    attempt: SignAttemptWork<KK, LL>,
+}
+
+#[allow(clippy::new_without_default)]
+impl<const KK: usize, const LL: usize> SignWorkspace<KK, LL> {
+    /// Creates a zeroed signing workspace.
+    pub const fn new() -> Self {
+        Self {
+            prepared: SignWork::new(),
+            attempt: SignAttemptWork::new(),
+        }
+    }
+
+    /// Volatile-zeroizes every secret buffer in the workspace.
+    pub fn zeroize(&mut self) {
+        self.prepared.zeroize();
+        self.attempt.zeroize();
+    }
+}
+
+/// Caller-owned workspace for ML-DSA verification: the decoded public-key and
+/// signature polynomials and the recomputed `w1` vector live here, not on the
+/// stack. The workspace is zeroized on entry and on every exit path.
+pub struct VerifyWorkspace<const KK: usize, const LL: usize> {
+    t1: ScrubPolys<KK>,
+    z: ScrubPolys<LL>,
+    hint: ScrubPolys<KK>,
+    w1: ScrubPolys<KK>,
+    c: ScrubPoly,
+    c_tilde: ScrubBytes<64>,
+    mu: ScrubBytes<64>,
+    tr: ScrubBytes<64>,
+    encoded: ScrubBytes<1024>,
+}
+
+#[allow(clippy::new_without_default)]
+impl<const KK: usize, const LL: usize> VerifyWorkspace<KK, LL> {
+    /// Creates a zeroed verification workspace.
+    pub const fn new() -> Self {
+        Self {
+            t1: ScrubPolys::new(),
+            z: ScrubPolys::new(),
+            hint: ScrubPolys::new(),
+            w1: ScrubPolys::new(),
+            c: ScrubPoly::new(),
+            c_tilde: ScrubBytes::new(),
+            mu: ScrubBytes::new(),
+            tr: ScrubBytes::new(),
+            encoded: ScrubBytes::new(),
+        }
+    }
+
+    /// Volatile-zeroizes every buffer in the workspace.
+    pub fn zeroize(&mut self) {
+        self.t1.zeroize();
+        self.z.zeroize();
+        self.hint.zeroize();
+        self.w1.zeroize();
+        zeroize_volatile_i32(self.c.as_mut_array());
+        self.c_tilde.zeroize();
+        self.mu.zeroize();
+        self.tr.zeroize();
+        self.encoded.zeroize();
+    }
 }
 
 fn sign_prepared<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usize>(
@@ -458,11 +663,74 @@ fn sign_prepared<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usiz
     rnd: &[u8; 32],
     signature: &mut [u8],
 ) -> Result<()> {
+    let mut workspace = SignWorkspace::<KK, LL>::new();
+    let result = sign_prepared_with_workspace::<P, K, KK, LL>(
+        kernel,
+        secret_key,
+        external_mu,
+        message,
+        rnd,
+        signature,
+        &mut workspace,
+    );
+    workspace.zeroize();
+    result
+}
+
+/// Workspace-backed signing of a prepared message `M'`.
+///
+/// The caller owns `workspace`; it is zeroized on entry and on every exit
+/// path (including errors), and the signature output is zeroized on error.
+pub fn sign_prepared_with_workspace<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
+    kernel: &K,
+    secret_key: &[u8],
+    external_mu: Option<&[u8; 64]>,
+    message: &[&[u8]],
+    rnd: &[u8; 32],
+    signature: &mut [u8],
+    workspace: &mut SignWorkspace<KK, LL>,
+) -> Result<()> {
+    workspace.zeroize();
+    let result = sign_prepared_with_workspace_inner::<P, K, KK, LL>(
+        kernel,
+        secret_key,
+        external_mu,
+        message,
+        rnd,
+        signature,
+        workspace,
+    );
+    if result.is_err() {
+        zeroize_volatile(signature);
+    }
+    workspace.zeroize();
+    result
+}
+
+fn sign_prepared_with_workspace_inner<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
+    kernel: &K,
+    secret_key: &[u8],
+    external_mu: Option<&[u8; 64]>,
+    message: &[&[u8]],
+    rnd: &[u8; 32],
+    signature: &mut [u8],
+    workspace: &mut SignWorkspace<KK, LL>,
+) -> Result<()> {
     if signature.len() != signature_bytes::<P>()? {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
     let mut rho = [0_u8; 32];
-    let mut work = SignWork::<KK, LL>::new();
+    let work = &mut workspace.prepared;
     sk_decode::<P>(
         secret_key,
         &mut rho,
@@ -499,7 +767,8 @@ fn sign_prepared<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usiz
         work.rho_pp.as_array(),
     );
     for _ in 0..1000 {
-        if sign_attempt::<P, K, KK, LL>(kernel, &context, kappa, signature)? {
+        if sign_attempt::<P, K, KK, LL>(kernel, &context, kappa, signature, &mut workspace.attempt)?
+        {
             return Ok(());
         }
         kappa = kappa.wrapping_add(step);
@@ -548,6 +817,34 @@ pub fn verify_with_kernel<P: MlDsaParams, K: MlDsaKernel>(
     verify_prepared::<P, K>(kernel, public_key, None, message, signature)
 }
 
+/// Workspace-backed kernel-parameterized verification of a prepared message `M'`.
+///
+/// The caller owns `workspace`; it is zeroized on entry and on every exit
+/// path (including errors).
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::AuthenticationFailed`] for an invalid signature and
+/// propagates malformed encodings or kernel failures.
+///
+/// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+pub fn verify_with_kernel_workspace<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
+    kernel: &K,
+    public_key: &[u8],
+    message: &[&[u8]],
+    signature: &[u8],
+    workspace: &mut VerifyWorkspace<KK, LL>,
+) -> Result<()> {
+    verify_prepared_with_workspace::<P, K, KK, LL>(
+        kernel, public_key, None, message, signature, workspace,
+    )
+}
+
 /// Verifies with a caller-supplied `mu` (the FIPS 204 `externalMu` interface).
 ///
 /// # Errors
@@ -594,42 +891,110 @@ fn verify_prepared<P: MlDsaParams, K: MlDsaKernel>(
     message: &[&[u8]],
     signature: &[u8],
 ) -> Result<()> {
+    let mut workspace = VerifyWorkspace::<MAX_K, MAX_L>::new();
+    let result = verify_prepared_with_workspace::<P, K, MAX_K, MAX_L>(
+        kernel,
+        public_key,
+        external_mu,
+        message,
+        signature,
+        &mut workspace,
+    );
+    workspace.zeroize();
+    result
+}
+
+/// Workspace-backed verification of a prepared message `M'`.
+///
+/// The caller owns `workspace`; it is zeroized on entry and on every exit
+/// path (including errors). Moving the decoded vectors and `w1` into the
+/// workspace keeps the stack frame small for embedded callers.
+pub fn verify_prepared_with_workspace<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
+    kernel: &K,
+    public_key: &[u8],
+    external_mu: Option<&[u8; 64]>,
+    message: &[&[u8]],
+    signature: &[u8],
+    workspace: &mut VerifyWorkspace<KK, LL>,
+) -> Result<()> {
+    workspace.zeroize();
+    let result = verify_prepared_with_workspace_inner::<P, K, KK, LL>(
+        kernel,
+        public_key,
+        external_mu,
+        message,
+        signature,
+        workspace,
+    );
+    workspace.zeroize();
+    result
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn verify_prepared_with_workspace_inner<
+    P: MlDsaParams,
+    K: MlDsaKernel,
+    const KK: usize,
+    const LL: usize,
+>(
+    kernel: &K,
+    public_key: &[u8],
+    external_mu: Option<&[u8; 64]>,
+    message: &[&[u8]],
+    signature: &[u8],
+    workspace: &mut VerifyWorkspace<KK, LL>,
+) -> Result<()> {
     if public_key.len() != P::PUBLIC_KEY_BYTES || signature.len() != signature_bytes::<P>()? {
         return Err(Error::invalid_length(DETAIL_LENGTH));
     }
     let mut rho = [0_u8; 32];
-    let mut t1 = [zero_poly(); MAX_K];
-    pk_decode::<P>(public_key, &mut rho, &mut t1)?;
-    let mut c_tilde = [0_u8; 64];
-    let mut z = [zero_poly(); MAX_L];
-    let mut hint = [zero_poly(); MAX_K];
+    pk_decode::<P>(public_key, &mut rho, workspace.t1.as_mut_slice())?;
     sig_decode::<P>(
         signature,
-        c_tilde.get_mut(..P::C_TILDE_BYTES).unwrap_or_default(),
-        &mut z,
-        &mut hint,
+        workspace
+            .c_tilde
+            .as_mut_slice()
+            .get_mut(..P::C_TILDE_BYTES)
+            .unwrap_or_default(),
+        workspace.z.as_mut_slice(),
+        workspace.hint.as_mut_slice(),
     )?;
     // FIPS 204 Algorithm 3 rejects `||z||_inf >= gamma1 - beta` before any
     // matrix expansion. `sigDecode` only enforces the representable range.
-    if max_norm(&z, P::L) >= P::GAMMA1.wrapping_sub(P::BETA) {
+    if max_norm(workspace.z.as_slice(), P::L) >= P::GAMMA1.wrapping_sub(P::BETA) {
         return Err(Error::authentication_failed(DETAIL_VERIFY));
     }
-    let mut tr = [0_u8; 64];
     if external_mu.is_none() {
         let mut hasher = Shake256::new()?;
         hasher.update(public_key)?;
-        hasher.squeeze(&mut tr)?;
+        hasher.squeeze(workspace.tr.as_mut_array())?;
     }
-    let mut mu = [0_u8; 64];
-    resolve_mu(&tr, external_mu, message, &mut mu)?;
-    let mut c = sample_in_ball(c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(), P::TAU)?;
-    kernel.ntt(&mut c)?;
+    resolve_mu(
+        workspace.tr.as_array(),
+        external_mu,
+        message,
+        workspace.mu.as_mut_array(),
+    )?;
+    *workspace.c.as_mut_array() = sample_in_ball(
+        workspace
+            .c_tilde
+            .as_slice()
+            .get(..P::C_TILDE_BYTES)
+            .unwrap_or_default(),
+        P::TAU,
+    )?;
+    kernel.ntt(workspace.c.as_mut_array())?;
     // `z` and `t1` are transformed in place: their pre-NTT values are no
     // longer needed, so no second vector of each is kept alive.
-    for poly in z.iter_mut().take(P::L) {
+    for poly in workspace.z.as_mut_slice().iter_mut().take(P::L) {
         kernel.ntt(poly)?;
     }
-    for poly in t1.iter_mut().take(P::K) {
+    for poly in workspace.t1.as_mut_slice().iter_mut().take(P::K) {
         for position in 0..N {
             set(
                 poly,
@@ -639,14 +1004,26 @@ fn verify_prepared<P: MlDsaParams, K: MlDsaKernel>(
         }
         kernel.ntt(poly)?;
     }
-    let mut w1 = [zero_poly(); MAX_K];
     // `A` is expanded row by row inside `recompute_w1` instead of being
     // materialized as a full k x l matrix.
-    recompute_w1::<P, K>(kernel, &rho, &c, &z, &t1, &hint, &mut w1)?;
-    check_challenge::<P>(
-        &mu,
-        &w1,
-        c_tilde.get(..P::C_TILDE_BYTES).unwrap_or_default(),
+    recompute_w1::<P, K>(
+        kernel,
+        &rho,
+        workspace.c.as_array(),
+        workspace.z.as_slice(),
+        workspace.t1.as_slice(),
+        workspace.hint.as_slice(),
+        workspace.w1.as_mut_slice(),
+    )?;
+    check_challenge_workspace::<P>(
+        workspace.mu.as_array(),
+        workspace.w1.as_slice(),
+        workspace
+            .c_tilde
+            .as_slice()
+            .get(..P::C_TILDE_BYTES)
+            .unwrap_or_default(),
+        workspace.encoded.as_mut_array(),
     )
 }
 
@@ -691,6 +1068,7 @@ fn add_noise<P: MlDsaParams>(t: &mut [Poly], s2: &[Poly]) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn encode_keypair<P: MlDsaParams, const KK: usize>(
     rho: &[u8; 32],
     key: &[u8; 32],
@@ -699,9 +1077,13 @@ fn encode_keypair<P: MlDsaParams, const KK: usize>(
     s2: &[Poly],
     public_key: &mut [u8],
     secret_key: &mut [u8],
+    t1: &mut ScrubPolys<KK>,
+    t0: &mut ScrubPolys<KK>,
+    tr: &mut ScrubBytes<64>,
 ) -> Result<()> {
-    let mut t1 = ScrubPolys::<KK>::new();
-    let mut t0 = ScrubPolys::<KK>::new();
+    t1.zeroize();
+    t0.zeroize();
+    tr.zeroize();
     for row in 0..P::K {
         let source = t.get_mut(row).ok_or(Error::internal(DETAIL_LENGTH))?;
         poly_canonical(source);
@@ -720,7 +1102,6 @@ fn encode_keypair<P: MlDsaParams, const KK: usize>(
         }
     }
     pk_encode::<P>(rho, t1.as_slice(), public_key)?;
-    let mut tr = ScrubBytes::<64>::new();
     let mut hasher = Shake256::new()?;
     hasher.update(public_key)?;
     hasher.squeeze(tr.as_mut_slice())?;
@@ -932,6 +1313,7 @@ struct SignAttemptWork<const KK: usize, const LL: usize> {
     cs2_all: ScrubPolys<KK>,
     ct0: ScrubPolys<KK>,
     hint: ScrubPolys<KK>,
+    transformed: ScrubPolys<LL>,
 }
 
 impl<const KK: usize, const LL: usize> SignAttemptWork<KK, LL> {
@@ -947,28 +1329,50 @@ impl<const KK: usize, const LL: usize> SignAttemptWork<KK, LL> {
             cs2_all: ScrubPolys::new(),
             ct0: ScrubPolys::new(),
             hint: ScrubPolys::new(),
+            transformed: ScrubPolys::new(),
         }
+    }
+
+    fn zeroize(&mut self) {
+        self.y.zeroize();
+        self.w.zeroize();
+        self.w1.zeroize();
+        self.c_tilde.zeroize();
+        zeroize_volatile_i32(self.c_hat.as_mut_array());
+        self.z.zeroize();
+        self.w0.zeroize();
+        self.cs2_all.zeroize();
+        self.ct0.zeroize();
+        self.hint.zeroize();
+        self.transformed.zeroize();
     }
 }
 
+/// Runs one signing attempt with caller-owned attempt scratch.
+///
+/// The scratch is zeroized at the start of every attempt, which is exactly
+/// the state a fresh zeroed buffer had in the stack-allocated version.
+#[allow(clippy::too_many_arguments)]
 fn sign_attempt<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usize>(
     kernel: &K,
     context: &SignContext<'_>,
     kappa: u16,
     signature: &mut [u8],
+    work: &mut SignAttemptWork<KK, LL>,
 ) -> Result<bool> {
-    let mut work = SignAttemptWork::<KK, LL>::new();
+    work.zeroize();
     let y_out = work
         .y
         .as_mut_slice()
         .get_mut(..P::L)
         .ok_or(Error::internal(DETAIL_LENGTH))?;
     expand_mask(context.rho_pp, kappa, P::GAMMA1, y_out)?;
-    matrix_times_vector::<P, K, LL>(
+    matrix_times_vector::<P, K>(
         kernel,
         context.rho,
         work.y.as_slice(),
         work.w.as_mut_slice(),
+        work.transformed.as_mut_slice(),
     )?;
     high_bits_vector::<P>(work.w.as_slice(), work.w1.as_mut_slice())?;
     sample_challenge::<P, K>(
@@ -1005,7 +1409,7 @@ fn sign_attempt<P: MlDsaParams, K: MlDsaKernel, const KK: usize, const LL: usize
     )? {
         return Ok(false);
     }
-    finish_attempt::<P, KK, LL>(&mut work, signature)
+    finish_attempt::<P, KK, LL>(work, signature)
 }
 
 fn finish_attempt<P: MlDsaParams, const KK: usize, const LL: usize>(
@@ -1084,8 +1488,14 @@ fn recompute_w1<P: MlDsaParams, K: MlDsaKernel>(
     Ok(())
 }
 
-fn check_challenge<P: MlDsaParams>(mu: &[u8; 64], w1: &[Poly], c_tilde: &[u8]) -> Result<()> {
-    let mut encoded = [0_u8; 1024];
+#[allow(clippy::too_many_arguments)]
+fn check_challenge_workspace<P: MlDsaParams>(
+    mu: &[u8; 64],
+    w1: &[Poly],
+    c_tilde: &[u8],
+    encoded: &mut [u8; 1024],
+) -> Result<()> {
+    encoded.fill(0);
     let w1_length = P::K
         .checked_mul(P::W1_BITS)
         .and_then(|value| value.checked_mul(32))

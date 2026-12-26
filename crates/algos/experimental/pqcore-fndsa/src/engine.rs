@@ -482,6 +482,119 @@ pub fn wipe_fp(values: &mut [Fp]) {
     wipe(values);
 }
 
+/// Signs a hashed message, drawing sampler randomness from `reader`, using a caller-owned workspace.
+///
+/// # Errors
+///
+/// Propagates malformed keys or a signing failure.
+pub fn sign_with_reader_with_workspace<const N: usize>(
+    f: &[i8; N],
+    g: &[i8; N],
+    big_f: &[i8; N],
+    big_g: &[i8; N],
+    point: &[u16; N],
+    reader: &mut ShakeReader,
+    logn: u32,
+    ws: &mut crate::sign::SignWorkspace,
+) -> Result<[i16; N]> {
+    let mut signature = [0_i16; N];
+    let result = crate::sign::sign_dyn_with_workspace::<N>(
+        &mut signature,
+        reader,
+        f,
+        g,
+        big_f,
+        big_g,
+        point,
+        logn,
+        ws,
+    );
+    if result.is_err() {
+        // zeroize signature on error
+        for slot in signature.iter_mut() {
+            *slot = 0;
+        }
+        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    }
+    result.map(|()| signature)
+}
+
+/// Signs a message and writes the fixed-length padded signature using a caller-owned workspace.
+///
+/// The workspace is zeroized on entry and on every exit path.
+///
+/// # Errors
+///
+/// Rejects malformed keys, a short output buffer, or a signing failure.
+pub fn sign_padded_with_workspace<
+    const N: usize,
+    const SIG: usize,
+    P: crate::params::FnDsaParams,
+>(
+    secret_key: &[u8],
+    message: &[u8],
+    nonce: &[u8; 40],
+    seed: &[u8; 48],
+    out: &mut [u8],
+    ws: &mut crate::sign::SignWorkspace,
+) -> Result<()> {
+    let logn = P::LOGN;
+    ws.zeroize();
+    if N != P::N || out.len() != SIG {
+        ws.zeroize();
+        return Err(Error::invalid_length(DETAIL_SIGNATURE));
+    }
+    let (f, g, big_f) = decode_secret_key::<N>(secret_key, logn).inspect_err(|e| {
+        ws.zeroize();
+    })?;
+    let big_g = complete_private_key::<N>(&f, &g, &big_f, logn).inspect_err(|e| {
+        ws.zeroize();
+    })?;
+    let mut message_hash = hash_message(nonce, message).inspect_err(|e| {
+        ws.zeroize();
+    })?;
+    let mut point = [0_u16; N];
+    hash_to_point_vartime(&mut message_hash, &mut point).inspect_err(|e| {
+        ws.zeroize();
+    })?;
+    let mut reader = sampler_reader(seed).inspect_err(|e| {
+        ws.zeroize();
+    })?;
+    // The padded format is fixed length: retry with fresh sampler randomness
+    // until the compressed body fits, exactly like the Falcon API.
+    for _ in 0..MAX_PADDED_ATTEMPTS {
+        let signature = match sign_with_reader_with_workspace::<N>(
+            &f,
+            &g,
+            &big_f,
+            &big_g,
+            &point,
+            &mut reader,
+            logn,
+            ws,
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                ws.zeroize();
+                return Err(e);
+            }
+        };
+        if encode_padded_signature::<N>(nonce, &signature, logn, out).is_ok() {
+            ws.zeroize();
+            return Ok(());
+        }
+        // signature not secret but contains signature; zeroize before retry
+        // (workspace already zeroized by sign_dyn_with_workspace)
+    }
+    ws.zeroize();
+    // zeroize output on error
+    for slot in out.iter_mut() {
+        *slot = 0;
+    }
+    core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    Err(Error::internal(DETAIL_SIGNATURE))
+}
+
 /// Signs a message and writes the fixed-length padded signature.
 ///
 /// # Errors
@@ -494,25 +607,11 @@ pub fn sign_padded<const N: usize, const SIG: usize, P: crate::params::FnDsaPara
     seed: &[u8; 48],
     out: &mut [u8],
 ) -> Result<()> {
-    let logn = P::LOGN;
-    if N != P::N || out.len() != SIG {
-        return Err(Error::invalid_length(DETAIL_SIGNATURE));
-    }
-    let (f, g, big_f) = decode_secret_key::<N>(secret_key, logn)?;
-    let big_g = complete_private_key::<N>(&f, &g, &big_f, logn)?;
-    let mut message_hash = hash_message(nonce, message)?;
-    let mut point = [0_u16; N];
-    hash_to_point_vartime(&mut message_hash, &mut point)?;
-    let mut reader = sampler_reader(seed)?;
-    // The padded format is fixed length: retry with fresh sampler randomness
-    // until the compressed body fits, exactly like the Falcon API.
-    for _ in 0..MAX_PADDED_ATTEMPTS {
-        let signature = sign_with_reader::<N>(&f, &g, &big_f, &big_g, &point, &mut reader, logn)?;
-        if encode_padded_signature::<N>(nonce, &signature, logn, out).is_ok() {
-            return Ok(());
-        }
-    }
-    Err(Error::internal(DETAIL_SIGNATURE))
+    let mut ws = crate::sign::SignWorkspace::new();
+    let result =
+        sign_padded_with_workspace::<N, SIG, P>(secret_key, message, nonce, seed, out, &mut ws);
+    ws.zeroize();
+    result
 }
 
 /// Verifies a fixed-length padded signature.

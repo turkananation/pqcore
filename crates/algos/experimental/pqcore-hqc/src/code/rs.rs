@@ -26,20 +26,42 @@ fn evaluate(polynomial: &[u8], degree: usize, point: u8) -> u8 {
 }
 
 /// Reed-Solomon parity register, zeroized on drop.
-struct Parity([u8; MAX_PARITY]);
+pub(crate) struct Parity(pub(crate) [u8; MAX_PARITY]);
+
+impl Parity {
+    pub(crate) fn new() -> Self {
+        Self([0; MAX_PARITY])
+    }
+    pub(crate) fn zeroize(&mut self) {
+        zeroize_volatile(&mut self.0);
+    }
+}
 
 impl Drop for Parity {
     fn drop(&mut self) {
-        zeroize_volatile(&mut self.0);
+        self.zeroize();
     }
 }
 
 /// Systematic shortened Reed-Solomon encoding with an LFSR.
 pub(crate) fn encode(shape: Shape, codeword: &mut [u8], message: &[u8]) -> Result<()> {
+    let mut register = Parity::new();
+    let r = encode_with_work(shape, codeword, message, &mut register);
+    register.zeroize();
+    r
+}
+
+/// Systematic shortened Reed-Solomon encoding with a caller-owned parity register.
+pub(crate) fn encode_with_work(
+    shape: Shape,
+    codeword: &mut [u8],
+    message: &[u8],
+    register: &mut Parity,
+) -> Result<()> {
+    register.zeroize();
     if codeword.len() != shape.n1 || message.len() != shape.k1 {
         return Err(length_error());
     }
-    let mut register = Parity([0; MAX_PARITY]);
     for index in 0..shape.k1 {
         let position = shape.k1.wrapping_sub(1).wrapping_sub(index);
         let message_byte = message.get(position).copied().ok_or_else(length_error)?;
@@ -222,7 +244,7 @@ fn error_positions(shape: Shape, positions: &mut [u8], sigma: &[u8]) -> Result<(
 }
 
 /// Reed-Solomon decoding workspace, zeroized on drop.
-struct DecodeWork {
+pub(crate) struct DecodeWork {
     syndromes: [u8; MAX_PARITY],
     sigma: [u8; MAX_T1 + 1],
     positions: [u8; MAX_K_BYTES],
@@ -232,7 +254,7 @@ struct DecodeWork {
 
 impl DecodeWork {
     /// Creates the zeroed workspace.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             syndromes: [0; MAX_PARITY],
             sigma: [0; MAX_T1 + 1],
@@ -241,15 +263,38 @@ impl DecodeWork {
             odd: [0; MAX_T1 + 1],
         }
     }
-}
-
-impl Drop for DecodeWork {
-    fn drop(&mut self) {
+    /// Volatile-zeroizes all fields.
+    pub(crate) fn zeroize(&mut self) {
         zeroize_volatile(&mut self.syndromes);
         zeroize_volatile(&mut self.sigma);
         zeroize_volatile(&mut self.positions);
         zeroize_volatile(&mut self.evaluator);
         zeroize_volatile(&mut self.odd);
+    }
+}
+
+impl Drop for DecodeWork {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+/// Combined RS workspace (parity + decode scratch) for caller-owned allocation.
+pub(crate) struct RsWork {
+    pub(crate) parity: Parity,
+    pub(crate) decode: DecodeWork,
+}
+
+impl RsWork {
+    pub(crate) fn new() -> Self {
+        Self {
+            parity: Parity::new(),
+            decode: DecodeWork::new(),
+        }
+    }
+    pub(crate) fn zeroize(&mut self) {
+        self.parity.zeroize();
+        self.decode.zeroize();
     }
 }
 
@@ -313,10 +358,25 @@ pub(crate) fn decode<K: HqcKernel>(
     message: &mut [u8],
     received: &[u8],
 ) -> Result<()> {
+    let mut work = DecodeWork::new();
+    let r = decode_with_work(kernel, shape, message, received, &mut work);
+    work.zeroize();
+    r
+}
+
+/// Decodes a shortened Reed-Solomon word using caller-owned scratch.
+pub(crate) fn decode_with_work<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    message: &mut [u8],
+    received: &[u8],
+    work: &mut DecodeWork,
+) -> Result<()> {
+    work.zeroize();
     if received.len() != shape.n1 || message.len() != shape.k1 {
+        work.zeroize();
         return Err(length_error());
     }
-    let mut work = DecodeWork::new();
     let syndrome_length = shape.t1.checked_mul(2).ok_or_else(length_error)?;
     let target = work
         .syndromes
@@ -329,7 +389,7 @@ pub(crate) fn decode<K: HqcKernel>(
         .get_mut(..shape.k1)
         .ok_or_else(length_error)?;
     error_positions(shape, position_target, &work.sigma)?;
-    correct_errors(shape, message, received, &mut work)
+    correct_errors(shape, message, received, work)
 }
 
 #[cfg(test)]

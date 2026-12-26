@@ -11,7 +11,7 @@ use pqcore_secret::zeroize_volatile_u64;
 use pqcore_types::{Error, Result};
 
 use crate::gf256;
-use crate::mul::{MulWork, vect_mul};
+use crate::mul::{MulScratch, MulWork, vect_mul, vect_mul_with_scratch};
 use crate::params::{Hqc128, Hqc192, Hqc256, HqcParams};
 use crate::poly::truncate_bits;
 
@@ -95,6 +95,20 @@ pub trait HqcKernel {
     ///
     /// [`ErrorCode::InvalidLength`]: pqcore_types::error::ErrorCode::InvalidLength
     fn rs_syndromes(&self, received: &[u8], syndromes: &mut [u8], t1: usize) -> Result<()>;
+
+    /// Multiplies two `n`-bit polynomials modulo `X^n - 1` using caller-owned scratch.
+    ///
+    /// Default implementation ignores `scratch` and calls [`Self::mul`].
+    fn mul_with_work(
+        &self,
+        n: usize,
+        out: &mut [u8],
+        left: &[u8],
+        right: &[u8],
+        _scratch: &mut MulScratch,
+    ) -> Result<()> {
+        self.mul(n, out, left, right)
+    }
 }
 
 /// Scalar portable implementation of [`HqcKernel`].
@@ -239,6 +253,37 @@ impl HqcKernel for PortableHqcKernel {
         } else {
             Err(length_error())
         }
+    }
+
+    fn mul_with_work(
+        &self,
+        n: usize,
+        out: &mut [u8],
+        left: &[u8],
+        right: &[u8],
+        scratch: &mut MulScratch,
+    ) -> Result<()> {
+        let words = n.div_ceil(64);
+        if words > crate::mul::MAX_MUL_WORDS {
+            return Err(length_error());
+        }
+        scratch.zeroize();
+        {
+            let left_words = scratch.left.get_mut(..words).ok_or_else(length_error)?;
+            to_words(n, left, left_words)?;
+        }
+        {
+            let right_words = scratch.right.get_mut(..words).ok_or_else(length_error)?;
+            to_words(n, right, right_words)?;
+        }
+        {
+            let left_words = scratch.left.get(..words).ok_or_else(length_error)?;
+            let right_words = scratch.right.get(..words).ok_or_else(length_error)?;
+            let product = scratch.product.get_mut(..words).ok_or_else(length_error)?;
+            vect_mul_with_scratch(n, product, left_words, right_words, &mut scratch.work)?;
+        }
+        let product = scratch.product.get(..words).ok_or_else(length_error)?;
+        from_words(n, product, out)
     }
 
     fn mul_truncate(

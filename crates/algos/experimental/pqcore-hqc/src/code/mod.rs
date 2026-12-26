@@ -10,22 +10,66 @@ use crate::kernel::HqcKernel;
 use crate::params::{MAX_N1, Shape};
 
 /// Intermediate Reed-Solomon symbol buffer, zeroized on drop.
-struct Intermediate([u8; MAX_N1]);
+pub(crate) struct Intermediate(pub(crate) [u8; MAX_N1]);
+
+impl Intermediate {
+    /// Creates a zeroed workspace.
+    pub(crate) fn new() -> Self {
+        Self([0; MAX_N1])
+    }
+    /// Volatile-zeroizes all scratch.
+    pub(crate) fn zeroize(&mut self) {
+        zeroize_volatile(&mut self.0);
+    }
+}
 
 impl Drop for Intermediate {
     fn drop(&mut self) {
-        zeroize_volatile(&mut self.0);
+        self.zeroize();
+    }
+}
+
+/// Caller-owned workspace for HQC concatenated code encode/decode.
+pub struct CodeWork {
+    pub(crate) intermediate: Intermediate,
+    pub(crate) rs: rs::RsWork,
+}
+
+impl CodeWork {
+    pub(crate) fn new() -> Self {
+        Self {
+            intermediate: Intermediate::new(),
+            rs: rs::RsWork::new(),
+        }
+    }
+    pub(crate) fn zeroize(&mut self) {
+        self.intermediate.zeroize();
+        self.rs.zeroize();
     }
 }
 
 /// Encodes a message with the concatenated code.
 pub(crate) fn encode(shape: Shape, codeword: &mut [u8], message: &[u8]) -> Result<()> {
-    let mut intermediate = Intermediate([0; MAX_N1]);
-    let symbols = intermediate
+    let mut work = CodeWork::new();
+    let r = encode_with_work(shape, codeword, message, &mut work);
+    work.zeroize();
+    r
+}
+
+/// Encodes a message with the concatenated code using caller-owned scratch.
+pub(crate) fn encode_with_work(
+    shape: Shape,
+    codeword: &mut [u8],
+    message: &[u8],
+    work: &mut CodeWork,
+) -> Result<()> {
+    work.zeroize();
+    let symbols = work
+        .intermediate
         .0
         .get_mut(..shape.n1)
         .ok_or_else(crate::poly::shape_error)?;
-    rs::encode(shape, symbols, message)?;
+    rs::encode_with_work(shape, symbols, message, &mut work.rs.parity)?;
     rm::duplicated_encode(shape, codeword, symbols)
 }
 
@@ -36,13 +80,28 @@ pub(crate) fn decode<K: HqcKernel>(
     message: &mut [u8],
     codeword: &[u8],
 ) -> Result<()> {
-    let mut intermediate = Intermediate([0; MAX_N1]);
-    let symbols = intermediate
+    let mut work = CodeWork::new();
+    let r = decode_with_work(kernel, shape, message, codeword, &mut work);
+    work.zeroize();
+    r
+}
+
+/// Decodes a codeword with the concatenated code (best effort) using caller-owned scratch.
+pub(crate) fn decode_with_work<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    message: &mut [u8],
+    codeword: &[u8],
+    work: &mut CodeWork,
+) -> Result<()> {
+    work.zeroize();
+    let symbols = work
+        .intermediate
         .0
         .get_mut(..shape.n1)
         .ok_or_else(crate::poly::shape_error)?;
     rm::duplicated_decode(kernel, shape, symbols, codeword)?;
-    rs::decode(kernel, shape, message, symbols)
+    rs::decode_with_work(kernel, shape, message, symbols, &mut work.rs.decode)
 }
 
 #[cfg(test)]

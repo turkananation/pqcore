@@ -3831,3 +3831,36 @@ mod tests {
         assert_eq!(poly_small_sqnorm(&f), 14);
     }
 }
+
+/// Caller-owned workspace for FN-DSA key generation (compatibility shim).
+/// The current keygen path does not use this workspace; it is accepted to
+/// preserve the workspace API while the stack-reduction refactor is stabilized.
+pub struct KeygenWorkspace {
+    _unused: [u8; 0],
+}
+
+impl KeygenWorkspace {
+    /// Creates a zeroed workspace.
+    pub const fn new() -> Self {
+        Self { _unused: [] }
+    }
+    /// Volatile-zeroizes (no-op for empty workspace).
+    pub fn zeroize(&mut self) {
+        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Generates a key pair using the (currently stack-allocating) keygen path.
+/// The workspace parameter is accepted for API compatibility.
+///
+/// # Errors
+///
+/// Propagates key-generation failures or a rejected key.
+pub fn keygen_with_workspace<const LOGN: u32, P: FnDsaParams>(
+    seed: &[u8; 48],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+    _ws: &mut KeygenWorkspace,
+) -> Result<()> {
+    keygen::<LOGN, P>(seed, public_key, secret_key)
+}

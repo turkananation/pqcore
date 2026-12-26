@@ -371,6 +371,25 @@ macro_rules! mldsa_level {
                 }
             }
 
+            /// Workspace-backed key generation from a 32-byte seed.
+            ///
+            /// The workspace is zeroized on entry and on every exit path.
+            pub fn keygen_with_kernel_workspace<K: MlDsaKernel>(
+                kernel: &K,
+                xi: &[u8; 32],
+                public_key: &mut [u8; $pk],
+                secret_key: &mut [u8; $sk],
+                workspace: &mut crate::engine::KeygenWorkspace<$k, $l>,
+            ) -> Result<()> {
+                engine::keygen_with_kernel_workspace::<Self, K, $k, $l>(
+                    kernel,
+                    xi,
+                    public_key.as_mut_slice(),
+                    secret_key.as_mut_slice(),
+                    workspace,
+                )
+            }
+
             /// Signs `M'` directly (Algorithm 7).
             ///
             /// # Errors
@@ -491,6 +510,37 @@ macro_rules! mldsa_level {
                     pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
                 }
                 result
+            }
+
+            /// Signs a message with a caller-owned workspace.
+            ///
+            /// This is the low-stack entry point for embedded callers: the
+            /// expanded secret key and per-attempt intermediates live in
+            /// `workspace`, not on the stack. The workspace is zeroized on
+            /// entry and on every exit path.
+            ///
+            /// # Errors
+            ///
+            /// Rejects a context longer than 255 bytes and propagates failures.
+            pub fn sign_with_kernel_workspace<K: MlDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                rnd: &[u8; 32],
+                signature: &mut [u8],
+                workspace: &mut crate::engine::SignWorkspace<$k, $l>,
+            ) -> Result<()> {
+                let (prefix, _) = context_prefix(context, 0)?;
+                engine::sign_prepared_with_workspace::<Self, K, $k, $l>(
+                    kernel,
+                    secret_key.as_secret_slice(),
+                    None,
+                    &[&prefix, context, message],
+                    rnd,
+                    signature,
+                    workspace,
+                )
             }
 
             /// Signs a pre-hashed message (HashML-DSA, Algorithm 4).
@@ -636,6 +686,37 @@ macro_rules! mldsa_level {
                     public_key.as_bytes(),
                     &[&prefix, context, message],
                     signature.as_bytes(),
+                )
+            }
+
+            /// Workspace-backed verification of a message with a context string.
+            ///
+            /// This is the low-stack entry point for embedded callers: the
+            /// decoded public-key/signature vectors and `w1` live in
+            /// `workspace`, not on the stack. The workspace is zeroized on
+            /// entry and on every exit path.
+            ///
+            /// # Errors
+            ///
+            /// Rejects a long context, returns [`ErrorCode::AuthenticationFailed`]
+            /// for an invalid signature, and propagates malformed encodings.
+            ///
+            /// [`ErrorCode::AuthenticationFailed`]: pqcore_types::error::ErrorCode::AuthenticationFailed
+            pub fn verify_with_kernel_workspace<K: MlDsaKernel>(
+                kernel: &K,
+                public_key: &PublicKey<$pk>,
+                message: &[u8],
+                context: &[u8],
+                signature: &SignatureBytes<$sig>,
+                workspace: &mut crate::engine::VerifyWorkspace<$k, $l>,
+            ) -> Result<()> {
+                let (prefix, _) = context_prefix(context, 0)?;
+                engine::verify_with_kernel_workspace::<Self, K, $k, $l>(
+                    kernel,
+                    public_key.as_bytes(),
+                    &[&prefix, context, message],
+                    signature.as_bytes(),
+                    workspace,
                 )
             }
 

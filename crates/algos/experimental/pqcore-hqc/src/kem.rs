@@ -33,9 +33,175 @@ fn seed_reader(shape: Shape, seed: &[u8]) -> Result<ShakeReader> {
 }
 
 /// Derives the PKE seed from the KEM seed.
-fn derive_pke_seed(shape: Shape, seed: &[u8; SEED_BYTES], out: &mut [u8]) -> Result<()> {
+fn derive_pke_seed(shape: Shape, seed: &[u8], out: &mut [u8]) -> Result<()> {
     let mut reader = seed_reader(shape, seed)?;
     reader.squeeze(out)
+}
+
+/// Caller-owned workspace for HQC-KEM key generation.
+pub struct KemKeygenWorkspace {
+    pke: pke::PkeKeygenWorkspace,
+    mul: crate::mul::MulScratch,
+}
+
+impl KemKeygenWorkspace {
+    /// Creates a zeroed workspace.
+    pub fn new() -> Self {
+        Self {
+            pke: pke::PkeKeygenWorkspace::new(),
+            mul: crate::mul::MulScratch::new(),
+        }
+    }
+    /// Volatile-zeroizes all secret/large buffers.
+    pub fn zeroize(&mut self) {
+        self.pke.zeroize();
+        self.mul.zeroize();
+    }
+}
+
+impl Default for KemKeygenWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Caller-owned workspace for HQC-KEM encapsulation.
+pub struct KemEncapsWorkspace {
+    pke: pke::PkeEncryptWorkspace,
+    mul: crate::mul::MulScratch,
+    code: crate::code::CodeWork,
+}
+
+impl KemEncapsWorkspace {
+    /// Creates a zeroed workspace.
+    pub fn new() -> Self {
+        Self {
+            pke: pke::PkeEncryptWorkspace::new(),
+            mul: crate::mul::MulScratch::new(),
+            code: crate::code::CodeWork::new(),
+        }
+    }
+    /// Volatile-zeroizes all secret/large buffers.
+    pub fn zeroize(&mut self) {
+        self.pke.zeroize();
+        self.mul.zeroize();
+        self.code.zeroize();
+    }
+}
+
+impl Default for KemEncapsWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Caller-owned workspace for HQC-KEM decapsulation.
+pub struct KemDecapsWorkspace {
+    seed_pke: SecretBytes<SEED_BYTES>,
+    sigma: SecretBytes<MAX_K_BYTES>,
+    ek: SecretBytes<MAX_PK_BYTES>,
+    pke_dk: SecretBytes<SEED_BYTES>,
+    message: SecretBytes<MAX_K_BYTES>,
+    k_theta: SecretBytes<64>,
+    theta: SecretBytes<SEED_BYTES>,
+    rejection: SecretBytes<32>,
+    u_prime: SecretBytes<MAX_VEC_BYTES>,
+    v_prime: SecretBytes<MAX_N1N2_BYTES>,
+    pke_keygen: pke::PkeKeygenWorkspace,
+    pke_decrypt: pke::PkeDecryptWorkspace,
+    pke_encrypt: pke::PkeEncryptWorkspace,
+    mul: crate::mul::MulScratch,
+    code: crate::code::CodeWork,
+}
+
+impl KemDecapsWorkspace {
+    /// Creates a zeroed workspace.
+    pub fn new() -> Self {
+        Self {
+            seed_pke: SecretBytes::zeroed(),
+            sigma: SecretBytes::zeroed(),
+            ek: SecretBytes::zeroed(),
+            pke_dk: SecretBytes::zeroed(),
+            message: SecretBytes::zeroed(),
+            k_theta: SecretBytes::zeroed(),
+            theta: SecretBytes::zeroed(),
+            rejection: SecretBytes::zeroed(),
+            u_prime: SecretBytes::zeroed(),
+            v_prime: SecretBytes::zeroed(),
+            pke_keygen: pke::PkeKeygenWorkspace::new(),
+            pke_decrypt: pke::PkeDecryptWorkspace::new(),
+            pke_encrypt: pke::PkeEncryptWorkspace::new(),
+            mul: crate::mul::MulScratch::new(),
+            code: crate::code::CodeWork::new(),
+        }
+    }
+    /// Volatile-zeroizes all secret/large buffers.
+    pub fn zeroize(&mut self) {
+        pqcore_secret::zeroize_volatile(self.seed_pke.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.sigma.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.ek.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.pke_dk.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.message.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.k_theta.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.theta.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.rejection.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.u_prime.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.v_prime.as_mut_secret_slice());
+        self.pke_keygen.zeroize();
+        self.pke_decrypt.zeroize();
+        self.pke_encrypt.zeroize();
+        self.mul.zeroize();
+        self.code.zeroize();
+    }
+}
+
+impl Default for KemDecapsWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Deterministic HQC-KEM key generation.
+pub(crate) fn keygen_derand_with_workspace<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    seed: &[u8; SEED_BYTES],
+    ek: &mut [u8],
+    dk: &mut [u8; SEED_BYTES],
+    ws: &mut KemKeygenWorkspace,
+) -> Result<()> {
+    ws.zeroize();
+    let result = (|| {
+        if ek.len() != shape.pk_bytes || shape.sk_bytes != SEED_BYTES {
+            return Err(length_error());
+        }
+        let mut seed_pke = SecretBytes::<SEED_BYTES>::zeroed();
+        derive_pke_seed(shape, seed, seed_pke.as_mut_secret_slice())?;
+        let mut pke_dk = SecretBytes::<SEED_BYTES>::zeroed();
+        let pke_seed: &[u8; SEED_BYTES] = seed_pke
+            .as_secret_slice()
+            .try_into()
+            .map_err(|_| length_error())?;
+        let pke_secret: &mut [u8; SEED_BYTES] = pke_dk
+            .as_mut_secret_slice()
+            .try_into()
+            .map_err(|_| length_error())?;
+        pke::keygen_with_workspace(
+            kernel,
+            shape,
+            pke_seed,
+            ek,
+            pke_secret,
+            &mut ws.pke,
+            &mut ws.mul,
+        )?;
+        for (slot, value) in dk.iter_mut().zip(seed.iter()) {
+            *slot = *value;
+        }
+        Ok(())
+    })();
+    ws.zeroize();
+    result
 }
 
 /// Deterministic HQC-KEM key generation.
@@ -46,25 +212,77 @@ pub(crate) fn keygen_derand<K: HqcKernel>(
     ek: &mut [u8],
     dk: &mut [u8; SEED_BYTES],
 ) -> Result<()> {
-    if ek.len() != shape.pk_bytes || shape.sk_bytes != SEED_BYTES {
-        return Err(length_error());
-    }
-    let mut seed_pke = SecretBytes::<SEED_BYTES>::zeroed();
-    derive_pke_seed(shape, seed, seed_pke.as_mut_secret_slice())?;
-    let mut pke_dk = SecretBytes::<SEED_BYTES>::zeroed();
-    let pke_seed: &[u8; SEED_BYTES] = seed_pke
-        .as_secret_slice()
-        .try_into()
-        .map_err(|_| length_error())?;
-    let pke_secret: &mut [u8; SEED_BYTES] = pke_dk
-        .as_mut_secret_slice()
-        .try_into()
-        .map_err(|_| length_error())?;
-    pke::keygen(kernel, shape, pke_seed, ek, pke_secret)?;
-    for (slot, value) in dk.iter_mut().zip(seed.iter()) {
-        *slot = *value;
-    }
-    Ok(())
+    let mut ws = KemKeygenWorkspace::new();
+    let r = keygen_derand_with_workspace(kernel, shape, seed, ek, dk, &mut ws);
+    ws.zeroize();
+    r
+}
+
+/// Deterministic encapsulation from a caller-supplied message and salt.
+pub(crate) fn encaps_derand_with_workspace<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    ek: &[u8],
+    message: &[u8],
+    salt: &[u8; SALT_BYTES],
+    ct: &mut [u8],
+    ss: &mut [u8; 32],
+    ws: &mut KemEncapsWorkspace,
+) -> Result<()> {
+    ws.zeroize();
+    let result = (|| {
+        if ek.len() != shape.pk_bytes
+            || ct.len() != shape.ct_bytes
+            || message.len() != shape.k_bytes
+        {
+            return Err(length_error());
+        }
+        let mut hash_ek = [0_u8; 32];
+        hash::hash_h(&[ek], &mut hash_ek)?;
+        let mut k_theta = SecretBytes::<64>::zeroed();
+        let digest: &mut [u8; 64] = k_theta
+            .as_mut_secret_slice()
+            .try_into()
+            .map_err(|_| length_error())?;
+        hash::hash_g(&[&hash_ek, message, salt], digest)?;
+        let mut theta = SecretBytes::<SEED_BYTES>::zeroed();
+        let theta_source = k_theta
+            .as_secret_slice()
+            .get(SEED_BYTES..)
+            .ok_or_else(length_error)?;
+        poly::copy_into(theta.as_mut_secret_slice(), theta_source)?;
+        let theta_ref: &[u8; SEED_BYTES] = theta
+            .as_secret_slice()
+            .try_into()
+            .map_err(|_| length_error())?;
+        let vec_bytes = shape.n.div_ceil(8);
+        let (u, rest) = ct
+            .split_at_mut_checked(vec_bytes)
+            .ok_or_else(length_error)?;
+        let (v, salt_target) = rest
+            .split_at_mut_checked(shape.n1n2_bytes)
+            .ok_or_else(length_error)?;
+        pke::encrypt_with_workspace(
+            kernel,
+            shape,
+            ek,
+            message,
+            theta_ref,
+            u,
+            v,
+            &mut ws.pke,
+            &mut ws.mul,
+            &mut ws.code,
+        )?;
+        poly::copy_into(salt_target, salt)?;
+        let key_source = k_theta
+            .as_secret_slice()
+            .get(..SEED_BYTES)
+            .ok_or_else(length_error)?;
+        poly::copy_into(ss, key_source)
+    })();
+    ws.zeroize();
+    result
 }
 
 /// Deterministic encapsulation from a caller-supplied message and salt.
@@ -77,41 +295,10 @@ pub(crate) fn encaps_derand<K: HqcKernel>(
     ct: &mut [u8],
     ss: &mut [u8; 32],
 ) -> Result<()> {
-    if ek.len() != shape.pk_bytes || ct.len() != shape.ct_bytes || message.len() != shape.k_bytes {
-        return Err(length_error());
-    }
-    let mut hash_ek = [0_u8; 32];
-    hash::hash_h(&[ek], &mut hash_ek)?;
-    let mut k_theta = SecretBytes::<64>::zeroed();
-    let digest: &mut [u8; 64] = k_theta
-        .as_mut_secret_slice()
-        .try_into()
-        .map_err(|_| length_error())?;
-    hash::hash_g(&[&hash_ek, message, salt], digest)?;
-    let mut theta = SecretBytes::<SEED_BYTES>::zeroed();
-    let theta_source = k_theta
-        .as_secret_slice()
-        .get(SEED_BYTES..)
-        .ok_or_else(length_error)?;
-    poly::copy_into(theta.as_mut_secret_slice(), theta_source)?;
-    let theta_ref: &[u8; SEED_BYTES] = theta
-        .as_secret_slice()
-        .try_into()
-        .map_err(|_| length_error())?;
-    let vec_bytes = shape.n.div_ceil(8);
-    let (u, rest) = ct
-        .split_at_mut_checked(vec_bytes)
-        .ok_or_else(length_error)?;
-    let (v, salt_target) = rest
-        .split_at_mut_checked(shape.n1n2_bytes)
-        .ok_or_else(length_error)?;
-    pke::encrypt(kernel, shape, ek, message, theta_ref, u, v)?;
-    poly::copy_into(salt_target, salt)?;
-    let key_source = k_theta
-        .as_secret_slice()
-        .get(..SEED_BYTES)
-        .ok_or_else(length_error)?;
-    poly::copy_into(ss, key_source)
+    let mut ws = KemEncapsWorkspace::new();
+    let r = encaps_derand_with_workspace(kernel, shape, ek, message, salt, ct, ss, &mut ws);
+    ws.zeroize();
+    r
 }
 
 /// Parsed KEM ciphertext parts.
@@ -135,7 +322,6 @@ fn parse_ciphertext(shape: Shape, ct: &[u8]) -> Result<CiphertextParts<'_>> {
     Ok(CiphertextParts { u, v, salt })
 }
 
-/// Re-derives the PKE key pair and `sigma` from the KEM seed.
 fn expand_decapsulation_key(
     shape: Shape,
     dk: &[u8; SEED_BYTES],
@@ -148,145 +334,137 @@ fn expand_decapsulation_key(
     reader.squeeze(target)
 }
 
-/// Working state of one decapsulation, zeroized through [`SecretBytes`].
-struct DecapsState {
-    seed_pke: SecretBytes<SEED_BYTES>,
-    sigma: SecretBytes<MAX_K_BYTES>,
-    ek: SecretBytes<MAX_PK_BYTES>,
-    pke_dk: SecretBytes<SEED_BYTES>,
-    message: SecretBytes<MAX_K_BYTES>,
-    k_theta: SecretBytes<64>,
-    theta: SecretBytes<SEED_BYTES>,
-    rejection: SecretBytes<32>,
-    u_prime: SecretBytes<MAX_VEC_BYTES>,
-    v_prime: SecretBytes<MAX_N1N2_BYTES>,
-}
-
-impl DecapsState {
-    /// Creates the zeroed state.
-    fn new() -> Self {
-        Self {
-            seed_pke: SecretBytes::zeroed(),
-            sigma: SecretBytes::zeroed(),
-            ek: SecretBytes::zeroed(),
-            pke_dk: SecretBytes::zeroed(),
-            message: SecretBytes::zeroed(),
-            k_theta: SecretBytes::zeroed(),
-            theta: SecretBytes::zeroed(),
-            rejection: SecretBytes::zeroed(),
-            u_prime: SecretBytes::zeroed(),
-            v_prime: SecretBytes::zeroed(),
-        }
-    }
-}
-
-/// Expands the seed and regenerates the PKE key pair.
 fn decaps_keypair<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
     dk: &[u8; SEED_BYTES],
-    state: &mut DecapsState,
+    ws: &mut KemDecapsWorkspace,
 ) -> Result<()> {
     expand_decapsulation_key(
         shape,
         dk,
-        state.seed_pke.as_mut_secret_slice(),
-        state.sigma.as_mut_secret_slice(),
+        ws.seed_pke.as_mut_secret_slice(),
+        ws.sigma.as_mut_secret_slice(),
     )?;
-    let pke_seed: &[u8; SEED_BYTES] = state
+    let pke_seed: &[u8; SEED_BYTES] = ws
         .seed_pke
         .as_secret_slice()
         .try_into()
         .map_err(|_| length_error())?;
-    let pke_secret: &mut [u8; SEED_BYTES] = state
+    let pke_secret: &mut [u8; SEED_BYTES] = ws
         .pke_dk
         .as_mut_secret_slice()
         .try_into()
         .map_err(|_| length_error())?;
-    let ek_slice = state
+    let ek_slice = ws
         .ek
         .as_mut_secret_slice()
         .get_mut(..shape.pk_bytes)
         .ok_or_else(length_error)?;
-    pke::keygen(kernel, shape, pke_seed, ek_slice, pke_secret)
+    pke::keygen_with_workspace(
+        kernel,
+        shape,
+        pke_seed,
+        ek_slice,
+        pke_secret,
+        &mut ws.pke_keygen,
+        &mut ws.mul,
+    )
 }
 
-/// Decrypts the PKE ciphertext into the candidate message.
 fn decaps_decrypt<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
     parts: &CiphertextParts<'_>,
-    state: &mut DecapsState,
+    ws: &mut KemDecapsWorkspace,
 ) -> Result<()> {
-    let pke_secret: &[u8; SEED_BYTES] = state
+    let pke_secret: &[u8; SEED_BYTES] = ws
         .pke_dk
         .as_secret_slice()
         .try_into()
         .map_err(|_| length_error())?;
-    let message = state
+    let message = ws
         .message
         .as_mut_secret_slice()
         .get_mut(..shape.k_bytes)
         .ok_or_else(length_error)?;
-    pke::decrypt(kernel, shape, pke_secret, parts.u, parts.v, message)
+    pke::decrypt_with_workspace(
+        kernel,
+        shape,
+        pke_secret,
+        parts.u,
+        parts.v,
+        message,
+        &mut ws.pke_decrypt,
+        &mut ws.mul,
+        &mut ws.code,
+    )
 }
 
-/// Recomputes `K_prime || theta_prime`, the ciphertext, and the rejection key.
 fn decaps_recompute<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
     parts: &CiphertextParts<'_>,
-    state: &mut DecapsState,
+    ws: &mut KemDecapsWorkspace,
 ) -> Result<()> {
     let mut hash_ek = [0_u8; 32];
-    let ek_public = state
+    let ek_public = ws
         .ek
         .as_secret_slice()
         .get(..shape.pk_bytes)
         .ok_or_else(length_error)?;
     hash::hash_h(&[ek_public], &mut hash_ek)?;
-    let message = state
+    let message = ws
         .message
         .as_secret_slice()
         .get(..shape.k_bytes)
         .ok_or_else(length_error)?;
-    let digest: &mut [u8; 64] = state
+    let digest: &mut [u8; 64] = ws
         .k_theta
         .as_mut_secret_slice()
         .try_into()
         .map_err(|_| length_error())?;
     hash::hash_g(&[&hash_ek, message, parts.salt], digest)?;
-    let theta_source = state
+    let theta_source = ws
         .k_theta
         .as_secret_slice()
         .get(SEED_BYTES..)
         .ok_or_else(length_error)?;
-    poly::copy_into(state.theta.as_mut_secret_slice(), theta_source)?;
-    let theta_ref: &[u8; SEED_BYTES] = state
+    poly::copy_into(ws.theta.as_mut_secret_slice(), theta_source)?;
+    let theta_ref: &[u8; SEED_BYTES] = ws
         .theta
         .as_secret_slice()
         .try_into()
         .map_err(|_| length_error())?;
     let vec_bytes = shape.n.div_ceil(8);
-    let u_target = state
+    let u_target = ws
         .u_prime
         .as_mut_secret_slice()
         .get_mut(..vec_bytes)
         .ok_or_else(length_error)?;
-    let v_target = state
+    let v_target = ws
         .v_prime
         .as_mut_secret_slice()
         .get_mut(..shape.n1n2_bytes)
         .ok_or_else(length_error)?;
-    pke::encrypt(
-        kernel, shape, ek_public, message, theta_ref, u_target, v_target,
+    pke::encrypt_with_workspace(
+        kernel,
+        shape,
+        ek_public,
+        message,
+        theta_ref,
+        u_target,
+        v_target,
+        &mut ws.pke_encrypt,
+        &mut ws.mul,
+        &mut ws.code,
     )?;
-    let sigma = state
+    let sigma = ws
         .sigma
         .as_secret_slice()
         .get(..shape.k_bytes)
         .ok_or_else(length_error)?;
-    let rejection: &mut [u8; 32] = state
+    let rejection: &mut [u8; 32] = ws
         .rejection
         .as_mut_secret_slice()
         .try_into()
@@ -294,19 +472,18 @@ fn decaps_recompute<K: HqcKernel>(
     hash::hash_j(&[&hash_ek, sigma, parts.u, parts.v, parts.salt], rejection)
 }
 
-/// Selects the candidate key or the rejection key without branching.
 fn decaps_select(
     shape: Shape,
     parts: &CiphertextParts<'_>,
-    state: &DecapsState,
+    ws: &KemDecapsWorkspace,
     ss: &mut [u8; 32],
 ) -> Result<()> {
-    let candidate_u = state
+    let candidate_u = ws
         .u_prime
         .as_secret_slice()
         .get(..shape.n.div_ceil(8))
         .ok_or_else(length_error)?;
-    let candidate_v = state
+    let candidate_v = ws
         .v_prime
         .as_secret_slice()
         .get(..shape.n1n2_bytes)
@@ -315,12 +492,36 @@ fn decaps_select(
     let mask = eq_mask_u8(mismatch, 0);
     for ((slot, candidate), rejected) in ss
         .iter_mut()
-        .zip(state.k_theta.as_secret_slice().iter())
-        .zip(state.rejection.as_secret_slice().iter())
+        .zip(ws.k_theta.as_secret_slice().iter())
+        .zip(ws.rejection.as_secret_slice().iter())
     {
         *slot = select_u8(mask, *candidate, *rejected);
     }
     Ok(())
+}
+
+/// Decapsulates `ct` with implicit rejection using a caller-owned workspace.
+pub(crate) fn decaps_with_workspace<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    dk: &[u8; SEED_BYTES],
+    ct: &[u8],
+    ss: &mut [u8; 32],
+    ws: &mut KemDecapsWorkspace,
+) -> Result<()> {
+    ws.zeroize();
+    let result = (|| {
+        if shape.sk_bytes != SEED_BYTES {
+            return Err(length_error());
+        }
+        let parts = parse_ciphertext(shape, ct)?;
+        decaps_keypair(kernel, shape, dk, ws)?;
+        decaps_decrypt(kernel, shape, &parts, ws)?;
+        decaps_recompute(kernel, shape, &parts, ws)?;
+        decaps_select(shape, &parts, ws, ss)
+    })();
+    ws.zeroize();
+    result
 }
 
 /// Decapsulates `ct` with implicit rejection.
@@ -331,13 +532,8 @@ pub(crate) fn decaps<K: HqcKernel>(
     ct: &[u8],
     ss: &mut [u8; 32],
 ) -> Result<()> {
-    if shape.sk_bytes != SEED_BYTES {
-        return Err(length_error());
-    }
-    let parts = parse_ciphertext(shape, ct)?;
-    let mut state = DecapsState::new();
-    decaps_keypair(kernel, shape, dk, &mut state)?;
-    decaps_decrypt(kernel, shape, &parts, &mut state)?;
-    decaps_recompute(kernel, shape, &parts, &mut state)?;
-    decaps_select(shape, &parts, &state, ss)
+    let mut ws = KemDecapsWorkspace::new();
+    let r = decaps_with_workspace(kernel, shape, dk, ct, ss, &mut ws);
+    ws.zeroize();
+    r
 }

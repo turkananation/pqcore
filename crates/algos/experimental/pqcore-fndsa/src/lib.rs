@@ -433,6 +433,115 @@ macro_rules! fndsa_level {
 fndsa_level!(FnDsa512, 9, 512, 897, 1281, 666);
 fndsa_level!(FnDsa1024, 10, 1024, 1793, 2305, 1280);
 
+pub use keygen::KeygenWorkspace;
+pub use sign::SignWorkspace;
+
+impl FnDsa512 {
+    /// Generates a key pair using a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates key-generation failures or a rejected key.
+    pub fn keygen_derand_with_workspace(
+        seed: &[u8; 48],
+        ws: &mut KeygenWorkspace,
+    ) -> Result<(FnDsa512PublicKey, FnDsa512SecretKey)> {
+        let mut public_key = [0_u8; 897];
+        let mut secret_key = [0_u8; 1281];
+        let result =
+            keygen::keygen_with_workspace::<9, Self>(seed, &mut public_key, &mut secret_key, ws);
+        let secret = SecretBytes::from_array(secret_key);
+        pqcore_secret::zeroize_volatile(&mut secret_key);
+        match result {
+            Ok(()) => Ok((PublicKey(public_key), secret)),
+            Err(error) => {
+                pqcore_secret::zeroize_volatile(&mut public_key);
+                Err(error)
+            }
+        }
+    }
+
+    /// Signs with explicit nonce/seed using a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed keys and propagates signing failures.
+    pub fn sign_with_seed_with_workspace(
+        secret_key: &FnDsa512SecretKey,
+        message: &[u8],
+        nonce: &[u8; 40],
+        seed: &[u8; 48],
+        signature: &mut FnDsa512Signature,
+        ws: &mut SignWorkspace,
+    ) -> Result<()> {
+        let result = engine::sign_padded_with_workspace::<512, 666, Self>(
+            secret_key.as_secret_slice(),
+            message,
+            nonce,
+            seed,
+            signature.0.as_mut_slice(),
+            ws,
+        );
+        if result.is_err() {
+            pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
+        }
+        result
+    }
+}
+
+impl FnDsa1024 {
+    /// Generates a key pair using a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates key-generation failures or a rejected key.
+    pub fn keygen_derand_with_workspace(
+        seed: &[u8; 48],
+        ws: &mut KeygenWorkspace,
+    ) -> Result<(FnDsa1024PublicKey, FnDsa1024SecretKey)> {
+        let mut public_key = [0_u8; 1793];
+        let mut secret_key = [0_u8; 2305];
+        let result =
+            keygen::keygen_with_workspace::<10, Self>(seed, &mut public_key, &mut secret_key, ws);
+        let secret = SecretBytes::from_array(secret_key);
+        pqcore_secret::zeroize_volatile(&mut secret_key);
+        match result {
+            Ok(()) => Ok((PublicKey(public_key), secret)),
+            Err(error) => {
+                pqcore_secret::zeroize_volatile(&mut public_key);
+                Err(error)
+            }
+        }
+    }
+
+    /// Signs with explicit nonce/seed using a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed keys and propagates signing failures.
+    pub fn sign_with_seed_with_workspace(
+        secret_key: &FnDsa1024SecretKey,
+        message: &[u8],
+        nonce: &[u8; 40],
+        seed: &[u8; 48],
+        signature: &mut FnDsa1024Signature,
+        ws: &mut SignWorkspace,
+    ) -> Result<()> {
+        let result = engine::sign_padded_with_workspace::<1024, 1280, Self>(
+            secret_key.as_secret_slice(),
+            message,
+            nonce,
+            seed,
+            signature.0.as_mut_slice(),
+            ws,
+        );
+        if result.is_err() {
+            pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
+        }
+        result
+    }
+}
+
 /// Derives the deterministic sampler seed for [`FnDsa512::sign`].
 fn derive_sampler_seed(nonce: &[u8; 40], message: &[u8]) -> Result<[u8; 48]> {
     use pqcore_hash::Shake256;

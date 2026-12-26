@@ -7,6 +7,7 @@ use pqcore_types::{Error, Result};
 use crate::code;
 use crate::hash;
 use crate::kernel::HqcKernel;
+use crate::mul::MulScratch;
 use crate::params::{MAX_N1N2_BYTES, Shape};
 use crate::poly::{self, MAX_VEC_BYTES};
 
@@ -15,6 +16,108 @@ const DETAIL_LENGTH: u32 = 0x1001;
 
 fn length_error() -> Error {
     Error::invalid_length(DETAIL_LENGTH)
+}
+
+/// Caller-owned workspace for HQC-PKE key generation.
+pub struct PkeKeygenWorkspace {
+    y: SecretBytes<MAX_VEC_BYTES>,
+    x: SecretBytes<MAX_VEC_BYTES>,
+    h: SecretBytes<MAX_VEC_BYTES>,
+    s: SecretBytes<MAX_VEC_BYTES>,
+}
+
+impl PkeKeygenWorkspace {
+    /// Creates a zeroed workspace.
+    pub fn new() -> Self {
+        Self {
+            y: SecretBytes::zeroed(),
+            x: SecretBytes::zeroed(),
+            h: SecretBytes::zeroed(),
+            s: SecretBytes::zeroed(),
+        }
+    }
+    /// Volatile-zeroizes all secret/large buffers.
+    pub fn zeroize(&mut self) {
+        pqcore_secret::zeroize_volatile(self.y.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.x.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.h.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.s.as_mut_secret_slice());
+    }
+}
+
+impl Default for PkeKeygenWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Caller-owned workspace for HQC-PKE encryption.
+pub struct PkeEncryptWorkspace {
+    h: SecretBytes<MAX_VEC_BYTES>,
+    s: SecretBytes<MAX_VEC_BYTES>,
+    r1: SecretBytes<MAX_VEC_BYTES>,
+    r2: SecretBytes<MAX_VEC_BYTES>,
+    e: SecretBytes<MAX_VEC_BYTES>,
+    tmp: SecretBytes<MAX_VEC_BYTES>,
+}
+
+impl PkeEncryptWorkspace {
+    /// Creates a zeroed workspace.
+    pub fn new() -> Self {
+        Self {
+            h: SecretBytes::zeroed(),
+            s: SecretBytes::zeroed(),
+            r1: SecretBytes::zeroed(),
+            r2: SecretBytes::zeroed(),
+            e: SecretBytes::zeroed(),
+            tmp: SecretBytes::zeroed(),
+        }
+    }
+    /// Volatile-zeroizes all secret/large buffers.
+    pub fn zeroize(&mut self) {
+        pqcore_secret::zeroize_volatile(self.h.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.s.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.r1.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.r2.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.e.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.tmp.as_mut_secret_slice());
+    }
+}
+
+impl Default for PkeEncryptWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Caller-owned workspace for HQC-PKE decryption.
+pub struct PkeDecryptWorkspace {
+    y: SecretBytes<MAX_VEC_BYTES>,
+    tmp: SecretBytes<MAX_VEC_BYTES>,
+    received: SecretBytes<MAX_N1N2_BYTES>,
+}
+
+impl PkeDecryptWorkspace {
+    /// Creates a zeroed workspace.
+    pub fn new() -> Self {
+        Self {
+            y: SecretBytes::zeroed(),
+            tmp: SecretBytes::zeroed(),
+            received: SecretBytes::zeroed(),
+        }
+    }
+    /// Volatile-zeroizes all secret/large buffers.
+    pub fn zeroize(&mut self) {
+        pqcore_secret::zeroize_volatile(self.y.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.tmp.as_mut_secret_slice());
+        pqcore_secret::zeroize_volatile(self.received.as_mut_secret_slice());
+    }
+}
+
+impl Default for PkeDecryptWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Starts a SHAKE256 reader over the concatenation of `parts`.
@@ -34,9 +137,87 @@ fn seed_array(bytes: &[u8]) -> Result<&[u8; SEED_BYTES]> {
         .ok_or_else(length_error)
 }
 
+/// Generates the HQC-PKE key pair from `seed_pke` using a caller-owned workspace.
+///
+/// `ek` receives `seed_ek || s` and `dk` receives `seed_dk`.
+pub(crate) fn keygen_with_workspace<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    seed: &[u8; SEED_BYTES],
+    ek: &mut [u8],
+    dk: &mut [u8; SEED_BYTES],
+    ws: &mut PkeKeygenWorkspace,
+    mul: &mut MulScratch,
+) -> Result<()> {
+    ws.zeroize();
+    mul.zeroize();
+    let result = (|| {
+        if ek.len() != shape.pk_bytes {
+            return Err(length_error());
+        }
+        let mut expanded = SecretBytes::<64>::zeroed();
+        hash::hash_i(
+            seed,
+            expanded
+                .as_mut_secret_slice()
+                .try_into()
+                .map_err(|_| length_error())?,
+        )?;
+        let (seed_dk, seed_ek) = split_seeds(expanded.as_secret_slice())?;
+        let mut dk_reader = xof_reader(&[seed_dk])?;
+        poly::sample_fixed_weight1(
+            &mut dk_reader,
+            shape,
+            shape.omega,
+            ws.y.as_mut_secret_slice(),
+        )?;
+        poly::sample_fixed_weight1(
+            &mut dk_reader,
+            shape,
+            shape.omega,
+            ws.x.as_mut_secret_slice(),
+        )?;
+        let mut ek_reader = xof_reader(&[seed_ek])?;
+        poly::sample_vect(&mut ek_reader, shape, ws.h.as_mut_secret_slice())?;
+        {
+            let vec_bytes = shape.n.div_ceil(8);
+            let product =
+                ws.s.as_mut_secret_slice()
+                    .get_mut(..vec_bytes)
+                    .ok_or_else(length_error)?;
+            kernel.mul_with_work(
+                shape.n,
+                product,
+                ws.h.as_secret_slice()
+                    .get(..vec_bytes)
+                    .ok_or_else(length_error)?,
+                ws.y.as_secret_slice()
+                    .get(..vec_bytes)
+                    .ok_or_else(length_error)?,
+                mul,
+            )?;
+            poly::xor_assign(
+                product,
+                ws.x.as_secret_slice()
+                    .get(..vec_bytes)
+                    .ok_or_else(length_error)?,
+            )?;
+        }
+        copy_key(ek, seed_ek, ws.s.as_secret_slice(), shape)?;
+        for (slot, value) in dk.iter_mut().zip(seed_dk.iter()) {
+            *slot = *value;
+        }
+        Ok(())
+    })();
+    ws.zeroize();
+    mul.zeroize();
+    result
+}
+
 /// Generates the HQC-PKE key pair from `seed_pke`.
 ///
 /// `ek` receives `seed_ek || s` and `dk` receives `seed_dk`.
+#[allow(dead_code)]
 pub(crate) fn keygen<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
@@ -44,55 +225,12 @@ pub(crate) fn keygen<K: HqcKernel>(
     ek: &mut [u8],
     dk: &mut [u8; SEED_BYTES],
 ) -> Result<()> {
-    if ek.len() != shape.pk_bytes {
-        return Err(length_error());
-    }
-    let mut expanded = SecretBytes::<64>::zeroed();
-    hash::hash_i(
-        seed,
-        expanded
-            .as_mut_secret_slice()
-            .try_into()
-            .map_err(|_| length_error())?,
-    )?;
-    let (seed_dk, seed_ek) = split_seeds(expanded.as_secret_slice())?;
-    let mut y = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut x = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut h = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut s = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut dk_reader = xof_reader(&[seed_dk])?;
-    poly::sample_fixed_weight1(&mut dk_reader, shape, shape.omega, y.as_mut_secret_slice())?;
-    poly::sample_fixed_weight1(&mut dk_reader, shape, shape.omega, x.as_mut_secret_slice())?;
-    let mut ek_reader = xof_reader(&[seed_ek])?;
-    poly::sample_vect(&mut ek_reader, shape, h.as_mut_secret_slice())?;
-    {
-        let vec_bytes = shape.n.div_ceil(8);
-        let product = s
-            .as_mut_secret_slice()
-            .get_mut(..vec_bytes)
-            .ok_or_else(length_error)?;
-        kernel.mul(
-            shape.n,
-            product,
-            h.as_secret_slice()
-                .get(..vec_bytes)
-                .ok_or_else(length_error)?,
-            y.as_secret_slice()
-                .get(..vec_bytes)
-                .ok_or_else(length_error)?,
-        )?;
-        poly::xor_assign(
-            product,
-            x.as_secret_slice()
-                .get(..vec_bytes)
-                .ok_or_else(length_error)?,
-        )?;
-    }
-    copy_key(ek, seed_ek, s.as_secret_slice(), shape)?;
-    for (slot, value) in dk.iter_mut().zip(seed_dk.iter()) {
-        *slot = *value;
-    }
-    Ok(())
+    let mut ws = PkeKeygenWorkspace::new();
+    let mut mul = MulScratch::new();
+    let r = keygen_with_workspace(kernel, shape, seed, ek, dk, &mut ws, &mut mul);
+    ws.zeroize();
+    mul.zeroize();
+    r
 }
 
 /// Splits the 64-byte `I` output into the decryption and encryption seeds.
@@ -132,7 +270,109 @@ fn parse_encapsulation_key(shape: Shape, ek: &[u8], h: &mut [u8], s: &mut [u8]) 
     poly::mask_last_byte(shape, target)
 }
 
+/// Encrypts `message` under `ek` with randomness `theta` using a caller-owned workspace.
+pub(crate) fn encrypt_with_workspace<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    ek: &[u8],
+    message: &[u8],
+    theta: &[u8; SEED_BYTES],
+    u: &mut [u8],
+    v: &mut [u8],
+    ws: &mut PkeEncryptWorkspace,
+    mul: &mut MulScratch,
+    code_work: &mut code::CodeWork,
+) -> Result<()> {
+    ws.zeroize();
+    mul.zeroize();
+    code_work.zeroize();
+    let result = (|| {
+        let vec_bytes = shape.n.div_ceil(8);
+        if u.len() != vec_bytes || v.len() != shape.n1n2_bytes || message.len() != shape.k_bytes {
+            return Err(length_error());
+        }
+        parse_encapsulation_key(
+            shape,
+            ek,
+            ws.h.as_mut_secret_slice(),
+            ws.s.as_mut_secret_slice(),
+        )?;
+        let mut reader = xof_reader(&[theta])?;
+        poly::sample_fixed_weight2(
+            &mut reader,
+            shape,
+            shape.omega_r,
+            ws.r2.as_mut_secret_slice(),
+        )?;
+        poly::sample_fixed_weight2(
+            &mut reader,
+            shape,
+            shape.omega_e,
+            ws.e.as_mut_secret_slice(),
+        )?;
+        poly::sample_fixed_weight2(
+            &mut reader,
+            shape,
+            shape.omega_r,
+            ws.r1.as_mut_secret_slice(),
+        )?;
+        kernel.mul_with_work(
+            shape.n,
+            u,
+            ws.h.as_secret_slice()
+                .get(..vec_bytes)
+                .ok_or_else(length_error)?,
+            ws.r2
+                .as_secret_slice()
+                .get(..vec_bytes)
+                .ok_or_else(length_error)?,
+            mul,
+        )?;
+        poly::xor_assign(
+            u,
+            ws.r1
+                .as_secret_slice()
+                .get(..vec_bytes)
+                .ok_or_else(length_error)?,
+        )?;
+        code::encode_with_work(shape, v, message, code_work)?;
+        let tmp_slice = ws
+            .tmp
+            .as_mut_secret_slice()
+            .get_mut(..vec_bytes)
+            .ok_or_else(length_error)?;
+        kernel.mul_with_work(
+            shape.n,
+            tmp_slice,
+            ws.s.as_secret_slice()
+                .get(..vec_bytes)
+                .ok_or_else(length_error)?,
+            ws.r2
+                .as_secret_slice()
+                .get(..vec_bytes)
+                .ok_or_else(length_error)?,
+            mul,
+        )?;
+        poly::xor_assign(
+            tmp_slice,
+            ws.e.as_secret_slice()
+                .get(..vec_bytes)
+                .ok_or_else(length_error)?,
+        )?;
+        poly::truncate_bits(tmp_slice, shape.n1n2_bytes.wrapping_mul(8))?;
+        poly::xor_assign(
+            v,
+            tmp_slice.get(..shape.n1n2_bytes).ok_or_else(length_error)?,
+        )
+    })();
+    ws.zeroize();
+    mul.zeroize();
+    code_work.zeroize();
+    result
+}
+
 /// Encrypts `message` under `ek` with randomness `theta`.
+#[allow(dead_code)]
 pub(crate) fn encrypt<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
@@ -142,66 +382,93 @@ pub(crate) fn encrypt<K: HqcKernel>(
     u: &mut [u8],
     v: &mut [u8],
 ) -> Result<()> {
-    let vec_bytes = shape.n.div_ceil(8);
-    if u.len() != vec_bytes || v.len() != shape.n1n2_bytes || message.len() != shape.k_bytes {
-        return Err(length_error());
-    }
-    let mut h = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut s = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    parse_encapsulation_key(shape, ek, h.as_mut_secret_slice(), s.as_mut_secret_slice())?;
-    let mut r1 = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut r2 = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut e = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut tmp = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut reader = xof_reader(&[theta])?;
-    poly::sample_fixed_weight2(&mut reader, shape, shape.omega_r, r2.as_mut_secret_slice())?;
-    poly::sample_fixed_weight2(&mut reader, shape, shape.omega_e, e.as_mut_secret_slice())?;
-    poly::sample_fixed_weight2(&mut reader, shape, shape.omega_r, r1.as_mut_secret_slice())?;
-    kernel.mul(
-        shape.n,
+    let mut ws = PkeEncryptWorkspace::new();
+    let mut mul = MulScratch::new();
+    let mut code_work = code::CodeWork::new();
+    let r = encrypt_with_workspace(
+        kernel,
+        shape,
+        ek,
+        message,
+        theta,
         u,
-        h.as_secret_slice()
-            .get(..vec_bytes)
-            .ok_or_else(length_error)?,
-        r2.as_secret_slice()
-            .get(..vec_bytes)
-            .ok_or_else(length_error)?,
-    )?;
-    poly::xor_assign(
-        u,
-        r1.as_secret_slice()
-            .get(..vec_bytes)
-            .ok_or_else(length_error)?,
-    )?;
-    code::encode(shape, v, message)?;
-    let tmp_slice = tmp
-        .as_mut_secret_slice()
-        .get_mut(..vec_bytes)
-        .ok_or_else(length_error)?;
-    kernel.mul(
-        shape.n,
-        tmp_slice,
-        s.as_secret_slice()
-            .get(..vec_bytes)
-            .ok_or_else(length_error)?,
-        r2.as_secret_slice()
-            .get(..vec_bytes)
-            .ok_or_else(length_error)?,
-    )?;
-    poly::xor_assign(
-        tmp_slice,
-        e.as_secret_slice()
-            .get(..vec_bytes)
-            .ok_or_else(length_error)?,
-    )?;
-    poly::truncate_bits(tmp_slice, shape.n1n2_bytes.wrapping_mul(8))?;
-    poly::xor_assign(
         v,
-        tmp_slice.get(..shape.n1n2_bytes).ok_or_else(length_error)?,
-    )
+        &mut ws,
+        &mut mul,
+        &mut code_work,
+    );
+    ws.zeroize();
+    mul.zeroize();
+    code_work.zeroize();
+    r
+}
+
+/// Decrypts the ciphertext `(u, v)` into `message` using a caller-owned workspace.
+pub(crate) fn decrypt_with_workspace<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    dk: &[u8; SEED_BYTES],
+    u: &[u8],
+    v: &[u8],
+    message: &mut [u8],
+    ws: &mut PkeDecryptWorkspace,
+    mul: &mut MulScratch,
+    code_work: &mut code::CodeWork,
+) -> Result<()> {
+    ws.zeroize();
+    mul.zeroize();
+    code_work.zeroize();
+    let result = (|| {
+        let vec_bytes = shape.n.div_ceil(8);
+        if u.len() != vec_bytes || v.len() != shape.n1n2_bytes || message.len() != shape.k_bytes {
+            return Err(length_error());
+        }
+        let mut reader = xof_reader(&[dk])?;
+        poly::sample_fixed_weight1(&mut reader, shape, shape.omega, ws.y.as_mut_secret_slice())?;
+        let tmp_slice = ws
+            .tmp
+            .as_mut_secret_slice()
+            .get_mut(..vec_bytes)
+            .ok_or_else(length_error)?;
+        kernel.mul_with_work(
+            shape.n,
+            tmp_slice,
+            u,
+            ws.y.as_secret_slice()
+                .get(..vec_bytes)
+                .ok_or_else(length_error)?,
+            mul,
+        )?;
+        poly::truncate_bits(tmp_slice, shape.n1n2_bytes.wrapping_mul(8))?;
+        let received_slice = ws
+            .received
+            .as_mut_secret_slice()
+            .get_mut(..shape.n1n2_bytes)
+            .ok_or_else(length_error)?;
+        poly::copy_into(received_slice, v)?;
+        poly::xor_assign(
+            received_slice,
+            tmp_slice.get(..shape.n1n2_bytes).ok_or_else(length_error)?,
+        )?;
+        code::decode_with_work(
+            kernel,
+            shape,
+            message,
+            ws.received
+                .as_secret_slice()
+                .get(..shape.n1n2_bytes)
+                .ok_or_else(length_error)?,
+            code_work,
+        )
+    })();
+    ws.zeroize();
+    mul.zeroize();
+    code_work.zeroize();
+    result
 }
 
 /// Decrypts the ciphertext `(u, v)` into `message`.
+#[allow(dead_code)]
 pub(crate) fn decrypt<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
@@ -210,46 +477,24 @@ pub(crate) fn decrypt<K: HqcKernel>(
     v: &[u8],
     message: &mut [u8],
 ) -> Result<()> {
-    let vec_bytes = shape.n.div_ceil(8);
-    if u.len() != vec_bytes || v.len() != shape.n1n2_bytes || message.len() != shape.k_bytes {
-        return Err(length_error());
-    }
-    let mut y = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut tmp = SecretBytes::<MAX_VEC_BYTES>::zeroed();
-    let mut received = SecretBytes::<MAX_N1N2_BYTES>::zeroed();
-    let mut reader = xof_reader(&[dk])?;
-    poly::sample_fixed_weight1(&mut reader, shape, shape.omega, y.as_mut_secret_slice())?;
-    let tmp_slice = tmp
-        .as_mut_secret_slice()
-        .get_mut(..vec_bytes)
-        .ok_or_else(length_error)?;
-    kernel.mul(
-        shape.n,
-        tmp_slice,
-        u,
-        y.as_secret_slice()
-            .get(..vec_bytes)
-            .ok_or_else(length_error)?,
-    )?;
-    poly::truncate_bits(tmp_slice, shape.n1n2_bytes.wrapping_mul(8))?;
-    let received_slice = received
-        .as_mut_secret_slice()
-        .get_mut(..shape.n1n2_bytes)
-        .ok_or_else(length_error)?;
-    poly::copy_into(received_slice, v)?;
-    poly::xor_assign(
-        received_slice,
-        tmp_slice.get(..shape.n1n2_bytes).ok_or_else(length_error)?,
-    )?;
-    code::decode(
+    let mut ws = PkeDecryptWorkspace::new();
+    let mut mul = MulScratch::new();
+    let mut code_work = code::CodeWork::new();
+    let r = decrypt_with_workspace(
         kernel,
         shape,
+        dk,
+        u,
+        v,
         message,
-        received
-            .as_secret_slice()
-            .get(..shape.n1n2_bytes)
-            .ok_or_else(length_error)?,
-    )
+        &mut ws,
+        &mut mul,
+        &mut code_work,
+    );
+    ws.zeroize();
+    mul.zeroize();
+    code_work.zeroize();
+    r
 }
 
 #[cfg(test)]

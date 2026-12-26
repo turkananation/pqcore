@@ -89,7 +89,7 @@ pub unsafe extern "C" fn pqcore_hqc128_encaps(
         unsafe { output_buffer(ciphertext_out, 4433) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     let ss_out = match
         // SAFETY: caller-provided output descriptor, validated for exact length.
-        unsafe { output_buffer(shared_secret_out, 16) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
+        unsafe { output_buffer(shared_secret_out, 32) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     match with_entry(handle, |module| {
         let mut operational = module.operational()?;
         let ek = Hqc128EncapsulationKey::from_bytes(ek_in)?;
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn pqcore_hqc128_encaps(
         ss_out.copy_from_slice(ss.as_secret_slice());
         Ok(ServiceOutputView {
             indicator: hqc_indicator(),
-            written: 4449_u32,
+            written: 4465_u32,
         })
     }) {
         Ok(service) => {
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn pqcore_hqc128_decaps(
         unsafe { input_buffer(ciphertext, 4433) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     let ss_out = match
         // SAFETY: caller-provided output descriptor, validated for exact length.
-        unsafe { output_buffer(shared_secret_out, 16) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
+        unsafe { output_buffer(shared_secret_out, 32) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     match with_entry(handle, |module| {
         let _operational = module.operational()?;
         let mut dk = SecretBytes::<32>::zeroed();
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn pqcore_hqc128_decaps(
         ss_out.copy_from_slice(ss.as_secret_slice());
         Ok(ServiceOutputView {
             indicator: hqc_indicator(),
-            written: 16_u32,
+            written: 32_u32,
         })
     }) {
         Ok(service) => {
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn pqcore_hqc192_encaps(
         unsafe { output_buffer(ciphertext_out, 8978) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     let ss_out = match
         // SAFETY: caller-provided output descriptor, validated for exact length.
-        unsafe { output_buffer(shared_secret_out, 24) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
+        unsafe { output_buffer(shared_secret_out, 32) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     match with_entry(handle, |module| {
         let mut operational = module.operational()?;
         let ek = Hqc192EncapsulationKey::from_bytes(ek_in)?;
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn pqcore_hqc192_encaps(
         ss_out.copy_from_slice(ss.as_secret_slice());
         Ok(ServiceOutputView {
             indicator: hqc_indicator(),
-            written: 9002_u32,
+            written: 9010_u32,
         })
     }) {
         Ok(service) => {
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn pqcore_hqc192_decaps(
         unsafe { input_buffer(ciphertext, 8978) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     let ss_out = match
         // SAFETY: caller-provided output descriptor, validated for exact length.
-        unsafe { output_buffer(shared_secret_out, 24) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
+        unsafe { output_buffer(shared_secret_out, 32) } { Ok(b)=>b, Err(e)=>return PqcoreError::from_error(e) };
     match with_entry(handle, |module| {
         let _operational = module.operational()?;
         let mut dk = SecretBytes::<32>::zeroed();
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn pqcore_hqc192_decaps(
         ss_out.copy_from_slice(ss.as_secret_slice());
         Ok(ServiceOutputView {
             indicator: hqc_indicator(),
-            written: 24_u32,
+            written: 32_u32,
         })
     }) {
         Ok(service) => {

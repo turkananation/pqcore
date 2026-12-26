@@ -45,6 +45,11 @@ use pqcore_types::{Error, Result};
 pub use kernel::{HqcKernel, PortableHqcKernel};
 pub use params::{Hqc128, Hqc192, Hqc256, HqcParams};
 
+pub use code::CodeWork;
+pub use kem::{KemDecapsWorkspace, KemEncapsWorkspace, KemKeygenWorkspace};
+pub use mul::MulScratch;
+pub use pke::{PkeDecryptWorkspace, PkeEncryptWorkspace, PkeKeygenWorkspace};
+
 use crate::params::{SHAPE_128, SHAPE_192, SHAPE_256, Shape};
 
 const DETAIL_LENGTH: u32 = 0x0A10;
@@ -485,5 +490,257 @@ mod tests {
         assert_eq!(shape.n1n2_bytes, 7200);
         assert_eq!(shape.ct_bytes, 14421);
         assert_eq!(shape.n.wrapping_sub(shape.n1n2_bytes.wrapping_mul(8)), 37);
+    }
+}
+
+impl Hqc128 {
+    /// Deterministically generates a key pair using a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or length failures.
+    pub fn keygen_derand_with_workspace(
+        seed: &[u8; 32],
+        ws: &mut KemKeygenWorkspace,
+    ) -> Result<(Hqc128EncapsulationKey, SecretBytes<32>)> {
+        let mut ek = [0_u8; 2241];
+        let mut dk = [0_u8; 32];
+        let result = kem::keygen_derand_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_128,
+            seed,
+            &mut ek,
+            &mut dk,
+            ws,
+        );
+        let secret = SecretBytes::from_array(dk);
+        zeroize_volatile(&mut dk);
+        match result {
+            Ok(()) => Ok((EncapsulationKey(ek), secret)),
+            Err(error) => {
+                zeroize_volatile(&mut ek);
+                Err(error)
+            }
+        }
+    }
+    /// Deterministically encapsulates using a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or length failures.
+    pub fn encapsulate_derand_with_workspace(
+        ek: &Hqc128EncapsulationKey,
+        message: &[u8; 16],
+        salt: &[u8; 16],
+        ws: &mut KemEncapsWorkspace,
+    ) -> Result<(Hqc128Ciphertext, SecretBytes<32>)> {
+        let mut ct = [0_u8; 4433];
+        let mut shared = [0_u8; 32];
+        let result = kem::encaps_derand_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_128,
+            ek.as_ref(),
+            message,
+            salt,
+            &mut ct,
+            &mut shared,
+            ws,
+        );
+        let secret = SecretBytes::from_array(shared);
+        zeroize_volatile(&mut shared);
+        match result {
+            Ok(()) => Ok((Ciphertext(ct), secret)),
+            Err(error) => {
+                zeroize_volatile(&mut ct);
+                Err(error)
+            }
+        }
+    }
+    /// Decapsulates using a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or length failures.
+    pub fn decapsulate_with_workspace(
+        dk: &SecretBytes<32>,
+        ciphertext: &Hqc128Ciphertext,
+        ws: &mut KemDecapsWorkspace,
+    ) -> Result<SecretBytes<32>> {
+        let mut shared = [0_u8; 32];
+        let seed: &[u8; 32] = dk
+            .as_secret_slice()
+            .try_into()
+            .map_err(|_| Error::invalid_length(DETAIL_LENGTH))?;
+        let result = kem::decaps_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_128,
+            seed,
+            ciphertext.as_ref(),
+            &mut shared,
+            ws,
+        );
+        let secret = SecretBytes::from_array(shared);
+        zeroize_volatile(&mut shared);
+        result.map(|()| secret)
+    }
+}
+
+impl Hqc192 {
+    /// Deterministically generates a key pair using a caller-owned workspace.
+    pub fn keygen_derand_with_workspace(
+        seed: &[u8; 32],
+        ws: &mut KemKeygenWorkspace,
+    ) -> Result<(Hqc192EncapsulationKey, SecretBytes<32>)> {
+        let mut ek = [0_u8; 4514];
+        let mut dk = [0_u8; 32];
+        let result = kem::keygen_derand_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_192,
+            seed,
+            &mut ek,
+            &mut dk,
+            ws,
+        );
+        let secret = SecretBytes::from_array(dk);
+        zeroize_volatile(&mut dk);
+        match result {
+            Ok(()) => Ok((EncapsulationKey(ek), secret)),
+            Err(error) => {
+                zeroize_volatile(&mut ek);
+                Err(error)
+            }
+        }
+    }
+    /// Deterministically encapsulates using a caller-owned workspace.
+    pub fn encapsulate_derand_with_workspace(
+        ek: &Hqc192EncapsulationKey,
+        message: &[u8; 24],
+        salt: &[u8; 16],
+        ws: &mut KemEncapsWorkspace,
+    ) -> Result<(Hqc192Ciphertext, SecretBytes<32>)> {
+        let mut ct = [0_u8; 8978];
+        let mut shared = [0_u8; 32];
+        let result = kem::encaps_derand_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_192,
+            ek.as_ref(),
+            message,
+            salt,
+            &mut ct,
+            &mut shared,
+            ws,
+        );
+        let secret = SecretBytes::from_array(shared);
+        zeroize_volatile(&mut shared);
+        match result {
+            Ok(()) => Ok((Ciphertext(ct), secret)),
+            Err(error) => {
+                zeroize_volatile(&mut ct);
+                Err(error)
+            }
+        }
+    }
+    /// Decapsulates using a caller-owned workspace.
+    pub fn decapsulate_with_workspace(
+        dk: &SecretBytes<32>,
+        ciphertext: &Hqc192Ciphertext,
+        ws: &mut KemDecapsWorkspace,
+    ) -> Result<SecretBytes<32>> {
+        let mut shared = [0_u8; 32];
+        let seed: &[u8; 32] = dk
+            .as_secret_slice()
+            .try_into()
+            .map_err(|_| Error::invalid_length(DETAIL_LENGTH))?;
+        let result = kem::decaps_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_192,
+            seed,
+            ciphertext.as_ref(),
+            &mut shared,
+            ws,
+        );
+        let secret = SecretBytes::from_array(shared);
+        zeroize_volatile(&mut shared);
+        result.map(|()| secret)
+    }
+}
+
+impl Hqc256 {
+    /// Deterministically generates a key pair using a caller-owned workspace.
+    pub fn keygen_derand_with_workspace(
+        seed: &[u8; 32],
+        ws: &mut KemKeygenWorkspace,
+    ) -> Result<(Hqc256EncapsulationKey, SecretBytes<32>)> {
+        let mut ek = [0_u8; 7237];
+        let mut dk = [0_u8; 32];
+        let result = kem::keygen_derand_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_256,
+            seed,
+            &mut ek,
+            &mut dk,
+            ws,
+        );
+        let secret = SecretBytes::from_array(dk);
+        zeroize_volatile(&mut dk);
+        match result {
+            Ok(()) => Ok((EncapsulationKey(ek), secret)),
+            Err(error) => {
+                zeroize_volatile(&mut ek);
+                Err(error)
+            }
+        }
+    }
+    /// Deterministically encapsulates using a caller-owned workspace.
+    pub fn encapsulate_derand_with_workspace(
+        ek: &Hqc256EncapsulationKey,
+        message: &[u8; 32],
+        salt: &[u8; 16],
+        ws: &mut KemEncapsWorkspace,
+    ) -> Result<(Hqc256Ciphertext, SecretBytes<32>)> {
+        let mut ct = [0_u8; 14421];
+        let mut shared = [0_u8; 32];
+        let result = kem::encaps_derand_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_256,
+            ek.as_ref(),
+            message,
+            salt,
+            &mut ct,
+            &mut shared,
+            ws,
+        );
+        let secret = SecretBytes::from_array(shared);
+        zeroize_volatile(&mut shared);
+        match result {
+            Ok(()) => Ok((Ciphertext(ct), secret)),
+            Err(error) => {
+                zeroize_volatile(&mut ct);
+                Err(error)
+            }
+        }
+    }
+    /// Decapsulates using a caller-owned workspace.
+    pub fn decapsulate_with_workspace(
+        dk: &SecretBytes<32>,
+        ciphertext: &Hqc256Ciphertext,
+        ws: &mut KemDecapsWorkspace,
+    ) -> Result<SecretBytes<32>> {
+        let mut shared = [0_u8; 32];
+        let seed: &[u8; 32] = dk
+            .as_secret_slice()
+            .try_into()
+            .map_err(|_| Error::invalid_length(DETAIL_LENGTH))?;
+        let result = kem::decaps_with_workspace(
+            &PortableHqcKernel::new(),
+            SHAPE_256,
+            seed,
+            ciphertext.as_ref(),
+            &mut shared,
+            ws,
+        );
+        let secret = SecretBytes::from_array(shared);
+        zeroize_volatile(&mut shared);
+        result.map(|()| secret)
     }
 }

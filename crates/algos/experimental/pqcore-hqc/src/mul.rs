@@ -44,6 +44,66 @@ impl<const UNREDUCED: usize, const SCRATCH: usize> Drop for MulWork<UNREDUCED, S
     }
 }
 
+/// Max word count across HQC parameter sets (HQC-256).
+pub(crate) const MAX_MUL_WORDS: usize = 901;
+/// Max unreduced product words.
+pub(crate) const MAX_MUL_UNREDUCED: usize = MAX_MUL_WORDS * 2;
+/// Max Karatsuba scratch words.
+pub(crate) const MAX_MUL_SCRATCH: usize = MAX_MUL_WORDS * 4 + 128;
+
+/// Caller-owned scratch for polynomial multiplication (max-sized).
+pub struct MulScratch {
+    pub(crate) left: [u64; MAX_MUL_WORDS],
+    pub(crate) right: [u64; MAX_MUL_WORDS],
+    pub(crate) product: [u64; MAX_MUL_WORDS],
+    pub(crate) work: MulWork<MAX_MUL_UNREDUCED, MAX_MUL_SCRATCH>,
+}
+
+impl MulScratch {
+    /// Creates a zeroed scratch buffer.
+    pub fn new() -> Self {
+        Self {
+            left: [0; MAX_MUL_WORDS],
+            right: [0; MAX_MUL_WORDS],
+            product: [0; MAX_MUL_WORDS],
+            work: MulWork::new(),
+        }
+    }
+    /// Volatile-zeroizes all scratch.
+    pub fn zeroize(&mut self) {
+        zeroize_volatile_u64(&mut self.left);
+        zeroize_volatile_u64(&mut self.right);
+        zeroize_volatile_u64(&mut self.product);
+        // MulWork zeroizes on drop but we also need explicit; fields are private.
+        // Recreate by overwriting through a fresh zeroed work.
+        self.work = MulWork::new();
+    }
+}
+
+impl Drop for MulScratch {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+/// Multiplies two `n`-bit polynomials modulo `X^n - 1` using caller-owned scratch.
+pub(crate) fn vect_mul_with_scratch(
+    n_bits: usize,
+    out: &mut [u64],
+    left: &[u64],
+    right: &[u64],
+    work: &mut MulWork<MAX_MUL_UNREDUCED, MAX_MUL_SCRATCH>,
+) -> Result<()> {
+    let words = n_bits.div_ceil(64);
+    if out.len() != words || left.len() != words || right.len() != words {
+        return Err(length_error());
+    }
+    let double = words.checked_mul(2).ok_or(length_error())?;
+    let product = work.unreduced.get_mut(..double).ok_or(length_error())?;
+    karatsuba(product, left, right, &mut work.scratch)?;
+    reduce(n_bits, out, product)
+}
+
 fn length_error() -> Error {
     Error::invalid_length(DETAIL_LENGTH)
 }

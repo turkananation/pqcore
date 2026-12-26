@@ -40,7 +40,7 @@ mod xmss;
 #[path = "../kani/proofs.rs"]
 mod kani_proofs;
 
-use crate::kernel::{PortableSlhDsaKernel, SlhDsaKernel};
+pub use crate::kernel::{PortableSlhDsaKernel, SlhDsaKernel};
 use pqcore_hash::{
     Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512Trunc224,
     Sha512Trunc256, Shake128, Shake256,
@@ -60,6 +60,40 @@ const DETAIL_CONTEXT: u32 = 0x01C2;
 /// Pre-hash digest strength below the parameter-set security category (FIPS 205 §10.2).
 const DETAIL_PREHASH_STRENGTH: u32 = 0x01C3;
 const MAX_CONTEXT_BYTES: usize = 255;
+
+/// Largest encoded SLH-DSA signature across all parameter sets.
+pub const MAX_SIGNATURE_BYTES: usize = 49_856;
+
+/// Caller-owned workspace for signing without a large stack buffer.
+///
+/// The SLH-DSA fault check computes the signature twice and compares the two
+/// encodings. The second encoding lives in this workspace so the stack frame
+/// only grows by the small fixed-size hashing intermediates. Callers must
+/// zeroize the workspace when they finish using it; the workspace APIs in
+/// this crate clear it before and after every operation.
+pub struct SignWorkspace {
+    redundant: [u8; MAX_SIGNATURE_BYTES],
+}
+
+impl SignWorkspace {
+    /// Creates a zeroed signing workspace.
+    pub const fn new() -> Self {
+        Self {
+            redundant: [0_u8; MAX_SIGNATURE_BYTES],
+        }
+    }
+
+    /// Volatile-zeroizes every byte of the redundant signature buffer.
+    pub fn zeroize(&mut self) {
+        pqcore_secret::zeroize_volatile(&mut self.redundant);
+    }
+}
+
+impl Default for SignWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// SLH-DSA public verification key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -623,6 +657,96 @@ macro_rules! slhdsa_level {
                 result
             }
 
+            /// Signs a formatted message into a caller-owned slice using a
+            /// caller-owned workspace for the redundant fault-check encoding.
+            ///
+            /// This is the low-stack entry point used by embedded callers. On
+            /// failure the output slice is zeroized.
+            ///
+            /// # Errors
+            ///
+            /// Rejects malformed keys or signatures and propagates internal
+            /// failures.
+            #[allow(clippy::too_many_arguments)]
+            pub fn sign_slice_with_kernel_workspace<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                opt_rand: &[u8; $n],
+                signature: &mut [u8],
+                workspace: &mut SignWorkspace,
+            ) -> Result<()> {
+                let prefix = context_prefix(context, 0)?;
+                Self::sign_slice_with_kernel_workspace_inner(
+                    kernel,
+                    secret_key,
+                    &[&prefix, context, message],
+                    Some(opt_rand.as_slice()),
+                    signature,
+                    workspace,
+                )
+            }
+
+            /// Signs deterministically into a caller-owned slice using a
+            /// caller-owned workspace.
+            ///
+            /// # Errors
+            ///
+            /// Rejects malformed keys or signatures and propagates internal
+            /// failures.
+            pub fn sign_deterministic_slice_with_kernel_workspace<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                signature: &mut [u8],
+                workspace: &mut SignWorkspace,
+            ) -> Result<()> {
+                let prefix = context_prefix(context, 0)?;
+                Self::sign_slice_with_kernel_workspace_inner(
+                    kernel,
+                    secret_key,
+                    &[&prefix, context, message],
+                    None,
+                    signature,
+                    workspace,
+                )
+            }
+
+            fn sign_slice_with_kernel_workspace_inner<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[&[u8]],
+                opt_rand: Option<&[u8]>,
+                signature: &mut [u8],
+                workspace: &mut SignWorkspace,
+            ) -> Result<()> {
+                if signature.len() != $sig {
+                    return Err(Error::invalid_length(DETAIL_LENGTH));
+                }
+                workspace.zeroize();
+                let result = {
+                    let redundant = workspace
+                        .redundant
+                        .get_mut(..$sig)
+                        .ok_or(Error::internal(DETAIL_LENGTH))?;
+                    engine::sign::<Self, K>(
+                        kernel,
+                        secret_key.as_secret_slice(),
+                        message,
+                        opt_rand,
+                        signature,
+                        redundant,
+                    )
+                };
+                workspace.zeroize();
+                if result.is_err() {
+                    pqcore_secret::zeroize_volatile(signature);
+                }
+                result
+            }
+
             /// Signs a pre-hashed message (HashSLH-DSA, Algorithm 23).
             ///
             /// # Errors
@@ -830,6 +954,126 @@ macro_rules! slhdsa_level {
                 if result.is_err() {
                     pqcore_secret::zeroize_volatile(signature.0.as_mut_slice());
                 }
+                result
+            }
+
+            /// Signs a pre-hashed message into a caller-owned slice using a
+            /// caller-owned workspace.
+            ///
+            /// # Errors
+            ///
+            /// Rejects a context longer than 255 bytes, a pre-hash weaker than
+            /// the parameter set, malformed keys, and internal failures.
+            #[allow(clippy::too_many_arguments)]
+            pub fn hash_sign_slice_with_kernel_workspace<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                opt_rand: &[u8; $n],
+                signature: &mut [u8],
+                workspace: &mut SignWorkspace,
+            ) -> Result<()> {
+                if !prehash.is_allowed_for(<$name as pqcore_types::ParameterSet>::SECURITY_CATEGORY)
+                {
+                    return Err(Error::invalid_length(DETAIL_PREHASH_STRENGTH));
+                }
+                let prefix = context_prefix(context, 1)?;
+                let oid = prehash.oid();
+                let mut digest = [0_u8; 64];
+                let length = prehash.digest_bytes();
+                let result =
+                    match prehash.digest(message, digest.get_mut(..length).unwrap_or_default()) {
+                        Ok(()) => Self::sign_slice_with_kernel_workspace_inner(
+                            kernel,
+                            secret_key,
+                            &[
+                                &prefix,
+                                context,
+                                &oid,
+                                digest.get(..length).unwrap_or_default(),
+                            ],
+                            Some(opt_rand.as_slice()),
+                            signature,
+                            workspace,
+                        ),
+                        Err(error) => Err(error),
+                    };
+                pqcore_secret::zeroize_volatile(&mut digest);
+                result
+            }
+
+            /// Verifies a formatted message given as raw slice using `kernel`.
+            ///
+            /// The signature is verified in place without copying it to a
+            /// stack buffer.
+            ///
+            /// # Errors
+            ///
+            /// Rejects malformed lengths, invalid signatures, and internal
+            /// failures.
+            pub fn verify_slice_with_kernel<K: SlhDsaKernel>(
+                kernel: &K,
+                public_key: &[u8],
+                message: &[u8],
+                context: &[u8],
+                signature: &[u8],
+            ) -> Result<()> {
+                if public_key.len() != $pk || signature.len() != $sig {
+                    return Err(Error::invalid_length(DETAIL_LENGTH));
+                }
+                let prefix = context_prefix(context, 0)?;
+                engine::verify::<Self, K>(
+                    kernel,
+                    public_key,
+                    &[&prefix, context, message],
+                    signature,
+                )
+            }
+
+            /// Verifies a pre-hashed message given as raw slices.
+            ///
+            /// # Errors
+            ///
+            /// Rejects malformed lengths, a weak pre-hash, invalid signatures,
+            /// and internal failures.
+            #[allow(clippy::too_many_arguments)]
+            pub fn hash_verify_slice_with_kernel<K: SlhDsaKernel>(
+                kernel: &K,
+                public_key: &[u8],
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                signature: &[u8],
+            ) -> Result<()> {
+                if public_key.len() != $pk || signature.len() != $sig {
+                    return Err(Error::invalid_length(DETAIL_LENGTH));
+                }
+                if !prehash.is_allowed_for(<$name as pqcore_types::ParameterSet>::SECURITY_CATEGORY)
+                {
+                    return Err(Error::invalid_length(DETAIL_PREHASH_STRENGTH));
+                }
+                let prefix = context_prefix(context, 1)?;
+                let oid = prehash.oid();
+                let mut digest = [0_u8; 64];
+                let length = prehash.digest_bytes();
+                let result =
+                    match prehash.digest(message, digest.get_mut(..length).unwrap_or_default()) {
+                        Ok(()) => engine::verify::<Self, K>(
+                            kernel,
+                            public_key,
+                            &[
+                                &prefix,
+                                context,
+                                &oid,
+                                digest.get(..length).unwrap_or_default(),
+                            ],
+                            signature,
+                        ),
+                        Err(error) => Err(error),
+                    };
+                pqcore_secret::zeroize_volatile(&mut digest);
                 result
             }
 
