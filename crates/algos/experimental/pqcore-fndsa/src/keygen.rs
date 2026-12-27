@@ -358,7 +358,23 @@ fn poly_sub_scaled_ntt(
 }
 
 /// Computes f and g at a given depth in RNS notation.
-fn make_fg(data: &mut [u32], f: &[i8], g: &[i8], logn: u32, depth: u32, out_ntt: bool) {
+#[allow(clippy::too_many_arguments)]
+fn make_fg(
+    data: &mut [u32],
+    f: &[i8],
+    g: &[i8],
+    logn: u32,
+    depth: u32,
+    out_ntt: bool,
+    b8: &mut [u32; MAX_PRODUCT],
+    b9: &mut [u32; MAX_PRODUCT],
+    b10: &mut [u32; MAX_PRODUCT],
+    b11: &mut [u32; MAX_PRODUCT],
+    gm: &mut [u32; MAXN],
+    igm: &mut [u32; MAXN],
+    t1: &mut [u32; MAXN],
+    crt_tmp: &mut [u32; MAXN],
+) {
     let n = 1_usize << logn;
     let (ft, rest) = data.split_at_mut(n);
     let (gt, rest) = rest.split_at_mut(n);
@@ -376,13 +392,13 @@ fn make_fg(data: &mut [u32], f: &[i8], g: &[i8], logn: u32, depth: u32, out_ntt:
         );
     }
     if depth == 0 && out_ntt {
-        let (gm, rest) = rest.split_at_mut(n);
-        let (igm, _) = rest.split_at_mut(n);
+        let (gm_s, rest2) = rest.split_at_mut(n);
+        let (igm_s, _) = rest2.split_at_mut(n);
         let p = prime(0).p;
         let p0i = crate::bigint::modp_ninv31(p);
-        modp_mkgm2(gm, igm, logn, prime(0).g, p, p0i);
-        modp_ntt2_ext(ft, 1, gm, logn, p, p0i);
-        modp_ntt2_ext(gt, 1, gm, logn, p, p0i);
+        modp_mkgm2(gm_s, igm_s, logn, prime(0).g, p, p0i);
+        modp_ntt2_ext(ft, 1, gm_s, logn, p, p0i);
+        modp_ntt2_ext(gt, 1, gm_s, logn, p, p0i);
         return;
     }
     for d in 0..depth {
@@ -392,13 +408,35 @@ fn make_fg(data: &mut [u32], f: &[i8], g: &[i8], logn: u32, depth: u32, out_ntt:
             d,
             d != 0,
             d.wrapping_add(1) < depth || out_ntt,
+            b8,
+            b9,
+            b10,
+            b11,
+            gm,
+            igm,
+            t1,
+            crt_tmp,
         );
     }
 }
 
 /// One step of `make_fg`: doubles the degree of the NTT representation.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: bool) {
+fn make_fg_step(
+    data: &mut [u32],
+    logn: u32,
+    depth: u32,
+    in_ntt: bool,
+    out_ntt: bool,
+    fs: &mut [u32; MAX_PRODUCT],
+    gs: &mut [u32; MAX_PRODUCT],
+    fd: &mut [u32; MAX_PRODUCT],
+    gd: &mut [u32; MAX_PRODUCT],
+    gm: &mut [u32; MAXN],
+    igm: &mut [u32; MAXN],
+    t1: &mut [u32; MAXN],
+    crt_tmp: &mut [u32; MAXN],
+) {
     let n = 1_usize << logn;
     let hn = n >> 1;
     let slen = MAX_BL_SMALL.get(depth as usize).copied().unwrap_or(0);
@@ -406,8 +444,14 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
 
     // The input occupies 2*n*slen words; the result needs hn*tlen for f
     // and g. We copy the input out first.
-    let mut fs = [0_u32; MAX_PRODUCT];
-    let mut gs = [0_u32; MAX_PRODUCT];
+    fs.fill(0);
+    gs.fill(0);
+    fd.fill(0);
+    gd.fill(0);
+    gm.fill(0);
+    igm.fill(0);
+    t1.fill(0);
+    crt_tmp.fill(0);
     for u in 0..n {
         let source = u.wrapping_mul(slen);
         let (f_dst, g_dst) = (u.wrapping_mul(slen), u.wrapping_mul(slen));
@@ -424,61 +468,85 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
             }
         }
     }
-    let mut fd = [0_u32; MAX_PRODUCT];
-    let mut gd = [0_u32; MAX_PRODUCT];
-    let mut gm = [0_u32; MAXN];
-    let mut igm = [0_u32; MAXN];
-    let mut t1 = [0_u32; MAXN];
 
     for u in 0..slen {
         let current = prime(u);
         let p = current.p;
         let p0i = crate::bigint::modp_ninv31(p);
         let r2 = modp_r2(p, p0i);
-        modp_mkgm2(&mut gm, &mut igm, logn, current.g, p, p0i);
+        modp_mkgm2(
+            gm.as_mut_slice(),
+            igm.as_mut_slice(),
+            logn,
+            current.g,
+            p,
+            p0i,
+        );
 
         for v in 0..n {
-            put(&mut t1, v, at(&fs, v.wrapping_mul(slen).wrapping_add(u)));
+            put(
+                t1.as_mut_slice(),
+                v,
+                at(fs.as_slice(), v.wrapping_mul(slen).wrapping_add(u)),
+            );
         }
         if !in_ntt {
-            modp_ntt2_ext(&mut t1, 1, &gm, logn, p, p0i);
+            modp_ntt2_ext(t1.as_mut_slice(), 1, gm.as_slice(), logn, p, p0i);
         }
         for v in 0..hn {
-            let w0 = at(&t1, v << 1);
-            let w1 = at(&t1, (v << 1).wrapping_add(1));
+            let w0 = at(t1.as_slice(), v << 1);
+            let w1 = at(t1.as_slice(), (v << 1).wrapping_add(1));
             put(
-                &mut fd,
+                fd.as_mut_slice(),
                 v.wrapping_mul(tlen).wrapping_add(u),
                 modp_montymul(modp_montymul(w0, w1, p, p0i), r2, p, p0i),
             );
         }
         if in_ntt {
-            modp_intt2_ext(fs.get_mut(u..).unwrap_or(&mut []), slen, &igm, logn, p, p0i);
+            modp_intt2_ext(
+                fs.get_mut(u..).unwrap_or(&mut []),
+                slen,
+                igm.as_slice(),
+                logn,
+                p,
+                p0i,
+            );
         }
 
         for v in 0..n {
-            put(&mut t1, v, at(&gs, v.wrapping_mul(slen).wrapping_add(u)));
+            put(
+                t1.as_mut_slice(),
+                v,
+                at(gs.as_slice(), v.wrapping_mul(slen).wrapping_add(u)),
+            );
         }
         if !in_ntt {
-            modp_ntt2_ext(&mut t1, 1, &gm, logn, p, p0i);
+            modp_ntt2_ext(t1.as_mut_slice(), 1, gm.as_slice(), logn, p, p0i);
         }
         for v in 0..hn {
-            let w0 = at(&t1, v << 1);
-            let w1 = at(&t1, (v << 1).wrapping_add(1));
+            let w0 = at(t1.as_slice(), v << 1);
+            let w1 = at(t1.as_slice(), (v << 1).wrapping_add(1));
             put(
-                &mut gd,
+                gd.as_mut_slice(),
                 v.wrapping_mul(tlen).wrapping_add(u),
                 modp_montymul(modp_montymul(w0, w1, p, p0i), r2, p, p0i),
             );
         }
         if in_ntt {
-            modp_intt2_ext(gs.get_mut(u..).unwrap_or(&mut []), slen, &igm, logn, p, p0i);
+            modp_intt2_ext(
+                gs.get_mut(u..).unwrap_or(&mut []),
+                slen,
+                igm.as_slice(),
+                logn,
+                p,
+                p0i,
+            );
         }
         if !out_ntt {
             modp_intt2_ext(
                 fd.get_mut(u..).unwrap_or(&mut []),
                 tlen,
-                &igm,
+                igm.as_slice(),
                 logn - 1,
                 p,
                 p0i,
@@ -486,7 +554,7 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
             modp_intt2_ext(
                 gd.get_mut(u..).unwrap_or(&mut []),
                 tlen,
-                &igm,
+                igm.as_slice(),
                 logn - 1,
                 p,
                 p0i,
@@ -494,9 +562,8 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
         }
     }
 
-    let mut crt_tmp = [0_u32; MAXN];
-    zint_rebuild_crt(&mut fs, slen, slen, n, &PRIMES, true, &mut crt_tmp);
-    zint_rebuild_crt(&mut gs, slen, slen, n, &PRIMES, true, &mut crt_tmp);
+    zint_rebuild_crt(fs, slen, slen, n, &PRIMES, true, crt_tmp);
+    zint_rebuild_crt(gs, slen, slen, n, &PRIMES, true, crt_tmp);
 
     for u in slen..tlen {
         let current = prime(u);
@@ -504,7 +571,14 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
         let p0i = crate::bigint::modp_ninv31(p);
         let r2 = modp_r2(p, p0i);
         let rx = modp_rx(u32::try_from(slen).unwrap_or(0), p, p0i, r2);
-        modp_mkgm2(&mut gm, &mut igm, logn, current.g, p, p0i);
+        modp_mkgm2(
+            gm.as_mut_slice(),
+            igm.as_mut_slice(),
+            logn,
+            current.g,
+            p,
+            p0i,
+        );
         for v in 0..n {
             let coefficient = fs
                 .get(v.wrapping_mul(slen)..)
@@ -512,17 +586,17 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
                 .get(..slen)
                 .unwrap_or(&[]);
             put(
-                &mut t1,
+                t1.as_mut_slice(),
                 v,
                 zint_mod_small_signed(coefficient, p, p0i, r2, rx),
             );
         }
-        modp_ntt2_ext(&mut t1, 1, &gm, logn, p, p0i);
+        modp_ntt2_ext(t1.as_mut_slice(), 1, gm.as_slice(), logn, p, p0i);
         for v in 0..hn {
-            let w0 = at(&t1, v << 1);
-            let w1 = at(&t1, (v << 1).wrapping_add(1));
+            let w0 = at(t1.as_slice(), v << 1);
+            let w1 = at(t1.as_slice(), (v << 1).wrapping_add(1));
             put(
-                &mut fd,
+                fd.as_mut_slice(),
                 v.wrapping_mul(tlen).wrapping_add(u),
                 modp_montymul(modp_montymul(w0, w1, p, p0i), r2, p, p0i),
             );
@@ -534,17 +608,17 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
                 .get(..slen)
                 .unwrap_or(&[]);
             put(
-                &mut t1,
+                t1.as_mut_slice(),
                 v,
                 zint_mod_small_signed(coefficient, p, p0i, r2, rx),
             );
         }
-        modp_ntt2_ext(&mut t1, 1, &gm, logn, p, p0i);
+        modp_ntt2_ext(t1.as_mut_slice(), 1, gm.as_slice(), logn, p, p0i);
         for v in 0..hn {
-            let w0 = at(&t1, v << 1);
-            let w1 = at(&t1, (v << 1).wrapping_add(1));
+            let w0 = at(t1.as_slice(), v << 1);
+            let w1 = at(t1.as_slice(), (v << 1).wrapping_add(1));
             put(
-                &mut gd,
+                gd.as_mut_slice(),
                 v.wrapping_mul(tlen).wrapping_add(u),
                 modp_montymul(modp_montymul(w0, w1, p, p0i), r2, p, p0i),
             );
@@ -553,7 +627,7 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
             modp_intt2_ext(
                 fd.get_mut(u..).unwrap_or(&mut []),
                 tlen,
-                &igm,
+                igm.as_slice(),
                 logn - 1,
                 p,
                 p0i,
@@ -561,7 +635,7 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
             modp_intt2_ext(
                 gd.get_mut(u..).unwrap_or(&mut []),
                 tlen,
-                &igm,
+                igm.as_slice(),
                 logn - 1,
                 p,
                 p0i,
@@ -576,14 +650,14 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
             put(
                 data,
                 destination.wrapping_add(v),
-                at(&fd, source.wrapping_add(v)),
+                at(fd.as_slice(), source.wrapping_add(v)),
             );
             put(
                 data,
                 hn.wrapping_mul(tlen)
                     .wrapping_add(destination)
                     .wrapping_add(v),
-                at(&gd, source.wrapping_add(v)),
+                at(gd.as_slice(), source.wrapping_add(v)),
             );
         }
     }
@@ -596,28 +670,44 @@ fn make_fg_step(data: &mut [u32], logn: u32, depth: u32, in_ntt: bool, out_ntt: 
 /// Solves the deepest NTRU level: resultants and binary GCD.
 fn solve_ntru_deepest(
     logn_top: u32,
-    f: &[i8],
-    g: &[i8],
+    ws: &mut KeygenWorkspace,
 ) -> Option<([u32; MAX_LLEN], [u32; MAX_LLEN])> {
     let len = MAX_BL_SMALL.get(logn_top as usize).copied().unwrap_or(0);
-    let mut work = [0_u32; MAX_PRODUCT];
     let mut f_big = [0_u32; MAX_LLEN];
     let mut g_big = [0_u32; MAX_LLEN];
 
-    make_fg(&mut work, f, g, logn_top, logn_top, false);
-    let mut crt_tmp = [0_u32; MAXN];
-    zint_rebuild_crt(&mut work, len, len, 2, &PRIMES, false, &mut crt_tmp);
+    ws.b6.fill(0);
+    {
+        let (work, b8, b9, b10, b11, gm, igm, t1, crt_tmp) = (
+            &mut ws.b6,
+            &mut ws.b8,
+            &mut ws.b9,
+            &mut ws.b10,
+            &mut ws.b11,
+            &mut ws.gm,
+            &mut ws.igm,
+            &mut ws.t1,
+            &mut ws.crt_tmp,
+        );
+        make_fg(
+            work, &ws.key_f, &ws.key_g, logn_top, logn_top, false, b8, b9, b10, b11, gm, igm, t1,
+            crt_tmp,
+        );
+    }
+    ws.crt_tmp.fill(0);
+    zint_rebuild_crt(&mut ws.b6, len, len, 2, &PRIMES, false, &mut ws.crt_tmp);
     for u in 0..len {
         if let (Some(f_slot), Some(g_slot)) = (f_big.get_mut(u), g_big.get_mut(u)) {
-            *f_slot = at(&work, u);
-            *g_slot = at(&work, len.wrapping_add(u));
+            *f_slot = at(&ws.b6, u);
+            *g_slot = at(&ws.b6, len.wrapping_add(u));
         }
     }
     let f_input = f_big;
     let g_input = g_big;
-    let mut tmp = [0_u32; MAX_LLEN * 4];
+    ws.b7.fill(0);
+    let tmp = &mut ws.b7[..MAX_LLEN * 4];
     let _ = len;
-    if !zint_bezout(&mut g_big, &mut f_big, &f_input, &g_input, &mut tmp) {
+    if !zint_bezout(&mut g_big, &mut f_big, &f_input, &g_input, tmp) {
         return None;
     }
     if zint_mul_small(&mut f_big, 12_289) != 0 || zint_mul_small(&mut g_big, 12_289) != 0 {
@@ -628,19 +718,14 @@ fn solve_ntru_deepest(
 
 /// Solves the NTRU equation at an intermediate level.
 ///
-/// Input `(fd, gd)` is one level deeper (stride `fd_stride`), output is
-/// written with stride `MAX_BL_SMALL[depth]`.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+/// Input is in `ws.b0/ws.b1` (stride `fd_stride`), output is written to
+/// `ws.b2/ws.b3` with stride `MAX_BL_SMALL[depth]`.
+#[allow(clippy::too_many_lines)]
 fn solve_ntru_intermediate(
     logn_top: u32,
-    f: &[i8],
-    g: &[i8],
     depth: u32,
-    fd_input: &[u32],
-    gd_input: &[u32],
     fd_stride: usize,
-    out_f: &mut [u32],
-    out_g: &mut [u32],
+    ws: &mut KeygenWorkspace,
 ) -> bool {
     let logn = logn_top.wrapping_sub(depth);
     let n = 1_usize << logn;
@@ -649,40 +734,56 @@ fn solve_ntru_intermediate(
     let dlen = MAX_BL_SMALL.get(depth as usize + 1).copied().unwrap_or(0);
     let llen = MAX_BL_LARGE.get(depth as usize).copied().unwrap_or(0);
 
-    let mut fd = [0_u32; MAX_PRODUCT];
-    let mut gd = [0_u32; MAX_PRODUCT];
+    ws.b4.fill(0);
+    ws.b5.fill(0);
     for u in 0..hn {
         for v in 0..dlen {
             let index = u.wrapping_mul(dlen).wrapping_add(v);
-            if let Some(slot) = fd.get_mut(index) {
-                *slot = at(fd_input, u.wrapping_mul(fd_stride).wrapping_add(v));
+            if let Some(slot) = ws.b4.get_mut(index) {
+                *slot = at(&ws.b0, u.wrapping_mul(fd_stride).wrapping_add(v));
             }
-            if let Some(slot) = gd.get_mut(index) {
-                *slot = at(gd_input, u.wrapping_mul(fd_stride).wrapping_add(v));
+            if let Some(slot) = ws.b5.get_mut(index) {
+                *slot = at(&ws.b1, u.wrapping_mul(fd_stride).wrapping_add(v));
             }
         }
     }
 
-    let mut fg = [0_u32; MAX_PRODUCT * 2];
-    make_fg(&mut fg, f, g, logn_top, depth, true);
-    let mut ft = [0_u32; MAX_PRODUCT];
-    let mut gt = [0_u32; MAX_PRODUCT];
+    ws.fgbuf.fill(0);
+    {
+        let (fgbuf, b8, b9, b10, b11, gm_s, igm_s, t1s, crt) = (
+            &mut ws.fgbuf,
+            &mut ws.b8,
+            &mut ws.b9,
+            &mut ws.b10,
+            &mut ws.b11,
+            &mut ws.gm,
+            &mut ws.igm,
+            &mut ws.t1,
+            &mut ws.crt_tmp,
+        );
+        make_fg(
+            fgbuf, &ws.key_f, &ws.key_g, logn_top, depth, true, b8, b9, b10, b11, gm_s, igm_s, t1s,
+            crt,
+        );
+    }
+    ws.b6.fill(0);
+    ws.b7.fill(0);
     for u in 0..n.wrapping_mul(slen) {
-        if let Some(slot) = ft.get_mut(u) {
-            *slot = at(&fg, u);
+        if let Some(slot) = ws.b6.get_mut(u) {
+            *slot = at(&ws.fgbuf, u);
         }
-        if let Some(slot) = gt.get_mut(u) {
-            *slot = at(&fg, n.wrapping_mul(slen).wrapping_add(u));
+        if let Some(slot) = ws.b7.get_mut(u) {
+            *slot = at(&ws.fgbuf, n.wrapping_mul(slen).wrapping_add(u));
         }
     }
 
-    let mut big_f = [0_u32; MAX_PRODUCT];
-    let mut big_g = [0_u32; MAX_PRODUCT];
-    let mut t1 = [0_u32; MAX_PRODUCT];
+    ws.b8.fill(0);
+    ws.b9.fill(0);
+    ws.b10.fill(0);
 
     // Reduce Fd and Gd modulo the primes we will need, into Ft/Gt.
-    let mut ft_reduced = [0_u32; MAX_PRODUCT];
-    let mut gt_reduced = [0_u32; MAX_PRODUCT];
+    ws.b11.fill(0);
+    ws.tmp_prod.fill(0);
     for u in 0..llen {
         let current = prime(u);
         let p = current.p;
@@ -690,35 +791,37 @@ fn solve_ntru_intermediate(
         let r2 = modp_r2(p, p0i);
         let rx = modp_rx(u32::try_from(dlen).unwrap_or(0), p, p0i, r2);
         for v in 0..hn {
-            let coefficient = fd
+            let coefficient = ws
+                .b4
                 .get(v.wrapping_mul(dlen)..)
                 .unwrap_or(&[])
                 .get(..dlen)
                 .unwrap_or(&[]);
             put(
-                &mut ft_reduced,
+                &mut ws.b11,
                 v.wrapping_mul(llen).wrapping_add(u),
                 zint_mod_small_signed(coefficient, p, p0i, r2, rx),
             );
-            let coefficient = gd
+            let coefficient = ws
+                .b5
                 .get(v.wrapping_mul(dlen)..)
                 .unwrap_or(&[])
                 .get(..dlen)
                 .unwrap_or(&[]);
             put(
-                &mut gt_reduced,
+                &mut ws.tmp_prod,
                 v.wrapping_mul(llen).wrapping_add(u),
                 zint_mod_small_signed(coefficient, p, p0i, r2, rx),
             );
         }
     }
 
-    let mut gm = [0_u32; MAXN];
-    let mut igm = [0_u32; MAXN];
-    let mut fx = [0_u32; MAXN];
-    let mut gx = [0_u32; MAXN];
-    let mut fp_arr = [0_u32; MAXN];
-    let mut gp_arr = [0_u32; MAXN];
+    ws.gm.fill(0);
+    ws.igm.fill(0);
+    ws.fx.fill(0);
+    ws.gx.fill(0);
+    ws.fp_arr.fill(0);
+    ws.gp_arr.fill(0);
 
     for u in 0..llen {
         let current = prime(u);
@@ -726,99 +829,123 @@ fn solve_ntru_intermediate(
         let p0i = crate::bigint::modp_ninv31(p);
         let r2 = modp_r2(p, p0i);
         if u == slen {
-            let mut crt_tmp = [0_u32; MAXN];
-            zint_rebuild_crt(&mut ft, slen, slen, n, &PRIMES, true, &mut crt_tmp);
-            zint_rebuild_crt(&mut gt, slen, slen, n, &PRIMES, true, &mut crt_tmp);
+            ws.crt_tmp.fill(0);
+            zint_rebuild_crt(&mut ws.b6, slen, slen, n, &PRIMES, true, &mut ws.crt_tmp);
+            zint_rebuild_crt(&mut ws.b7, slen, slen, n, &PRIMES, true, &mut ws.crt_tmp);
         }
-        modp_mkgm2(&mut gm, &mut igm, logn, current.g, p, p0i);
+        modp_mkgm2(&mut ws.gm, &mut ws.igm, logn, current.g, p, p0i);
         if u < slen {
             for v in 0..n {
-                put(&mut fx, v, at(&ft, v.wrapping_mul(slen).wrapping_add(u)));
-                put(&mut gx, v, at(&gt, v.wrapping_mul(slen).wrapping_add(u)));
+                put(
+                    &mut ws.fx,
+                    v,
+                    at(&ws.b6, v.wrapping_mul(slen).wrapping_add(u)),
+                );
+                put(
+                    &mut ws.gx,
+                    v,
+                    at(&ws.b7, v.wrapping_mul(slen).wrapping_add(u)),
+                );
             }
-            modp_intt2_ext(ft.get_mut(u..).unwrap_or(&mut []), slen, &igm, logn, p, p0i);
-            modp_intt2_ext(gt.get_mut(u..).unwrap_or(&mut []), slen, &igm, logn, p, p0i);
+            modp_intt2_ext(
+                ws.b6.get_mut(u..).unwrap_or(&mut []),
+                slen,
+                &ws.igm,
+                logn,
+                p,
+                p0i,
+            );
+            modp_intt2_ext(
+                ws.b7.get_mut(u..).unwrap_or(&mut []),
+                slen,
+                &ws.igm,
+                logn,
+                p,
+                p0i,
+            );
         } else {
             let rx = modp_rx(u32::try_from(slen).unwrap_or(0), p, p0i, r2);
             for v in 0..n {
-                let f_coefficient = ft
+                let f_coefficient = ws
+                    .b6
                     .get(v.wrapping_mul(slen)..)
                     .unwrap_or(&[])
                     .get(..slen)
                     .unwrap_or(&[]);
                 put(
-                    &mut fx,
+                    &mut ws.fx,
                     v,
                     zint_mod_small_signed(f_coefficient, p, p0i, r2, rx),
                 );
-                let g_coefficient = gt
+                let g_coefficient = ws
+                    .b7
                     .get(v.wrapping_mul(slen)..)
                     .unwrap_or(&[])
                     .get(..slen)
                     .unwrap_or(&[]);
                 put(
-                    &mut gx,
+                    &mut ws.gx,
                     v,
                     zint_mod_small_signed(g_coefficient, p, p0i, r2, rx),
                 );
             }
-            modp_ntt2_ext(&mut fx, 1, &gm, logn, p, p0i);
-            modp_ntt2_ext(&mut gx, 1, &gm, logn, p, p0i);
+            modp_ntt2_ext(&mut ws.fx, 1, &ws.gm, logn, p, p0i);
+            modp_ntt2_ext(&mut ws.gx, 1, &ws.gm, logn, p, p0i);
         }
         for v in 0..hn {
             put(
-                &mut fp_arr,
+                &mut ws.fp_arr,
                 v,
-                at(&ft_reduced, v.wrapping_mul(llen).wrapping_add(u)),
+                at(&ws.b11, v.wrapping_mul(llen).wrapping_add(u)),
             );
             put(
-                &mut gp_arr,
+                &mut ws.gp_arr,
                 v,
-                at(&gt_reduced, v.wrapping_mul(llen).wrapping_add(u)),
+                at(&ws.tmp_prod, v.wrapping_mul(llen).wrapping_add(u)),
             );
         }
         modp_ntt2_ext(
-            fp_arr.get_mut(..hn).unwrap_or(&mut []),
+            ws.fp_arr.get_mut(..hn).unwrap_or(&mut []),
             1,
-            &gm,
+            &ws.gm,
             logn.wrapping_sub(1),
             p,
             p0i,
         );
         modp_ntt2_ext(
-            gp_arr.get_mut(..hn).unwrap_or(&mut []),
+            ws.gp_arr.get_mut(..hn).unwrap_or(&mut []),
             1,
-            &gm,
+            &ws.gm,
             logn.wrapping_sub(1),
             p,
             p0i,
         );
         for v in 0..hn {
-            let ft_a = at(&fx, v << 1);
-            let ft_b = at(&fx, (v << 1).wrapping_add(1));
-            let gt_a = at(&gx, v << 1);
-            let gt_b = at(&gx, (v << 1).wrapping_add(1));
-            let m_fp = modp_montymul(at(&fp_arr, v), r2, p, p0i);
-            let m_gp = modp_montymul(at(&gp_arr, v), r2, p, p0i);
+            let ft_a = at(&ws.fx, v << 1);
+            let ft_b = at(&ws.fx, (v << 1).wrapping_add(1));
+            let gt_a = at(&ws.gx, v << 1);
+            let gt_b = at(&ws.gx, (v << 1).wrapping_add(1));
+            let m_fp = modp_montymul(at(&ws.fp_arr, v), r2, p, p0i);
+            let m_gp = modp_montymul(at(&ws.gp_arr, v), r2, p, p0i);
             put(
-                &mut big_f,
+                &mut ws.b8,
                 v.wrapping_mul(llen.wrapping_mul(2)).wrapping_add(u),
                 modp_montymul(gt_b, m_fp, p, p0i),
             );
             put(
-                &mut big_f,
+                &mut ws.b8,
                 v.wrapping_mul(llen.wrapping_mul(2))
                     .wrapping_add(u)
                     .wrapping_add(llen),
                 modp_montymul(gt_a, m_fp, p, p0i),
             );
             put(
-                &mut big_g,
+                &mut ws.b9,
                 v.wrapping_mul(llen.wrapping_mul(2)).wrapping_add(u),
                 modp_montymul(ft_b, m_gp, p, p0i),
             );
             put(
-                &mut big_g,
+                &mut ws.b9,
                 v.wrapping_mul(llen.wrapping_mul(2))
                     .wrapping_add(u)
                     .wrapping_add(llen),
@@ -826,52 +953,57 @@ fn solve_ntru_intermediate(
             );
         }
         modp_intt2_ext(
-            big_f.get_mut(u..).unwrap_or(&mut []),
+            ws.b8.get_mut(u..).unwrap_or(&mut []),
             llen,
-            &igm,
+            &ws.igm,
             logn,
             p,
             p0i,
         );
         modp_intt2_ext(
-            big_g.get_mut(u..).unwrap_or(&mut []),
+            ws.b9.get_mut(u..).unwrap_or(&mut []),
             llen,
-            &igm,
+            &ws.igm,
             logn,
             p,
             p0i,
         );
     }
-    let mut crt_tmp = [0_u32; MAXN];
-    zint_rebuild_crt(&mut big_f, llen, llen, n, &PRIMES, true, &mut crt_tmp);
-    zint_rebuild_crt(&mut big_g, llen, llen, n, &PRIMES, true, &mut crt_tmp);
+    ws.crt_tmp.fill(0);
+    zint_rebuild_crt(&mut ws.b8, llen, llen, n, &PRIMES, true, &mut ws.crt_tmp);
+    zint_rebuild_crt(&mut ws.b9, llen, llen, n, &PRIMES, true, &mut ws.crt_tmp);
 
     // Babai reduction with the reference implementation's scale schedule,
     // carried out over the integer-only binary64 emulation.
     use crate::softfloat::SoftF64;
-    let mut rt3_array = [SoftF64::ZERO; MAXN];
-    let mut rt4_array = [SoftF64::ZERO; MAXN];
-    let mut rt5_array = [SoftF64::ZERO; MAXN];
-    let mut rt1_array = [SoftF64::ZERO; MAXN];
-    let mut rt2_array = [SoftF64::ZERO; MAXN];
-    let mut k = [0_i32; MAXN];
-    let rt3 = rt3_array.get_mut(..n).unwrap_or(&mut []);
-    let rt4 = rt4_array.get_mut(..n).unwrap_or(&mut []);
-    let rt5 = rt5_array.get_mut(..n).unwrap_or(&mut []);
-    let rt1 = rt1_array.get_mut(..n).unwrap_or(&mut []);
-    let rt2 = rt2_array.get_mut(..n).unwrap_or(&mut []);
+    for v in ws.rt1.get_mut(..n).unwrap_or(&mut []).iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt2.get_mut(..n).unwrap_or(&mut []).iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt3.get_mut(..n).unwrap_or(&mut []).iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt4.get_mut(..n).unwrap_or(&mut []).iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt5.get_mut(..n).unwrap_or(&mut []).iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    ws.kk.fill(0);
 
     let rlen = if slen > 10 { 10 } else { slen };
     poly_big_to_real(
-        rt3,
-        ft.get(slen.wrapping_sub(rlen)..).unwrap_or(&[]),
+        ws.rt3.get_mut(..n).unwrap_or(&mut []),
+        ws.b6.get(slen.wrapping_sub(rlen)..).unwrap_or(&[]),
         rlen,
         slen,
         logn,
     );
     poly_big_to_real(
-        rt4,
-        gt.get(slen.wrapping_sub(rlen)..).unwrap_or(&[]),
+        ws.rt4.get_mut(..n).unwrap_or(&mut []),
+        ws.b7.get(slen.wrapping_sub(rlen)..).unwrap_or(&[]),
         rlen,
         slen,
         logn,
@@ -881,11 +1013,16 @@ fn solve_ntru_intermediate(
     let minbl_fg = entry.0.wrapping_sub(6_i32.wrapping_mul(entry.1));
     let maxbl_fg = entry.0.wrapping_add(6_i32.wrapping_mul(entry.1));
 
-    fft(rt3, logn);
-    fft(rt4, logn);
-    poly_invnorm2_fft(rt5, rt3, rt4, logn);
-    poly_adj_fft(rt3, logn);
-    poly_adj_fft(rt4, logn);
+    fft(ws.rt3.get_mut(..n).unwrap_or(&mut []), logn);
+    fft(ws.rt4.get_mut(..n).unwrap_or(&mut []), logn);
+    poly_invnorm2_fft(
+        ws.rt5.get_mut(..n).unwrap_or(&mut []),
+        ws.rt3.get_mut(..n).unwrap_or(&mut []),
+        ws.rt4.get_mut(..n).unwrap_or(&mut []),
+        logn,
+    );
+    poly_adj_fft(ws.rt3.get_mut(..n).unwrap_or(&mut []), logn);
+    poly_adj_fft(ws.rt4.get_mut(..n).unwrap_or(&mut []), logn);
 
     let mut fg_len = llen;
     let mut maxbl_fg_current = i32::try_from(31_usize.wrapping_mul(llen)).unwrap_or(0);
@@ -895,28 +1032,43 @@ fn solve_ntru_intermediate(
     loop {
         let rlen = if fg_len > 10 { 10 } else { fg_len };
         poly_big_to_real(
-            rt1,
-            big_f.get(fg_len.wrapping_sub(rlen)..).unwrap_or(&[]),
+            ws.rt1.get_mut(..n).unwrap_or(&mut []),
+            ws.b8.get(fg_len.wrapping_sub(rlen)..).unwrap_or(&[]),
             rlen,
             llen,
             logn,
         );
         poly_big_to_real(
-            rt2,
-            big_g.get(fg_len.wrapping_sub(rlen)..).unwrap_or(&[]),
+            ws.rt2.get_mut(..n).unwrap_or(&mut []),
+            ws.b9.get(fg_len.wrapping_sub(rlen)..).unwrap_or(&[]),
             rlen,
             llen,
             logn,
         );
         let scale_fg_current =
             i32::try_from(31_usize.wrapping_mul(fg_len.wrapping_sub(rlen))).unwrap_or(0);
-        fft(rt1, logn);
-        fft(rt2, logn);
-        poly_mul_fft(rt1, rt3, logn);
-        poly_mul_fft(rt2, rt4, logn);
-        poly_add(rt2, rt1);
-        poly_mul_autoadj_fft(rt2, rt5, logn);
-        ifft(rt2, logn);
+        fft(ws.rt1.get_mut(..n).unwrap_or(&mut []), logn);
+        fft(ws.rt2.get_mut(..n).unwrap_or(&mut []), logn);
+        poly_mul_fft(
+            ws.rt1.get_mut(..n).unwrap_or(&mut []),
+            ws.rt3.get_mut(..n).unwrap_or(&mut []),
+            logn,
+        );
+        poly_mul_fft(
+            ws.rt2.get_mut(..n).unwrap_or(&mut []),
+            ws.rt4.get_mut(..n).unwrap_or(&mut []),
+            logn,
+        );
+        poly_add(
+            ws.rt2.get_mut(..n).unwrap_or(&mut []),
+            ws.rt1.get_mut(..n).unwrap_or(&mut []),
+        );
+        poly_mul_autoadj_fft(
+            ws.rt2.get_mut(..n).unwrap_or(&mut []),
+            ws.rt5.get_mut(..n).unwrap_or(&mut []),
+            logn,
+        );
+        ifft(ws.rt2.get_mut(..n).unwrap_or(&mut []), logn);
 
         let mut dc = scale_k
             .wrapping_sub(scale_fg_current)
@@ -936,11 +1088,11 @@ fn solve_ntru_intermediate(
             pt = pt.sqr();
         }
         for u in 0..n {
-            let xv = at_soft(rt2, u).mul(pdc);
+            let xv = at_soft(ws.rt2.get_mut(..n).unwrap_or(&mut []), u).mul(pdc);
             if !mtwo31m1.lt(xv) || !xv.lt(ptwo31m1) {
                 return false;
             }
-            if let Some(slot) = k.get_mut(u) {
+            if let Some(slot) = ws.kk.get_mut(u) {
                 *slot = i32::try_from(xv.rint()).unwrap_or(0);
             }
         }
@@ -948,14 +1100,36 @@ fn solve_ntru_intermediate(
         let scl = u32::try_from(scale_k % 31).unwrap_or(0);
         if depth <= 4 {
             poly_sub_scaled_ntt(
-                &mut big_f, fg_len, llen, &ft, slen, &k, sch, scl, logn, &mut t1,
+                &mut ws.b8,
+                fg_len,
+                llen,
+                &ws.b6,
+                slen,
+                &ws.kk,
+                sch,
+                scl,
+                logn,
+                &mut ws.b10,
             );
             poly_sub_scaled_ntt(
-                &mut big_g, fg_len, llen, &gt, slen, &k, sch, scl, logn, &mut t1,
+                &mut ws.b9,
+                fg_len,
+                llen,
+                &ws.b7,
+                slen,
+                &ws.kk,
+                sch,
+                scl,
+                logn,
+                &mut ws.b10,
             );
         } else {
-            poly_sub_scaled(&mut big_f, fg_len, llen, &ft, slen, &k, sch, scl, logn);
-            poly_sub_scaled(&mut big_g, fg_len, llen, &gt, slen, &k, sch, scl, logn);
+            poly_sub_scaled(
+                &mut ws.b8, fg_len, llen, &ws.b6, slen, &ws.kk, sch, scl, logn,
+            );
+            poly_sub_scaled(
+                &mut ws.b9, fg_len, llen, &ws.b7, slen, &ws.kk, sch, scl, logn,
+            );
         }
         let new_maxbl_fg = scale_k.wrapping_add(maxbl_fg).wrapping_add(10);
         if new_maxbl_fg < maxbl_fg_current {
@@ -977,14 +1151,14 @@ fn solve_ntru_intermediate(
         for u in 0..n {
             let base = u.wrapping_mul(llen);
             let sign_f = 0_u32
-                .wrapping_sub(at(&big_f, base.wrapping_add(fg_len.wrapping_sub(1))) >> 30)
+                .wrapping_sub(at(&ws.b8, base.wrapping_add(fg_len.wrapping_sub(1))) >> 30)
                 >> 1;
             let sign_g = 0_u32
-                .wrapping_sub(at(&big_g, base.wrapping_add(fg_len.wrapping_sub(1))) >> 30)
+                .wrapping_sub(at(&ws.b9, base.wrapping_add(fg_len.wrapping_sub(1))) >> 30)
                 >> 1;
             for v in fg_len..slen {
-                put(&mut big_f, base.wrapping_add(v), sign_f);
-                put(&mut big_g, base.wrapping_add(v), sign_g);
+                put(&mut ws.b8, base.wrapping_add(v), sign_f);
+                put(&mut ws.b9, base.wrapping_add(v), sign_g);
             }
         }
     }
@@ -993,15 +1167,15 @@ fn solve_ntru_intermediate(
         let destination = u.wrapping_mul(slen);
         for v in 0..slen {
             let value = if u < n {
-                at(&big_f, source.wrapping_add(v))
+                at(&ws.b8, source.wrapping_add(v))
             } else {
-                at(&big_g, u.wrapping_sub(n).wrapping_mul(llen).wrapping_add(v))
+                at(&ws.b9, u.wrapping_sub(n).wrapping_mul(llen).wrapping_add(v))
             };
             if u < n {
-                put(out_f, destination.wrapping_add(v), value);
+                put(&mut ws.b2, destination.wrapping_add(v), value);
             } else {
                 put(
-                    out_g,
+                    &mut ws.b3,
                     u.wrapping_sub(n).wrapping_mul(slen).wrapping_add(v),
                     value,
                 );
@@ -1012,17 +1186,14 @@ fn solve_ntru_intermediate(
 }
 
 /// Solves the NTRU equation at binary depth 1.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn solve_ntru_binary_depth1(
-    logn_top: u32,
-    f: &[i8],
-    g: &[i8],
-    fd_input: &[u32],
-    gd_input: &[u32],
-    fd_stride: usize,
-    out_f: &mut [u32],
-    out_g: &mut [u32],
-) -> bool {
+#[allow(clippy::too_many_lines)]
+fn solve_ntru_binary_depth1(logn_top: u32, fd_stride: usize, ws: &mut KeygenWorkspace) -> bool {
+    let (fd_input, gd_input, out_f, out_g) = (
+        &ws.b0 as &[u32],
+        &ws.b1 as &[u32],
+        &mut ws.b2 as &mut [u32],
+        &mut ws.b3 as &mut [u32],
+    );
     let depth = 1_u32;
     let n_top = 1_usize << logn_top;
     let logn = logn_top.wrapping_sub(depth);
@@ -1032,22 +1203,22 @@ fn solve_ntru_binary_depth1(
     let dlen = MAX_BL_SMALL.get(depth as usize + 1).copied().unwrap_or(0);
     let llen = MAX_BL_LARGE.get(depth as usize).copied().unwrap_or(0);
 
-    let mut fd = [0_u32; MAX_PRODUCT];
-    let mut gd = [0_u32; MAX_PRODUCT];
+    ws.b4.fill(0);
+    ws.b5.fill(0);
     for u in 0..hn {
         for v in 0..dlen {
             let index = u.wrapping_mul(dlen).wrapping_add(v);
-            if let Some(slot) = fd.get_mut(index) {
+            if let Some(slot) = ws.b4.get_mut(index) {
                 *slot = at(fd_input, u.wrapping_mul(fd_stride).wrapping_add(v));
             }
-            if let Some(slot) = gd.get_mut(index) {
+            if let Some(slot) = ws.b5.get_mut(index) {
                 *slot = at(gd_input, u.wrapping_mul(fd_stride).wrapping_add(v));
             }
         }
     }
 
-    let mut big_f = [0_u32; MAX_PRODUCT];
-    let mut big_g = [0_u32; MAX_PRODUCT];
+    ws.b6.fill(0);
+    ws.b7.fill(0);
     for u in 0..llen {
         let current = prime(u);
         let p = current.p;
@@ -1055,120 +1226,122 @@ fn solve_ntru_binary_depth1(
         let r2 = modp_r2(p, p0i);
         let rx = modp_rx(u32::try_from(dlen).unwrap_or(0), p, p0i, r2);
         for v in 0..hn {
-            let coefficient = fd
+            let coefficient = ws
+                .b4
                 .get(v.wrapping_mul(dlen)..)
                 .unwrap_or(&[])
                 .get(..dlen)
                 .unwrap_or(&[]);
             put(
-                &mut big_f,
+                &mut ws.b6,
                 v.wrapping_mul(llen).wrapping_add(u),
                 zint_mod_small_signed(coefficient, p, p0i, r2, rx),
             );
-            let coefficient = gd
+            let coefficient = ws
+                .b5
                 .get(v.wrapping_mul(dlen)..)
                 .unwrap_or(&[])
                 .get(..dlen)
                 .unwrap_or(&[]);
             put(
-                &mut big_g,
+                &mut ws.b7,
                 v.wrapping_mul(llen).wrapping_add(u),
                 zint_mod_small_signed(coefficient, p, p0i, r2, rx),
             );
         }
     }
 
-    let mut ft = [0_u32; MAX_PRODUCT];
-    let mut gt = [0_u32; MAX_PRODUCT];
-    let mut gm = [0_u32; MAXN];
-    let mut igm = [0_u32; MAXN];
-    let mut fx = [0_u32; MAXN];
-    let mut gx = [0_u32; MAXN];
-    let mut fp_arr = [0_u32; MAXN];
-    let mut gp_arr = [0_u32; MAXN];
-    let _t1 = [0_u32; MAXN];
-    let _reduction_nonzero = big_f.iter().filter(|v| **v != 0).count();
+    ws.b8.fill(0);
+    ws.b9.fill(0);
+    ws.gm.fill(0);
+    ws.igm.fill(0);
+    ws.fx.fill(0);
+    ws.gx.fill(0);
+    ws.fp_arr.fill(0);
+    ws.gp_arr.fill(0);
+    ws.t1.fill(0);
+    let _reduction_nonzero = ws.b6.iter().filter(|v| **v != 0).count();
 
     for u in 0..llen {
         let current = prime(u);
         let p = current.p;
         let p0i = crate::bigint::modp_ninv31(p);
         let r2 = modp_r2(p, p0i);
-        modp_mkgm2(&mut gm, &mut igm, logn_top, current.g, p, p0i);
+        modp_mkgm2(&mut ws.gm, &mut ws.igm, logn_top, current.g, p, p0i);
         for v in 0..n_top {
             put(
-                &mut fx,
+                &mut ws.fx,
                 v,
-                modp_set(i32::from(f.get(v).copied().unwrap_or(0)), p),
+                modp_set(i32::from(ws.key_f.get(v).copied().unwrap_or(0)), p),
             );
             put(
-                &mut gx,
+                &mut ws.gx,
                 v,
-                modp_set(i32::from(g.get(v).copied().unwrap_or(0)), p),
+                modp_set(i32::from(ws.key_g.get(v).copied().unwrap_or(0)), p),
             );
         }
-        modp_ntt2_ext(&mut fx, 1, &gm, logn_top, p, p0i);
-        modp_ntt2_ext(&mut gx, 1, &gm, logn_top, p, p0i);
+        modp_ntt2_ext(&mut ws.fx, 1, &ws.gm, logn_top, p, p0i);
+        modp_ntt2_ext(&mut ws.gx, 1, &ws.gm, logn_top, p, p0i);
         let mut e = logn_top;
         while e > logn {
-            modp_poly_rec_res(&mut fx, e, p, p0i, r2);
-            modp_poly_rec_res(&mut gx, e, p, p0i, r2);
+            modp_poly_rec_res(&mut ws.fx, e, p, p0i, r2);
+            modp_poly_rec_res(&mut ws.gx, e, p, p0i, r2);
             e = e.wrapping_sub(1);
         }
         for v in 0..hn {
             put(
-                &mut fp_arr,
+                &mut ws.fp_arr,
                 v,
-                at(&big_f, v.wrapping_mul(llen).wrapping_add(u)),
+                at(&ws.b6, v.wrapping_mul(llen).wrapping_add(u)),
             );
             put(
-                &mut gp_arr,
+                &mut ws.gp_arr,
                 v,
-                at(&big_g, v.wrapping_mul(llen).wrapping_add(u)),
+                at(&ws.b7, v.wrapping_mul(llen).wrapping_add(u)),
             );
         }
         modp_ntt2_ext(
-            fp_arr.get_mut(..hn).unwrap_or(&mut []),
+            ws.fp_arr.get_mut(..hn).unwrap_or(&mut []),
             1,
-            &gm,
+            &ws.gm,
             logn.wrapping_sub(1),
             p,
             p0i,
         );
         modp_ntt2_ext(
-            gp_arr.get_mut(..hn).unwrap_or(&mut []),
+            ws.gp_arr.get_mut(..hn).unwrap_or(&mut []),
             1,
-            &gm,
+            &ws.gm,
             logn.wrapping_sub(1),
             p,
             p0i,
         );
         for v in 0..hn {
-            let ft_a = at(&fx, v << 1);
-            let ft_b = at(&fx, (v << 1).wrapping_add(1));
-            let gt_a = at(&gx, v << 1);
-            let gt_b = at(&gx, (v << 1).wrapping_add(1));
-            let m_fp = modp_montymul(at(&fp_arr, v), r2, p, p0i);
-            let m_gp = modp_montymul(at(&gp_arr, v), r2, p, p0i);
+            let ft_a = at(&ws.fx, v << 1);
+            let ft_b = at(&ws.fx, (v << 1).wrapping_add(1));
+            let gt_a = at(&ws.gx, v << 1);
+            let gt_b = at(&ws.gx, (v << 1).wrapping_add(1));
+            let m_fp = modp_montymul(at(&ws.fp_arr, v), r2, p, p0i);
+            let m_gp = modp_montymul(at(&ws.gp_arr, v), r2, p, p0i);
             put(
-                &mut big_f,
+                &mut ws.b6,
                 (v << 1).wrapping_mul(llen).wrapping_add(u),
                 modp_montymul(gt_b, m_fp, p, p0i),
             );
             put(
-                &mut big_f,
+                &mut ws.b6,
                 ((v << 1).wrapping_add(1))
                     .wrapping_mul(llen)
                     .wrapping_add(u),
                 modp_montymul(gt_a, m_fp, p, p0i),
             );
             put(
-                &mut big_g,
+                &mut ws.b7,
                 (v << 1).wrapping_mul(llen).wrapping_add(u),
                 modp_montymul(ft_b, m_gp, p, p0i),
             );
             put(
-                &mut big_g,
+                &mut ws.b7,
                 ((v << 1).wrapping_add(1))
                     .wrapping_mul(llen)
                     .wrapping_add(u),
@@ -1176,56 +1349,78 @@ fn solve_ntru_binary_depth1(
             );
         }
         modp_intt2_ext(
-            big_f.get_mut(u..).unwrap_or(&mut []),
+            ws.b6.get_mut(u..).unwrap_or(&mut []),
             llen,
-            &igm,
+            &ws.igm,
             logn,
             p,
             p0i,
         );
         modp_intt2_ext(
-            big_g.get_mut(u..).unwrap_or(&mut []),
+            ws.b7.get_mut(u..).unwrap_or(&mut []),
             llen,
-            &igm,
+            &ws.igm,
             logn,
             p,
             p0i,
         );
         if u < slen {
-            modp_intt2_ext(&mut fx, 1, &igm, logn, p, p0i);
-            modp_intt2_ext(&mut gx, 1, &igm, logn, p, p0i);
+            modp_intt2_ext(&mut ws.fx, 1, &ws.igm, logn, p, p0i);
+            modp_intt2_ext(&mut ws.gx, 1, &ws.igm, logn, p, p0i);
             for v in 0..n {
-                put(&mut ft, v.wrapping_mul(slen).wrapping_add(u), at(&fx, v));
-                put(&mut gt, v.wrapping_mul(slen).wrapping_add(u), at(&gx, v));
+                put(
+                    &mut ws.b8,
+                    v.wrapping_mul(slen).wrapping_add(u),
+                    at(&ws.fx, v),
+                );
+                put(
+                    &mut ws.b9,
+                    v.wrapping_mul(slen).wrapping_add(u),
+                    at(&ws.gx, v),
+                );
             }
         }
     }
 
-    let mut crt_tmp = [0_u32; MAXN];
-    zint_rebuild_crt(&mut big_f, llen, llen, n, &PRIMES, true, &mut crt_tmp);
-    zint_rebuild_crt(&mut big_g, llen, llen, n, &PRIMES, true, &mut crt_tmp);
-    zint_rebuild_crt(&mut ft, slen, slen, n, &PRIMES, true, &mut crt_tmp);
-    zint_rebuild_crt(&mut gt, slen, slen, n, &PRIMES, true, &mut crt_tmp);
+    ws.crt_tmp.fill(0);
+    zint_rebuild_crt(&mut ws.b6, llen, llen, n, &PRIMES, true, &mut ws.crt_tmp);
+    zint_rebuild_crt(&mut ws.b7, llen, llen, n, &PRIMES, true, &mut ws.crt_tmp);
+    zint_rebuild_crt(&mut ws.b8, slen, slen, n, &PRIMES, true, &mut ws.crt_tmp);
+    zint_rebuild_crt(&mut ws.b9, slen, slen, n, &PRIMES, true, &mut ws.crt_tmp);
 
     // Babai reduction with the reference implementation's single FFT pass,
     // over the integer-only binary64 emulation.
     use crate::softfloat::SoftF64;
-    let mut rt1_array = [SoftF64::ZERO; MAXN];
-    let mut rt2_array = [SoftF64::ZERO; MAXN];
-    let mut rt3_array = [SoftF64::ZERO; MAXN];
-    let mut rt4_array = [SoftF64::ZERO; MAXN];
-    let mut rt5_array = [SoftF64::ZERO; MAXN];
-    let mut rt6_array = [SoftF64::ZERO; MAXN];
-    let rt1 = rt1_array.get_mut(..n).unwrap_or(&mut []);
-    let rt2 = rt2_array.get_mut(..n).unwrap_or(&mut []);
-    let rt3 = rt3_array.get_mut(..n).unwrap_or(&mut []);
-    let rt4 = rt4_array.get_mut(..n).unwrap_or(&mut []);
-    let rt5 = rt5_array.get_mut(..n).unwrap_or(&mut []);
-    let rt6 = rt6_array.get_mut(..n).unwrap_or(&mut []);
-    poly_big_to_real(rt1, &big_f, llen, llen, logn);
-    poly_big_to_real(rt2, &big_g, llen, llen, logn);
-    poly_big_to_real(rt3, &ft, slen, slen, logn);
-    poly_big_to_real(rt4, &gt, slen, slen, logn);
+    for v in ws.rt1.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt2.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt3.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt4.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt5.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt6.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    let (rt1, rt2, rt3, rt4, rt5, rt6) = (
+        ws.rt1.get_mut(..n).unwrap_or(&mut []),
+        ws.rt2.get_mut(..n).unwrap_or(&mut []),
+        ws.rt3.get_mut(..n).unwrap_or(&mut []),
+        ws.rt4.get_mut(..n).unwrap_or(&mut []),
+        ws.rt5.get_mut(..n).unwrap_or(&mut []),
+        ws.rt6.get_mut(..n).unwrap_or(&mut []),
+    );
+    poly_big_to_real(rt1, &ws.b6, llen, llen, logn);
+    poly_big_to_real(rt2, &ws.b7, llen, llen, logn);
+    poly_big_to_real(rt3, &ws.b8, slen, slen, logn);
+    poly_big_to_real(rt4, &ws.b9, slen, slen, logn);
     fft(rt1, logn);
     fft(rt2, logn);
     fft(rt3, logn);
@@ -1267,17 +1462,14 @@ fn solve_ntru_binary_depth1(
 }
 
 /// Solves the NTRU equation at binary depth 0.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn solve_ntru_binary_depth0(
-    logn: u32,
-    f: &[i8],
-    g: &[i8],
-    fd_input: &[u32],
-    gd_input: &[u32],
-    fd_stride: usize,
-    out_f: &mut [u32],
-    out_g: &mut [u32],
-) -> bool {
+#[allow(clippy::too_many_lines)]
+fn solve_ntru_binary_depth0(logn: u32, fd_stride: usize, ws: &mut KeygenWorkspace) -> bool {
+    let (fd_input, gd_input, out_f, out_g) = (
+        &ws.b0 as &[u32],
+        &ws.b1 as &[u32],
+        &mut ws.b2 as &mut [u32],
+        &mut ws.b3 as &mut [u32],
+    );
     let n = 1_usize << logn;
     let hn = n >> 1;
     let current = prime(0);
@@ -1285,167 +1477,185 @@ fn solve_ntru_binary_depth0(
     let p0i = crate::bigint::modp_ninv31(p);
     let r2 = modp_r2(p, p0i);
 
-    let mut fp_arr = [0_u32; MAXN];
-    let mut gp_arr = [0_u32; MAXN];
-    let mut ft = [0_u32; MAXN];
-    let mut gt = [0_u32; MAXN];
-    let mut gm = [0_u32; MAXN];
-    let mut igm = [0_u32; MAXN];
+    ws.fp_arr.fill(0);
+    ws.gp_arr.fill(0);
+    ws.fx.fill(0);
+    ws.gx.fill(0);
+    ws.gm.fill(0);
+    ws.igm.fill(0);
 
-    modp_mkgm2(&mut gm, &mut igm, logn, current.g, p, p0i);
+    modp_mkgm2(&mut ws.gm, &mut ws.igm, logn, current.g, p, p0i);
     for u in 0..hn {
         let coefficient = fd_input.get(u.wrapping_mul(fd_stride)..).unwrap_or(&[]);
-        put(&mut fp_arr, u, modp_set(zint_one_to_plain(coefficient), p));
+        put(
+            &mut ws.fp_arr,
+            u,
+            modp_set(zint_one_to_plain(coefficient), p),
+        );
         let coefficient = gd_input.get(u.wrapping_mul(fd_stride)..).unwrap_or(&[]);
-        put(&mut gp_arr, u, modp_set(zint_one_to_plain(coefficient), p));
+        put(
+            &mut ws.gp_arr,
+            u,
+            modp_set(zint_one_to_plain(coefficient), p),
+        );
     }
     modp_ntt2_ext(
-        fp_arr.get_mut(..hn).unwrap_or(&mut []),
+        ws.fp_arr.get_mut(..hn).unwrap_or(&mut []),
         1,
-        &gm,
+        &ws.gm,
         logn.wrapping_sub(1),
         p,
         p0i,
     );
     modp_ntt2_ext(
-        gp_arr.get_mut(..hn).unwrap_or(&mut []),
+        ws.gp_arr.get_mut(..hn).unwrap_or(&mut []),
         1,
-        &gm,
+        &ws.gm,
         logn.wrapping_sub(1),
         p,
         p0i,
     );
     for u in 0..n {
         put(
-            &mut ft,
+            &mut ws.fx,
             u,
-            modp_set(i32::from(f.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_f.get(u).copied().unwrap_or(0)), p),
         );
         put(
-            &mut gt,
+            &mut ws.gx,
             u,
-            modp_set(i32::from(g.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_g.get(u).copied().unwrap_or(0)), p),
         );
     }
-    modp_ntt2_ext(&mut ft, 1, &gm, logn, p, p0i);
-    modp_ntt2_ext(&mut gt, 1, &gm, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.fx, 1, &ws.gm, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.gx, 1, &ws.gm, logn, p, p0i);
     for u in (0..n).step_by(2) {
-        let ft_a = at(&ft, u);
-        let ft_b = at(&ft, u.wrapping_add(1));
-        let gt_a = at(&gt, u);
-        let gt_b = at(&gt, u.wrapping_add(1));
-        let m_fp = modp_montymul(at(&fp_arr, u >> 1), r2, p, p0i);
-        let m_gp = modp_montymul(at(&gp_arr, u >> 1), r2, p, p0i);
-        put(&mut ft, u, modp_montymul(gt_b, m_fp, p, p0i));
+        let ft_a = at(&ws.fx, u);
+        let ft_b = at(&ws.fx, u.wrapping_add(1));
+        let gt_a = at(&ws.gx, u);
+        let gt_b = at(&ws.gx, u.wrapping_add(1));
+        let m_fp = modp_montymul(at(&ws.fp_arr, u >> 1), r2, p, p0i);
+        let m_gp = modp_montymul(at(&ws.gp_arr, u >> 1), r2, p, p0i);
+        put(&mut ws.fx, u, modp_montymul(gt_b, m_fp, p, p0i));
         put(
-            &mut ft,
+            &mut ws.fx,
             u.wrapping_add(1),
             modp_montymul(gt_a, m_fp, p, p0i),
         );
-        put(&mut gt, u, modp_montymul(ft_b, m_gp, p, p0i));
+        put(&mut ws.gx, u, modp_montymul(ft_b, m_gp, p, p0i));
         put(
-            &mut gt,
+            &mut ws.gx,
             u.wrapping_add(1),
             modp_montymul(ft_a, m_gp, p, p0i),
         );
     }
-    modp_intt2_ext(&mut ft, 1, &igm, logn, p, p0i);
-    modp_intt2_ext(&mut gt, 1, &igm, logn, p, p0i);
+    modp_intt2_ext(&mut ws.fx, 1, &ws.igm, logn, p, p0i);
+    modp_intt2_ext(&mut ws.gx, 1, &ws.igm, logn, p, p0i);
     // The unreduced F and G replace the previous-level values.
     for u in 0..n {
-        put(&mut fp_arr, u, at(&ft, u));
-        put(&mut gp_arr, u, at(&gt, u));
+        put(&mut ws.fp_arr, u, at(&ws.fx, u));
+        put(&mut ws.gp_arr, u, at(&ws.gx, u));
     }
 
     // Babai reduction modulo the single prime.
-    let mut t1 = [0_u32; MAXN];
-    let mut t2 = [0_u32; MAXN];
-    let mut t3 = [0_u32; MAXN];
-    let mut t4 = [0_u32; MAXN];
-    let mut t5 = [0_u32; MAXN];
-    modp_mkgm2(&mut t1, &mut t2, logn, current.g, p, p0i);
-    modp_ntt2_ext(&mut fp_arr, 1, &t1, logn, p, p0i);
-    modp_ntt2_ext(&mut gp_arr, 1, &t1, logn, p, p0i);
+    ws.t1.fill(0);
+    ws.t2.fill(0);
+    ws.t3.fill(0);
+    ws.t4.fill(0);
+    ws.t5.fill(0);
+    modp_mkgm2(&mut ws.t1, &mut ws.t2, logn, current.g, p, p0i);
+    modp_ntt2_ext(&mut ws.fp_arr, 1, &ws.t1, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.gp_arr, 1, &ws.t1, logn, p, p0i);
     put(
-        &mut t4,
+        &mut ws.t4,
         0,
-        modp_set(i32::from(f.first().copied().unwrap_or(0)), p),
+        modp_set(i32::from(ws.key_f.first().copied().unwrap_or(0)), p),
     );
     put(
-        &mut t5,
+        &mut ws.t5,
         0,
-        modp_set(i32::from(f.first().copied().unwrap_or(0)), p),
-    );
-    for u in 1..n {
-        let value = modp_set(i32::from(f.get(u).copied().unwrap_or(0)), p);
-        put(&mut t4, u, value);
-        put(
-            &mut t5,
-            n.wrapping_sub(u),
-            modp_set(-i32::from(f.get(u).copied().unwrap_or(0)), p),
-        );
-    }
-    modp_ntt2_ext(&mut t4, 1, &t1, logn, p, p0i);
-    modp_ntt2_ext(&mut t5, 1, &t1, logn, p, p0i);
-    for u in 0..n {
-        let w = modp_montymul(at(&t5, u), r2, p, p0i);
-        put(&mut t2, u, modp_montymul(w, at(&fp_arr, u), p, p0i));
-        put(&mut t3, u, modp_montymul(w, at(&t4, u), p, p0i));
-    }
-    put(
-        &mut t4,
-        0,
-        modp_set(i32::from(g.first().copied().unwrap_or(0)), p),
-    );
-    put(
-        &mut t5,
-        0,
-        modp_set(i32::from(g.first().copied().unwrap_or(0)), p),
+        modp_set(i32::from(ws.key_f.first().copied().unwrap_or(0)), p),
     );
     for u in 1..n {
+        let value = modp_set(i32::from(ws.key_f.get(u).copied().unwrap_or(0)), p);
+        put(&mut ws.t4, u, value);
         put(
-            &mut t4,
-            u,
-            modp_set(i32::from(g.get(u).copied().unwrap_or(0)), p),
-        );
-        put(
-            &mut t5,
+            &mut ws.t5,
             n.wrapping_sub(u),
-            modp_set(-i32::from(g.get(u).copied().unwrap_or(0)), p),
+            modp_set(-i32::from(ws.key_f.get(u).copied().unwrap_or(0)), p),
         );
     }
-    modp_ntt2_ext(&mut t4, 1, &t1, logn, p, p0i);
-    modp_ntt2_ext(&mut t5, 1, &t1, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.t4, 1, &ws.t1, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.t5, 1, &ws.t1, logn, p, p0i);
     for u in 0..n {
-        let w = modp_montymul(at(&t5, u), r2, p, p0i);
-        let updated2 = modp_add(at(&t2, u), modp_montymul(w, at(&gp_arr, u), p, p0i), p);
-        let updated3 = modp_add(at(&t3, u), modp_montymul(w, at(&t4, u), p, p0i), p);
-        put(&mut t2, u, updated2);
-        put(&mut t3, u, updated3);
+        let w = modp_montymul(at(&ws.t5, u), r2, p, p0i);
+        put(&mut ws.t2, u, modp_montymul(w, at(&ws.fp_arr, u), p, p0i));
+        put(&mut ws.t3, u, modp_montymul(w, at(&ws.t4, u), p, p0i));
     }
-    modp_mkgm2(&mut t1, &mut t4, logn, current.g, p, p0i);
-    modp_intt2_ext(&mut t2, 1, &t4, logn, p, p0i);
-    modp_intt2_ext(&mut t3, 1, &t4, logn, p, p0i);
-    for u in 0..n {
+    put(
+        &mut ws.t4,
+        0,
+        modp_set(i32::from(ws.key_g.first().copied().unwrap_or(0)), p),
+    );
+    put(
+        &mut ws.t5,
+        0,
+        modp_set(i32::from(ws.key_g.first().copied().unwrap_or(0)), p),
+    );
+    for u in 1..n {
         put(
-            &mut t1,
+            &mut ws.t4,
             u,
-            u32::from_ne_bytes(crate::bigint::modp_norm(at(&t2, u), p).to_ne_bytes()),
+            modp_set(i32::from(ws.key_g.get(u).copied().unwrap_or(0)), p),
         );
         put(
-            &mut t2,
+            &mut ws.t5,
+            n.wrapping_sub(u),
+            modp_set(-i32::from(ws.key_g.get(u).copied().unwrap_or(0)), p),
+        );
+    }
+    modp_ntt2_ext(&mut ws.t4, 1, &ws.t1, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.t5, 1, &ws.t1, logn, p, p0i);
+    for u in 0..n {
+        let w = modp_montymul(at(&ws.t5, u), r2, p, p0i);
+        let updated2 = modp_add(
+            at(&ws.t2, u),
+            modp_montymul(w, at(&ws.gp_arr, u), p, p0i),
+            p,
+        );
+        let updated3 = modp_add(at(&ws.t3, u), modp_montymul(w, at(&ws.t4, u), p, p0i), p);
+        put(&mut ws.t2, u, updated2);
+        put(&mut ws.t3, u, updated3);
+    }
+    modp_mkgm2(&mut ws.t1, &mut ws.t4, logn, current.g, p, p0i);
+    modp_intt2_ext(&mut ws.t2, 1, &ws.t4, logn, p, p0i);
+    modp_intt2_ext(&mut ws.t3, 1, &ws.t4, logn, p, p0i);
+    for u in 0..n {
+        put(
+            &mut ws.t1,
             u,
-            u32::from_ne_bytes(crate::bigint::modp_norm(at(&t3, u), p).to_ne_bytes()),
+            u32::from_ne_bytes(crate::bigint::modp_norm(at(&ws.t2, u), p).to_ne_bytes()),
+        );
+        put(
+            &mut ws.t2,
+            u,
+            u32::from_ne_bytes(crate::bigint::modp_norm(at(&ws.t3, u), p).to_ne_bytes()),
         );
     }
     use crate::softfloat::SoftF64;
-    let mut rt3_array = [SoftF64::ZERO; MAXN];
-    let mut rt2_array = [SoftF64::ZERO; MAXN];
-    let rt3 = rt3_array.get_mut(..n).unwrap_or(&mut []);
-    let rt2 = rt2_array.get_mut(..n).unwrap_or(&mut []);
+    for v in ws.rt3.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    for v in ws.rt2.iter_mut() {
+        *v = SoftF64::ZERO;
+    }
+    let (rt3, rt2) = (
+        ws.rt3.get_mut(..n).unwrap_or(&mut []),
+        ws.rt2.get_mut(..n).unwrap_or(&mut []),
+    );
     for u in 0..n {
         if let Some(slot) = rt3.get_mut(u) {
-            *slot = SoftF64::of(i64::from(i32::from_ne_bytes(at(&t2, u).to_ne_bytes())));
+            *slot = SoftF64::of(i64::from(i32::from_ne_bytes(at(&ws.t2, u).to_ne_bytes())));
         }
     }
     fft(rt3, logn);
@@ -1456,7 +1666,7 @@ fn solve_ntru_binary_depth0(
     }
     for u in 0..n {
         if let Some(slot) = rt3.get_mut(u) {
-            *slot = SoftF64::of(i64::from(i32::from_ne_bytes(at(&t1, u).to_ne_bytes())));
+            *slot = SoftF64::of(i64::from(i32::from_ne_bytes(at(&ws.t1, u).to_ne_bytes())));
         }
     }
     fft(rt3, logn);
@@ -1464,166 +1674,140 @@ fn solve_ntru_binary_depth0(
     ifft(rt3, logn);
     for u in 0..n {
         let rounded = i32::try_from(rt3.get(u).copied().unwrap_or_default().rint()).unwrap_or(0);
-        put(&mut t1, u, modp_set(rounded, p));
+        put(&mut ws.t1, u, modp_set(rounded, p));
     }
-    modp_mkgm2(&mut t2, &mut t3, logn, current.g, p, p0i);
+    modp_mkgm2(&mut ws.t2, &mut ws.t3, logn, current.g, p, p0i);
     for u in 0..n {
         put(
-            &mut t4,
+            &mut ws.t4,
             u,
-            modp_set(i32::from(f.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_f.get(u).copied().unwrap_or(0)), p),
         );
         put(
-            &mut t5,
+            &mut ws.t5,
             u,
-            modp_set(i32::from(g.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_g.get(u).copied().unwrap_or(0)), p),
         );
     }
-    modp_ntt2_ext(&mut t1, 1, &t2, logn, p, p0i);
-    modp_ntt2_ext(&mut t4, 1, &t2, logn, p, p0i);
-    modp_ntt2_ext(&mut t5, 1, &t2, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.t1, 1, &ws.t2, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.t4, 1, &ws.t2, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.t5, 1, &ws.t2, logn, p, p0i);
     for u in 0..n {
-        let kw = modp_montymul(at(&t1, u), r2, p, p0i);
-        let updated_f = modp_sub(at(&fp_arr, u), modp_montymul(kw, at(&t4, u), p, p0i), p);
-        let updated_g = modp_sub(at(&gp_arr, u), modp_montymul(kw, at(&t5, u), p, p0i), p);
-        put(&mut fp_arr, u, updated_f);
-        put(&mut gp_arr, u, updated_g);
+        let kw = modp_montymul(at(&ws.t1, u), r2, p, p0i);
+        let updated_f = modp_sub(
+            at(&ws.fp_arr, u),
+            modp_montymul(kw, at(&ws.t4, u), p, p0i),
+            p,
+        );
+        let updated_g = modp_sub(
+            at(&ws.gp_arr, u),
+            modp_montymul(kw, at(&ws.t5, u), p, p0i),
+            p,
+        );
+        put(&mut ws.fp_arr, u, updated_f);
+        put(&mut ws.gp_arr, u, updated_g);
     }
-    modp_intt2_ext(&mut fp_arr, 1, &t3, logn, p, p0i);
-    modp_intt2_ext(&mut gp_arr, 1, &t3, logn, p, p0i);
+    modp_intt2_ext(&mut ws.fp_arr, 1, &ws.t3, logn, p, p0i);
+    modp_intt2_ext(&mut ws.gp_arr, 1, &ws.t3, logn, p, p0i);
     for u in 0..n {
         if let Some(slot) = out_f.get_mut(u) {
-            *slot = u32::from_ne_bytes(crate::bigint::modp_norm(at(&fp_arr, u), p).to_ne_bytes());
+            *slot =
+                u32::from_ne_bytes(crate::bigint::modp_norm(at(&ws.fp_arr, u), p).to_ne_bytes());
         }
         if let Some(slot) = out_g.get_mut(u) {
-            *slot = u32::from_ne_bytes(crate::bigint::modp_norm(at(&gp_arr, u), p).to_ne_bytes());
+            *slot =
+                u32::from_ne_bytes(crate::bigint::modp_norm(at(&ws.gp_arr, u), p).to_ne_bytes());
         }
     }
     true
 }
 
-/// Solves `fG - gF = q` and returns `(F, G)` if the coefficients fit `lim`.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn solve_ntru(
-    logn: u32,
-    f: &[i8],
-    g: &[i8],
-    lim: i32,
-) -> core::result::Result<([i8; MAXN], [i8; MAXN]), u32> {
+/// Solves `fG - gF = q` and stores `(F, G)` in the workspace if coefficients fit `lim`.
+#[allow(clippy::too_many_lines)]
+fn solve_ntru(logn: u32, lim: i32, ws: &mut KeygenWorkspace) -> core::result::Result<(), u32> {
     let n = 1_usize << logn;
-    let (current_f, current_g) = solve_ntru_deepest(logn, f, g).ok_or(1_u32)?;
+    let (current_f, current_g) = solve_ntru_deepest(logn, ws).ok_or(1_u32)?;
     let mut current_stride = MAX_BL_SMALL.get(logn as usize).copied().unwrap_or(0);
-    let mut buffer_f = [0_u32; MAX_PRODUCT];
-    let mut buffer_g = [0_u32; MAX_PRODUCT];
-    buffer_f
+    // buffer_f/buffer_g live in b0/b1 for the whole solve. Clear them first
+    // to match the reference path's zero-initialized buffers even when the
+    // caller reuses a workspace.
+    ws.b0.fill(0);
+    ws.b1.fill(0);
+    ws.b0
         .get_mut(..current_stride)
         .unwrap_or(&mut [])
         .copy_from_slice(current_f.get(..current_stride).unwrap_or(&[]));
-    buffer_g
+    ws.b1
         .get_mut(..current_stride)
         .unwrap_or(&mut [])
         .copy_from_slice(current_g.get(..current_stride).unwrap_or(&[]));
-    if buffer_f.iter().all(|v| *v == 0) {
+    if ws.b0.iter().all(|v| *v == 0) {
         return Err(40);
     }
     if logn <= 2 {
         let mut depth = logn;
         while depth > 0 {
             depth = depth.wrapping_sub(1);
-            let mut next_f = [0_u32; MAX_PRODUCT];
-            let mut next_g = [0_u32; MAX_PRODUCT];
-            if !solve_ntru_intermediate(
-                logn,
-                f,
-                g,
-                depth,
-                &buffer_f,
-                &buffer_g,
-                current_stride,
-                &mut next_f,
-                &mut next_g,
-            ) {
+            ws.b2.fill(0);
+            ws.b3.fill(0);
+            let ok = solve_ntru_intermediate(logn, depth, current_stride, ws);
+            if !ok {
                 return Err(10_u32.wrapping_add(depth));
             }
-            if next_f.iter().all(|v| *v == 0) {
+            if ws.b2.iter().all(|v| *v == 0) {
                 return Err(50_u32.wrapping_add(depth));
             }
-            buffer_f = next_f;
-            buffer_g = next_g;
+            ws.b0.copy_from_slice(&ws.b2);
+            ws.b1.copy_from_slice(&ws.b3);
             current_stride = MAX_BL_SMALL.get(depth as usize).copied().unwrap_or(0);
         }
     } else {
         let mut depth = logn;
         while depth > 2 {
             depth = depth.wrapping_sub(1);
-            let mut next_f = [0_u32; MAX_PRODUCT];
-            let mut next_g = [0_u32; MAX_PRODUCT];
-            if !solve_ntru_intermediate(
-                logn,
-                f,
-                g,
-                depth,
-                &buffer_f,
-                &buffer_g,
-                current_stride,
-                &mut next_f,
-                &mut next_g,
-            ) {
+            ws.b2.fill(0);
+            ws.b3.fill(0);
+            let ok = solve_ntru_intermediate(logn, depth, current_stride, ws);
+            if !ok {
                 return Err(10_u32.wrapping_add(depth));
             }
-            if next_f.iter().all(|v| *v == 0) {
+            if ws.b2.iter().all(|v| *v == 0) {
                 return Err(60_u32.wrapping_add(depth));
             }
-            buffer_f = next_f;
-            buffer_g = next_g;
+            ws.b0.copy_from_slice(&ws.b2);
+            ws.b1.copy_from_slice(&ws.b3);
             current_stride = MAX_BL_SMALL.get(depth as usize).copied().unwrap_or(0);
         }
-        let mut next_f = [0_u32; MAX_PRODUCT];
-        let mut next_g = [0_u32; MAX_PRODUCT];
-        if !solve_ntru_binary_depth1(
-            logn,
-            f,
-            g,
-            &buffer_f,
-            &buffer_g,
-            current_stride,
-            &mut next_f,
-            &mut next_g,
-        ) {
+        ws.b2.fill(0);
+        ws.b3.fill(0);
+        let ok = solve_ntru_binary_depth1(logn, current_stride, ws);
+        if !ok {
             return Err(20);
         }
-        if next_f.iter().all(|v| *v == 0) {
+        if ws.b2.iter().all(|v| *v == 0) {
             return Err(42);
         }
-        buffer_f = next_f;
-        buffer_g = next_g;
-        let mut final_f = [0_u32; MAX_PRODUCT];
-        let mut final_g = [0_u32; MAX_PRODUCT];
-        if !solve_ntru_binary_depth0(
-            logn,
-            f,
-            g,
-            &buffer_f,
-            &buffer_g,
-            1,
-            &mut final_f,
-            &mut final_g,
-        ) {
+        ws.b0.copy_from_slice(&ws.b2);
+        ws.b1.copy_from_slice(&ws.b3);
+        ws.b2.fill(0);
+        ws.b3.fill(0);
+        let ok = solve_ntru_binary_depth0(logn, 1, ws);
+        if !ok {
             return Err(21);
         }
-        if final_f.iter().all(|v| *v == 0) {
+        if ws.b2.iter().all(|v| *v == 0) {
             return Err(41);
         }
-        buffer_f = final_f;
-        buffer_g = final_g;
+        ws.b0.copy_from_slice(&ws.b2);
+        ws.b1.copy_from_slice(&ws.b3);
     }
 
-    let mut big_f = [0_i8; MAXN];
-    let mut big_g = [0_i8; MAXN];
-    if !poly_big_to_small(&mut big_f, &buffer_f, lim, logn) {
+    ws.key_big_f.fill(0);
+    ws.key_big_g.fill(0);
+    if !poly_big_to_small(&mut ws.key_big_f, &ws.b0, lim, logn) {
         return Err(30);
     }
-    if !poly_big_to_small(&mut big_g, &buffer_g, lim, logn) {
+    if !poly_big_to_small(&mut ws.key_big_g, &ws.b1, lim, logn) {
         return Err(31);
     }
 
@@ -1631,72 +1815,76 @@ fn solve_ntru(
     let current = prime(0);
     let p = current.p;
     let p0i = crate::bigint::modp_ninv31(p);
-    let mut ft = [0_u32; MAXN];
-    let mut gt = [0_u32; MAXN];
-    let mut big_ft = [0_u32; MAXN];
-    let mut big_gt = [0_u32; MAXN];
-    let mut gm = [0_u32; MAXN];
-    let mut igm = [0_u32; MAXN];
-    modp_mkgm2(&mut gm, &mut igm, logn, current.g, p, p0i);
+    ws.fx.fill(0);
+    ws.gx.fill(0);
+    ws.fp_arr.fill(0);
+    ws.gp_arr.fill(0);
+    ws.gm.fill(0);
+    ws.igm.fill(0);
+    modp_mkgm2(&mut ws.gm, &mut ws.igm, logn, current.g, p, p0i);
     for u in 0..n {
         put(
-            &mut big_gt,
+            &mut ws.gp_arr,
             u,
-            modp_set(i32::from(big_g.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_big_g.get(u).copied().unwrap_or(0)), p),
         );
         put(
-            &mut ft,
+            &mut ws.fx,
             u,
-            modp_set(i32::from(f.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_f.get(u).copied().unwrap_or(0)), p),
         );
         put(
-            &mut gt,
+            &mut ws.gx,
             u,
-            modp_set(i32::from(g.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_g.get(u).copied().unwrap_or(0)), p),
         );
         put(
-            &mut big_ft,
+            &mut ws.fp_arr,
             u,
-            modp_set(i32::from(big_f.get(u).copied().unwrap_or(0)), p),
+            modp_set(i32::from(ws.key_big_f.get(u).copied().unwrap_or(0)), p),
         );
     }
-    modp_ntt2_ext(&mut ft, 1, &gm, logn, p, p0i);
-    modp_ntt2_ext(&mut gt, 1, &gm, logn, p, p0i);
-    modp_ntt2_ext(&mut big_ft, 1, &gm, logn, p, p0i);
-    modp_ntt2_ext(&mut big_gt, 1, &gm, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.fx, 1, &ws.gm, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.gx, 1, &ws.gm, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.fp_arr, 1, &ws.gm, logn, p, p0i);
+    modp_ntt2_ext(&mut ws.gp_arr, 1, &ws.gm, logn, p, p0i);
     let target = modp_montymul(12_289, 1, p, p0i);
     for u in 0..n {
         let z = modp_sub(
-            modp_montymul(at(&ft, u), at(&big_gt, u), p, p0i),
-            modp_montymul(at(&gt, u), at(&big_ft, u), p, p0i),
+            modp_montymul(at(&ws.fx, u), at(&ws.gp_arr, u), p, p0i),
+            modp_montymul(at(&ws.gx, u), at(&ws.fp_arr, u), p, p0i),
             p,
         );
         if z != target {
             return Err(32);
         }
     }
-    Ok((big_f, big_g))
+    Ok(())
 }
 
 /// Checks the orthogonalized norm of `(f, g)`.
-fn check_ortho_norm(f: &[i8], g: &[i8], logn: u32) -> bool {
+fn check_ortho_norm(logn: u32, ws: &mut KeygenWorkspace) -> bool {
     use crate::real::Real;
     use crate::softfloat::SoftF64;
     let n = 1_usize << logn;
-    let mut rt1_array = [SoftF64::ZERO; MAXN];
-    let mut rt2_array = [SoftF64::ZERO; MAXN];
-    let mut rt3_array = [SoftF64::ZERO; MAXN];
-    let rt1 = rt1_array.get_mut(..n).unwrap_or(&mut []);
-    let rt2 = rt2_array.get_mut(..n).unwrap_or(&mut []);
-    let rt3 = rt3_array.get_mut(..n).unwrap_or(&mut []);
+    ws.rt1.fill(SoftF64::ZERO);
+    ws.rt2.fill(SoftF64::ZERO);
+    ws.rt3.fill(SoftF64::ZERO);
     for u in 0..n {
-        if let Some(slot) = rt1.get_mut(u) {
-            *slot = SoftF64::of(i64::from(f.get(u).copied().unwrap_or(0)));
+        let fv = i64::from(ws.key_f.get(u).copied().unwrap_or(0));
+        let gv = i64::from(ws.key_g.get(u).copied().unwrap_or(0));
+        if let Some(slot) = ws.rt1.get_mut(u) {
+            *slot = SoftF64::of(fv);
         }
-        if let Some(slot) = rt2.get_mut(u) {
-            *slot = SoftF64::of(i64::from(g.get(u).copied().unwrap_or(0)));
+        if let Some(slot) = ws.rt2.get_mut(u) {
+            *slot = SoftF64::of(gv);
         }
     }
+    let (rt1, rt2, rt3) = (
+        ws.rt1.get_mut(..n).unwrap_or(&mut []),
+        ws.rt2.get_mut(..n).unwrap_or(&mut []),
+        ws.rt3.get_mut(..n).unwrap_or(&mut []),
+    );
     fft(rt1, logn);
     fft(rt2, logn);
     poly_invnorm2_fft(rt3, rt1, rt2, logn);
@@ -1718,14 +1906,30 @@ fn check_ortho_norm(f: &[i8], g: &[i8], logn: u32) -> bool {
 
 /// Generates a key pair from a 48-byte seed.
 ///
+/// This convenience path allocates [`KeygenWorkspace`] locally and is intended
+/// for host use and tests. Firmware uses [`keygen_with_workspace`] with a
+/// static BSS workspace so the large solver buffers never live on the stack.
+///
 /// # Errors
 ///
 /// Returns an error for malformed output buffers.
-#[allow(clippy::too_many_lines)]
 pub fn keygen<const LOGN: u32, P: FnDsaParams>(
     seed: &[u8; 48],
     public_key: &mut [u8],
     secret_key: &mut [u8],
+) -> Result<()> {
+    let mut ws = KeygenWorkspace::new();
+    let result = keygen_inner::<LOGN, P>(seed, public_key, secret_key, &mut ws);
+    ws.zeroize();
+    result
+}
+
+#[allow(clippy::too_many_lines)]
+fn keygen_inner<const LOGN: u32, P: FnDsaParams>(
+    seed: &[u8; 48],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+    ws: &mut KeygenWorkspace,
 ) -> Result<()> {
     let logn = LOGN;
     let n = 1_usize << logn;
@@ -1740,51 +1944,56 @@ pub fn keygen<const LOGN: u32, P: FnDsaParams>(
         .finalize()
         .map_err(|_| Error::internal(DETAIL_KEYGEN))?;
 
-    let mut f = [0_i8; MAXN];
-    let mut g = [0_i8; MAXN];
     let limit = 1_i32 << (u32::from(max_fg_bits(logn)).saturating_sub(1));
     let mut attempts = 0_u32;
-    let (h, big_f) = loop {
+    loop {
         attempts = attempts.wrapping_add(1);
         if attempts > MAX_KEYGEN_ATTEMPTS {
             return Err(Error::internal(DETAIL_KEYGEN));
         }
-        poly_small_mkgauss(&mut rng, f.get_mut(..n).unwrap_or(&mut []), logn);
-        poly_small_mkgauss(&mut rng, g.get_mut(..n).unwrap_or(&mut []), logn);
-        if !coefficients_within(&f, &g, n, limit) {
+        poly_small_mkgauss(&mut rng, ws.key_f.get_mut(..n).unwrap_or(&mut []), logn);
+        poly_small_mkgauss(&mut rng, ws.key_g.get_mut(..n).unwrap_or(&mut []), logn);
+        if !coefficients_within(&ws.key_f, &ws.key_g, n, limit) {
             continue;
         }
-        let norm_f = poly_small_sqnorm(f.get(..n).unwrap_or(&[]));
-        let norm_g = poly_small_sqnorm(g.get(..n).unwrap_or(&[]));
+        let norm_f = poly_small_sqnorm(ws.key_f.get(..n).unwrap_or(&[]));
+        let norm_g = poly_small_sqnorm(ws.key_g.get(..n).unwrap_or(&[]));
         let norm = norm_f.wrapping_add(norm_g) | 0_u32.wrapping_sub((norm_f | norm_g) >> 31);
         if norm >= 16_823 {
             continue;
         }
-        if !check_ortho_norm(&f, &g, logn) {
+        if !check_ortho_norm(logn, ws) {
             continue;
         }
-        let mut h_tmp = [0_u16; MAXN];
-        let mut work = [0_u16; MAXN];
-        if !compute_public(
-            h_tmp.get_mut(..n).unwrap_or(&mut []),
-            f.get(..n).unwrap_or(&[]),
-            g.get(..n).unwrap_or(&[]),
-            logn,
-            work.get_mut(..n).unwrap_or(&mut []),
-        ) {
+        ws.key_h.fill(0);
+        ws.key_work.fill(0);
+        let public_ok = {
+            let (f_s, g_s, h_s, w_s) = (
+                ws.key_f.get(..n).unwrap_or(&[]),
+                ws.key_g.get(..n).unwrap_or(&[]),
+                ws.key_h.get_mut(..n).unwrap_or(&mut []),
+                ws.key_work.get_mut(..n).unwrap_or(&mut []),
+            );
+            compute_public(h_s, f_s, g_s, logn, w_s)
+        };
+        if !public_ok {
             continue;
         }
         let fg_limit = (1_i32 << 7) - 1;
-        match solve_ntru(logn, &f, &g, fg_limit).ok() {
-            Some((solved_f, _solved_g)) => break (h_tmp, solved_f),
-            None => {
-                continue;
-            }
+        if solve_ntru(logn, fg_limit, ws).is_err() {
+            continue;
         }
-    };
+        break;
+    }
 
-    crate::engine::encode_public_key::<MAXN>(&h, logn, public_key)?;
-    crate::engine::encode_secret_key::<MAXN>(&f, &g, &big_f, logn, secret_key)?;
+    crate::engine::encode_public_key::<MAXN>(&ws.key_h, logn, public_key)?;
+    crate::engine::encode_secret_key::<MAXN>(
+        &ws.key_f,
+        &ws.key_g,
+        &ws.key_big_f,
+        logn,
+        secret_key,
+    )?;
     Ok(())
 }
 
@@ -1810,7 +2019,12 @@ pub fn solve_ntru_reference(
     logn: u32,
     lim: i32,
 ) -> core::result::Result<([i8; MAXN], [i8; MAXN]), u32> {
-    solve_ntru(logn, f, g, lim)
+    let mut ws = KeygenWorkspace::new();
+    ws.key_f.copy_from_slice(f);
+    ws.key_g.copy_from_slice(g);
+    let result = solve_ntru(logn, lim, &mut ws).map(|()| (ws.key_big_f, ws.key_big_g));
+    ws.zeroize();
+    result
 }
 
 /// Returns the `index`-th sampled `(f, g)` from a seed (debug hook).
@@ -1834,6 +2048,182 @@ pub fn debug_sample_at(seed: &[u8; 48], logn: u32, index: usize) -> ([i8; MAXN],
         poly_small_mkgauss(&mut rng, g.get_mut(..n).unwrap_or(&mut []), logn);
     }
     (f, g)
+}
+
+/// Caller-owned scratch for FN-DSA key generation.
+///
+/// Holds the large NTRU-solver buffers so they can live in static BSS on
+/// firmware targets (the RV32 shim leases one instance) instead of on the
+/// 64 KiB stack. All fields are plain integer/float arrays with no niches,
+/// so volatile zeroization is well-defined for any resident bytes.
+pub struct KeygenWorkspace {
+    b0: [u32; MAX_PRODUCT],
+    b1: [u32; MAX_PRODUCT],
+    b2: [u32; MAX_PRODUCT],
+    b3: [u32; MAX_PRODUCT],
+    b4: [u32; MAX_PRODUCT],
+    b5: [u32; MAX_PRODUCT],
+    b6: [u32; MAX_PRODUCT],
+    b7: [u32; MAX_PRODUCT],
+    b8: [u32; MAX_PRODUCT],
+    b9: [u32; MAX_PRODUCT],
+    b10: [u32; MAX_PRODUCT],
+    b11: [u32; MAX_PRODUCT],
+    tmp_prod: [u32; MAX_PRODUCT],
+    fgbuf: [u32; MAX_PRODUCT * 2],
+    gm: [u32; MAXN],
+    igm: [u32; MAXN],
+    fx: [u32; MAXN],
+    gx: [u32; MAXN],
+    fp_arr: [u32; MAXN],
+    gp_arr: [u32; MAXN],
+    crt_tmp: [u32; MAXN],
+    t1: [u32; MAXN],
+    t2: [u32; MAXN],
+    t3: [u32; MAXN],
+    t4: [u32; MAXN],
+    t5: [u32; MAXN],
+    rt1: [crate::softfloat::SoftF64; MAXN],
+    rt2: [crate::softfloat::SoftF64; MAXN],
+    rt3: [crate::softfloat::SoftF64; MAXN],
+    rt4: [crate::softfloat::SoftF64; MAXN],
+    rt5: [crate::softfloat::SoftF64; MAXN],
+    rt6: [crate::softfloat::SoftF64; MAXN],
+    kk: [i32; MAXN],
+    /// Sampled secret polynomial f (scratch for keygen loop).
+    key_f: [i8; MAXN],
+    /// Sampled secret polynomial g (scratch for keygen loop).
+    key_g: [i8; MAXN],
+    /// Solved NTRU polynomial F result.
+    key_big_f: [i8; MAXN],
+    /// Solved NTRU polynomial G result (kept for solver/reference parity).
+    key_big_g: [i8; MAXN],
+    /// Temporary public-key polynomial.
+    key_h: [u16; MAXN],
+    /// Temporary work buffer for public-key computation.
+    key_work: [u16; MAXN],
+}
+
+impl KeygenWorkspace {
+    /// Creates a zeroed workspace.
+    pub const fn new() -> Self {
+        Self {
+            b0: [0; MAX_PRODUCT],
+            b1: [0; MAX_PRODUCT],
+            b2: [0; MAX_PRODUCT],
+            b3: [0; MAX_PRODUCT],
+            b4: [0; MAX_PRODUCT],
+            b5: [0; MAX_PRODUCT],
+            b6: [0; MAX_PRODUCT],
+            b7: [0; MAX_PRODUCT],
+            b8: [0; MAX_PRODUCT],
+            b9: [0; MAX_PRODUCT],
+            b10: [0; MAX_PRODUCT],
+            b11: [0; MAX_PRODUCT],
+            tmp_prod: [0; MAX_PRODUCT],
+            fgbuf: [0; MAX_PRODUCT * 2],
+            gm: [0; MAXN],
+            igm: [0; MAXN],
+            fx: [0; MAXN],
+            gx: [0; MAXN],
+            fp_arr: [0; MAXN],
+            gp_arr: [0; MAXN],
+            crt_tmp: [0; MAXN],
+            t1: [0; MAXN],
+            t2: [0; MAXN],
+            t3: [0; MAXN],
+            t4: [0; MAXN],
+            t5: [0; MAXN],
+            rt1: [crate::softfloat::SoftF64::ZERO; MAXN],
+            rt2: [crate::softfloat::SoftF64::ZERO; MAXN],
+            rt3: [crate::softfloat::SoftF64::ZERO; MAXN],
+            rt4: [crate::softfloat::SoftF64::ZERO; MAXN],
+            rt5: [crate::softfloat::SoftF64::ZERO; MAXN],
+            rt6: [crate::softfloat::SoftF64::ZERO; MAXN],
+            kk: [0; MAXN],
+            key_f: [0; MAXN],
+            key_g: [0; MAXN],
+            key_big_f: [0; MAXN],
+            key_big_g: [0; MAXN],
+            key_h: [0; MAXN],
+            key_work: [0; MAXN],
+        }
+    }
+    /// Zeroizes the whole workspace.
+    pub fn zeroize(&mut self) {
+        for s in [
+            &mut self.b0[..],
+            &mut self.b1[..],
+            &mut self.b2[..],
+            &mut self.b3[..],
+            &mut self.b4[..],
+            &mut self.b5[..],
+            &mut self.b6[..],
+            &mut self.b7[..],
+            &mut self.b8[..],
+            &mut self.b9[..],
+            &mut self.b10[..],
+            &mut self.b11[..],
+            &mut self.tmp_prod[..],
+            &mut self.fgbuf[..],
+            &mut self.gm[..],
+            &mut self.igm[..],
+            &mut self.fx[..],
+            &mut self.gx[..],
+            &mut self.fp_arr[..],
+            &mut self.gp_arr[..],
+            &mut self.crt_tmp[..],
+            &mut self.t1[..],
+            &mut self.t2[..],
+            &mut self.t3[..],
+            &mut self.t4[..],
+            &mut self.t5[..],
+        ] {
+            pqcore_secret::zeroize_volatile_u32(s);
+        }
+        pqcore_secret::zeroize_volatile_i32(&mut self.kk);
+        pqcore_secret::zeroize_volatile_copy(&mut self.key_f, 0_i8);
+        pqcore_secret::zeroize_volatile_copy(&mut self.key_g, 0_i8);
+        pqcore_secret::zeroize_volatile_copy(&mut self.key_big_f, 0_i8);
+        pqcore_secret::zeroize_volatile_copy(&mut self.key_big_g, 0_i8);
+        pqcore_secret::zeroize_volatile_u16(&mut self.key_h);
+        pqcore_secret::zeroize_volatile_u16(&mut self.key_work);
+        for s in [
+            &mut self.rt1[..],
+            &mut self.rt2[..],
+            &mut self.rt3[..],
+            &mut self.rt4[..],
+            &mut self.rt5[..],
+            &mut self.rt6[..],
+        ] {
+            pqcore_secret::zeroize_volatile_copy(s, crate::softfloat::SoftF64::ZERO);
+        }
+    }
+}
+
+impl Default for KeygenWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Generates a key pair using a caller-owned workspace (stack-light path).
+///
+/// The workspace is zeroized on entry and on every exit path.
+///
+/// # Errors
+///
+/// Propagates key-generation failures or a rejected key.
+pub fn keygen_with_workspace<const LOGN: u32, P: FnDsaParams>(
+    seed: &[u8; 48],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+    ws: &mut KeygenWorkspace,
+) -> Result<()> {
+    ws.zeroize();
+    let result = keygen_inner::<LOGN, P>(seed, public_key, secret_key, ws);
+    ws.zeroize();
+    result
 }
 
 #[cfg(test)]
@@ -3830,37 +4220,57 @@ mod tests {
         let f = [1_i8, -2, 3, 0];
         assert_eq!(poly_small_sqnorm(&f), 14);
     }
-}
 
-/// Caller-owned workspace for FN-DSA key generation (compatibility shim).
-/// The current keygen path does not use this workspace; it is accepted to
-/// preserve the workspace API while the stack-reduction refactor is stabilized.
-pub struct KeygenWorkspace {
-    _unused: [u8; 0],
-}
+    #[test]
+    fn keygen_workspace_zeroize_clears_every_field() {
+        let mut ws = KeygenWorkspace::new();
+        macro_rules! dirty {
+            ($($field:ident),* $(,)?) => {
+                $(
+                    ws.$field.fill(1);
+                )*
+            };
+        }
+        dirty!(
+            b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, tmp_prod, fgbuf, gm, igm, fx, gx,
+            fp_arr, gp_arr, crt_tmp, t1, t2, t3, t4, t5,
+        );
+        ws.kk.fill(-7);
+        let nonzero = crate::softfloat::SoftF64::from_bits(0x3FF0_0000_0000_0000);
+        for field in [
+            &mut ws.rt1[..],
+            &mut ws.rt2[..],
+            &mut ws.rt3[..],
+            &mut ws.rt4[..],
+            &mut ws.rt5[..],
+            &mut ws.rt6[..],
+        ] {
+            field.fill(nonzero);
+        }
 
-impl KeygenWorkspace {
-    /// Creates a zeroed workspace.
-    pub const fn new() -> Self {
-        Self { _unused: [] }
+        ws.zeroize();
+
+        macro_rules! assert_zeroed {
+            ($($field:ident => $zero:expr),* $(,)?) => {
+                $(
+                    assert!(
+                        ws.$field.iter().all(|value| *value == $zero),
+                        concat!(stringify!($field), " retained data after zeroize")
+                    );
+                )*
+            };
+        }
+        assert_zeroed!(
+            b0 => 0, b1 => 0, b2 => 0, b3 => 0, b4 => 0, b5 => 0, b6 => 0, b7 => 0,
+            b8 => 0, b9 => 0, b10 => 0, b11 => 0, tmp_prod => 0, fgbuf => 0,
+            gm => 0, igm => 0, fx => 0, gx => 0, fp_arr => 0, gp_arr => 0,
+            crt_tmp => 0, t1 => 0, t2 => 0, t3 => 0, t4 => 0, t5 => 0, kk => 0,
+            rt1 => crate::softfloat::SoftF64::ZERO,
+            rt2 => crate::softfloat::SoftF64::ZERO,
+            rt3 => crate::softfloat::SoftF64::ZERO,
+            rt4 => crate::softfloat::SoftF64::ZERO,
+            rt5 => crate::softfloat::SoftF64::ZERO,
+            rt6 => crate::softfloat::SoftF64::ZERO,
+        );
     }
-    /// Volatile-zeroizes (no-op for empty workspace).
-    pub fn zeroize(&mut self) {
-        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-/// Generates a key pair using the (currently stack-allocating) keygen path.
-/// The workspace parameter is accepted for API compatibility.
-///
-/// # Errors
-///
-/// Propagates key-generation failures or a rejected key.
-pub fn keygen_with_workspace<const LOGN: u32, P: FnDsaParams>(
-    seed: &[u8; 48],
-    public_key: &mut [u8],
-    secret_key: &mut [u8],
-    _ws: &mut KeygenWorkspace,
-) -> Result<()> {
-    keygen::<LOGN, P>(seed, public_key, secret_key)
 }

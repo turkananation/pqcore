@@ -218,19 +218,31 @@ pub(crate) fn keygen_derand<K: HqcKernel>(
     r
 }
 
+/// Borrowed request data for deterministic encapsulation.
+pub(crate) struct EncapsRequest<'a> {
+    pub(crate) ek: &'a [u8],
+    pub(crate) message: &'a [u8],
+    pub(crate) salt: &'a [u8; SALT_BYTES],
+}
+
+/// Borrowed output buffers for deterministic encapsulation.
+pub(crate) struct EncapsOutput<'a> {
+    pub(crate) ct: &'a mut [u8],
+    pub(crate) ss: &'a mut [u8; 32],
+}
+
 /// Deterministic encapsulation from a caller-supplied message and salt.
 pub(crate) fn encaps_derand_with_workspace<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
-    ek: &[u8],
-    message: &[u8],
-    salt: &[u8; SALT_BYTES],
-    ct: &mut [u8],
-    ss: &mut [u8; 32],
+    request: EncapsRequest<'_>,
+    output: EncapsOutput<'_>,
     ws: &mut KemEncapsWorkspace,
 ) -> Result<()> {
     ws.zeroize();
     let result = (|| {
+        let EncapsRequest { ek, message, salt } = request;
+        let EncapsOutput { ct, ss } = output;
         if ek.len() != shape.pk_bytes
             || ct.len() != shape.ct_bytes
             || message.len() != shape.k_bytes
@@ -262,18 +274,14 @@ pub(crate) fn encaps_derand_with_workspace<K: HqcKernel>(
         let (v, salt_target) = rest
             .split_at_mut_checked(shape.n1n2_bytes)
             .ok_or_else(length_error)?;
-        pke::encrypt_with_workspace(
+        let mut ctx = pke::EncryptContext {
             kernel,
             shape,
-            ek,
-            message,
-            theta_ref,
-            u,
-            v,
-            &mut ws.pke,
-            &mut ws.mul,
-            &mut ws.code,
-        )?;
+            ws: &mut ws.pke,
+            mul: &mut ws.mul,
+            code: &mut ws.code,
+        };
+        pke::encrypt_with_workspace(&mut ctx, ek, message, theta_ref, u, v)?;
         poly::copy_into(salt_target, salt)?;
         let key_source = k_theta
             .as_secret_slice()
@@ -296,7 +304,13 @@ pub(crate) fn encaps_derand<K: HqcKernel>(
     ss: &mut [u8; 32],
 ) -> Result<()> {
     let mut ws = KemEncapsWorkspace::new();
-    let r = encaps_derand_with_workspace(kernel, shape, ek, message, salt, ct, ss, &mut ws);
+    let r = encaps_derand_with_workspace(
+        kernel,
+        shape,
+        EncapsRequest { ek, message, salt },
+        EncapsOutput { ct, ss },
+        &mut ws,
+    );
     ws.zeroize();
     r
 }
@@ -388,17 +402,33 @@ fn decaps_decrypt<K: HqcKernel>(
         .as_mut_secret_slice()
         .get_mut(..shape.k_bytes)
         .ok_or_else(length_error)?;
-    pke::decrypt_with_workspace(
+    let mut ctx = pke::DecryptContext {
         kernel,
         shape,
-        pke_secret,
-        parts.u,
-        parts.v,
-        message,
-        &mut ws.pke_decrypt,
-        &mut ws.mul,
-        &mut ws.code,
-    )
+        ws: &mut ws.pke_decrypt,
+        mul: &mut ws.mul,
+        code: &mut ws.code,
+    };
+    pke::decrypt_with_workspace(&mut ctx, pke_secret, parts.u, parts.v, message)
+}
+
+fn decaps_rejection(
+    shape: Shape,
+    parts: &CiphertextParts<'_>,
+    ws: &mut KemDecapsWorkspace,
+    hash_ek: &[u8; 32],
+) -> Result<()> {
+    let sigma = ws
+        .sigma
+        .as_secret_slice()
+        .get(..shape.k_bytes)
+        .ok_or_else(length_error)?;
+    let rejection: &mut [u8; 32] = ws
+        .rejection
+        .as_mut_secret_slice()
+        .try_into()
+        .map_err(|_| length_error())?;
+    hash::hash_j(&[hash_ek, sigma, parts.u, parts.v, parts.salt], rejection)
 }
 
 fn decaps_recompute<K: HqcKernel>(
@@ -447,29 +477,17 @@ fn decaps_recompute<K: HqcKernel>(
         .as_mut_secret_slice()
         .get_mut(..shape.n1n2_bytes)
         .ok_or_else(length_error)?;
-    pke::encrypt_with_workspace(
-        kernel,
-        shape,
-        ek_public,
-        message,
-        theta_ref,
-        u_target,
-        v_target,
-        &mut ws.pke_encrypt,
-        &mut ws.mul,
-        &mut ws.code,
-    )?;
-    let sigma = ws
-        .sigma
-        .as_secret_slice()
-        .get(..shape.k_bytes)
-        .ok_or_else(length_error)?;
-    let rejection: &mut [u8; 32] = ws
-        .rejection
-        .as_mut_secret_slice()
-        .try_into()
-        .map_err(|_| length_error())?;
-    hash::hash_j(&[&hash_ek, sigma, parts.u, parts.v, parts.salt], rejection)
+    {
+        let mut ctx = pke::EncryptContext {
+            kernel,
+            shape,
+            ws: &mut ws.pke_encrypt,
+            mul: &mut ws.mul,
+            code: &mut ws.code,
+        };
+        pke::encrypt_with_workspace(&mut ctx, ek_public, message, theta_ref, u_target, v_target)?;
+    }
+    decaps_rejection(shape, parts, ws, &hash_ek)
 }
 
 fn decaps_select(

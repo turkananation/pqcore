@@ -555,7 +555,7 @@ pub fn sign_dyn_with_workspace<const N: usize>(
             return Err(Error::internal(DETAIL_SIGN));
         }
         attempts = attempts.wrapping_add(1);
-        let mut context = SamplerContext::new(source, logn).inspect_err(|e| {
+        let mut context = SamplerContext::new(source, logn).inspect_err(|_| {
             ws.zeroize();
         })?;
         if do_sign::<N>(&mut context, s2, f, g, big_f, big_g, hm, logn, ws) {

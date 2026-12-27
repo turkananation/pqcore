@@ -36,14 +36,42 @@ fn lookups_find_registered_rows() {
 
 // REQ: PQC-REG-001
 #[test]
-fn every_row_is_draft_until_evidence_exists() {
-    assert_eq!(approved_count(), 0);
+fn approval_status_matches_committed_evidence() {
+    let mut approved = 0_usize;
     for entry in ALGORITHMS {
-        assert_eq!(entry.approval, ApprovalStatus::Draft);
-        assert!(!entry.is_approved());
-        assert!(entry.evidence.is_empty());
-        assert_eq!(entry.cavp_cert, "");
+        if entry.approval == ApprovalStatus::Approved {
+            assert!(
+                !entry.evidence.is_empty(),
+                "approved row {} must cite evidence",
+                entry.id
+            );
+            assert!(entry.is_approved());
+            approved += 1;
+        } else {
+            assert_eq!(entry.approval, ApprovalStatus::Draft);
+            assert!(!entry.is_approved());
+            assert!(entry.evidence.is_empty());
+            assert_eq!(
+                entry.cavp_cert, "",
+                "{} must not claim a CAVP cert",
+                entry.id
+            );
+        }
     }
+    assert_eq!(approved_count(), approved);
+    assert_eq!(approved_count(), 35);
+
+    // Experimental parameter sets remain draft until evidence is committed.
+    let mut drafts: Vec<&str> = ALGORITHMS
+        .iter()
+        .filter(|entry| entry.approval == ApprovalStatus::Draft)
+        .map(|entry| entry.id)
+        .collect();
+    drafts.sort_unstable();
+    assert_eq!(
+        drafts,
+        ["FN-DSA-1024", "FN-DSA-512", "HQC-128", "HQC-192", "HQC-256"]
+    );
 }
 
 // REQ: PQC-REG-001

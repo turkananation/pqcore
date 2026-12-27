@@ -4,6 +4,14 @@
 //! (HQC-1/3/5), matching the official `PQCkemKAT_32.rsp` `ss` fields and the
 //! `pqcore-hqc` `Kem::SHARED_SECRET_BYTES` constant.
 
+#![allow(
+    clippy::as_conversions,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+
 use std::fs;
 use std::path::Path;
 
@@ -76,6 +84,7 @@ fn initialized() -> PqcoreModule {
     let expected = expected_digest();
     // SAFETY: the image is live for its length and `expected` is 32 bytes.
     assert!(
+        // SAFETY: FFI call with live handle/buffers/pointers for this test case.
         unsafe {
             pqcore_module_integrity_check(
                 handle,
@@ -105,7 +114,9 @@ fn hex_bytes(text: &str) -> Vec<u8> {
     assert!(bytes.len().is_multiple_of(2), "odd hex length");
     let mut out = Vec::with_capacity(bytes.len() / 2);
     for pair in bytes.chunks(2) {
-        out.push(nibble(pair[0]).wrapping_shl(4) | nibble(pair[1]));
+        let a = pair.first().copied().unwrap_or(0);
+        let b = pair.get(1).copied().unwrap_or(0);
+        out.push(nibble(a).wrapping_shl(4) | nibble(b));
     }
     out
 }
@@ -115,7 +126,8 @@ fn first_kat(label: &str) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         .join("../../../testdata/hqc")
         .join(label)
         .join("PQCkemKAT_32.rsp");
-    let text = fs::read_to_string(&path).expect("read HQC KAT");
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read HQC KAT {}: {e}", path.display()));
     let mut sk = None;
     let mut ct = None;
     let mut ss = None;
@@ -133,7 +145,11 @@ fn first_kat(label: &str) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
             _ => {}
         }
     }
-    (sk.expect("sk"), ct.expect("ct"), ss.expect("ss"))
+    (
+        sk.unwrap_or_else(|| panic!("sk missing in {}", path.display())),
+        ct.unwrap_or_else(|| panic!("ct missing in {}", path.display())),
+        ss.unwrap_or_else(|| panic!("ss missing in {}", path.display())),
+    )
 }
 
 macro_rules! check_roundtrip {
@@ -144,6 +160,7 @@ macro_rules! check_roundtrip {
         let mut ss1 = [0_u8; 32];
         let mut ss2 = [0_u8; 32];
         let mut svc = service();
+        // SAFETY: FFI call with live handle/buffers/pointers for this test case.
         let error = unsafe {
             $keygen(
                 $handle,
@@ -157,6 +174,7 @@ macro_rules! check_roundtrip {
         assert_eq!(svc.indicator, 1, "HQC is experimental/non-approved");
 
         let mut svc = service();
+        // SAFETY: FFI call with live handle/buffers/pointers for this test case.
         let error = unsafe {
             $encaps(
                 $handle,
@@ -170,6 +188,7 @@ macro_rules! check_roundtrip {
         assert_eq!(svc.written, u32::try_from($ct_len + 32).unwrap_or(u32::MAX));
 
         let mut svc = service();
+        // SAFETY: FFI call with live handle/buffers/pointers for this test case.
         let error = unsafe {
             $decaps(
                 $handle,
@@ -186,6 +205,7 @@ macro_rules! check_roundtrip {
         ct[$ct_len - 1] ^= 0xFF;
         let mut rejected = [0_u8; 32];
         let mut svc = service();
+        // SAFETY: FFI call with live handle/buffers/pointers for this test case.
         let error = unsafe {
             $decaps(
                 $handle,
@@ -201,6 +221,7 @@ macro_rules! check_roundtrip {
         // A short shared-secret buffer is rejected, never a panic.
         let mut short = [0_u8; 16];
         let mut svc = service();
+        // SAFETY: FFI call with live handle/buffers/pointers for this test case.
         let error = unsafe {
             $encaps(
                 $handle,
@@ -221,6 +242,7 @@ macro_rules! check_kat {
         assert_eq!(expected.len(), 32, "KAT shared secret is 32 bytes");
         let mut ss = [0_u8; 32];
         let mut svc = service();
+        // SAFETY: FFI call with live handle/buffers/pointers for this test case.
         let error = unsafe {
             $decaps(
                 $handle,
@@ -285,6 +307,7 @@ fn hqc_service_null_pointer_is_invalid_argument() {
     let handle = initialized();
     let mut ek = [0_u8; 2241];
     let mut dk = [0_u8; 32];
+    // SAFETY: FFI call with live handle/buffers/pointers for this test case.
     let error: PqcoreError = unsafe {
         pqcore_hqc128_keygen(
             handle,

@@ -881,6 +881,45 @@ macro_rules! slhdsa_level {
                 )
             }
 
+            /// Signs a pre-hashed message with `kernel` without FIPS 205 pre-hash strength enforcement.
+            ///
+            /// For NIST ACVP test-vector conformance only.
+            pub fn hash_sign_allow_weak_prehash_with_kernel<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                opt_rand: &[u8; $n],
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
+                Self::hash_sign_impl_allow_weak(
+                    kernel,
+                    secret_key,
+                    message,
+                    context,
+                    prehash,
+                    Some(opt_rand),
+                    signature,
+                )
+            }
+
+            /// Signs a pre-hashed message deterministically with `kernel` without FIPS 205 pre-hash strength enforcement.
+            ///
+            /// For NIST ACVP test-vector conformance only.
+            pub fn hash_sign_deterministic_allow_weak_prehash_with_kernel<K: SlhDsaKernel>(
+                kernel: &K,
+                secret_key: &SecretBytes<$sk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                signature: &mut SignatureBytes<$sig>,
+            ) -> Result<()> {
+                Self::hash_sign_impl_allow_weak(
+                    kernel, secret_key, message, context, prehash, None, signature,
+                )
+            }
+
             fn hash_sign_impl<K: SlhDsaKernel>(
                 kernel: &K,
                 secret_key: &SecretBytes<$sk>,
@@ -1232,6 +1271,22 @@ macro_rules! slhdsa_level {
             ) -> Result<()> {
                 Self::hash_verify_with_kernel_inner(
                     kernel, public_key, message, context, prehash, signature, true,
+                )
+            }
+
+            /// Verifies a pre-hashed message with `kernel` without FIPS 205 pre-hash strength enforcement.
+            ///
+            /// For NIST ACVP test-vector conformance only.
+            pub fn hash_verify_allow_weak_prehash_with_kernel<K: SlhDsaKernel>(
+                kernel: &K,
+                public_key: &PublicKey<$pk>,
+                message: &[u8],
+                context: &[u8],
+                prehash: PreHash,
+                signature: &SignatureBytes<$sig>,
+            ) -> Result<()> {
+                Self::hash_verify_with_kernel_inner(
+                    kernel, public_key, message, context, prehash, signature, false,
                 )
             }
 

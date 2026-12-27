@@ -92,11 +92,6 @@ impl<const COUNT: usize> ScrubPolys<COUNT> {
         &mut self.0
     }
 
-    #[allow(dead_code)]
-    fn get(&self, index: usize) -> Option<&Poly> {
-        self.0.get(index)
-    }
-
     fn get_mut(&mut self, index: usize) -> Option<&mut Poly> {
         self.0.get_mut(index)
     }
@@ -294,7 +289,12 @@ pub struct KeygenWorkspace<const KK: usize, const LL: usize> {
     tr: ScrubBytes<64>,
 }
 
-#[allow(clippy::new_without_default)]
+impl<const KK: usize, const LL: usize> Default for KeygenWorkspace<KK, LL> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const KK: usize, const LL: usize> KeygenWorkspace<KK, LL> {
     /// Creates a zeroed key-generation workspace.
     pub const fn new() -> Self {
@@ -592,7 +592,12 @@ pub struct SignWorkspace<const KK: usize, const LL: usize> {
     attempt: SignAttemptWork<KK, LL>,
 }
 
-#[allow(clippy::new_without_default)]
+impl<const KK: usize, const LL: usize> Default for SignWorkspace<KK, LL> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const KK: usize, const LL: usize> SignWorkspace<KK, LL> {
     /// Creates a zeroed signing workspace.
     pub const fn new() -> Self {
@@ -624,7 +629,12 @@ pub struct VerifyWorkspace<const KK: usize, const LL: usize> {
     encoded: ScrubBytes<1024>,
 }
 
-#[allow(clippy::new_without_default)]
+impl<const KK: usize, const LL: usize> Default for VerifyWorkspace<KK, LL> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const KK: usize, const LL: usize> VerifyWorkspace<KK, LL> {
     /// Creates a zeroed verification workspace.
     pub const fn new() -> Self {

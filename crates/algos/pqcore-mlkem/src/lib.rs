@@ -31,6 +31,13 @@ use pqcore_types::{AlgId, Error, ParameterSet, Result};
 
 use crate::engine::{SHAPE_512, SHAPE_768, SHAPE_1024, Shape};
 
+/// Caller-owned workspace for ML-KEM key generation.
+pub type MlKemKeygenWorkspace = crate::engine::KeygenWork;
+/// Caller-owned workspace for ML-KEM encapsulation.
+pub type MlKemEncapsWorkspace = crate::engine::EncryptWork;
+/// Caller-owned workspace for ML-KEM decapsulation.
+pub type MlKemDecapsWorkspace = crate::engine::DecapsWork;
+
 const DETAIL_LENGTH: u32 = 0x0A10;
 const DETAIL_PAIRWISE: u32 = 0x0A11;
 
@@ -140,6 +147,28 @@ fn keygen_derand_with<const PK: usize, const SK: usize, K: MlKemKernel>(
     }
 }
 
+fn keygen_derand_with_workspace<const PK: usize, const SK: usize, K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    d: &[u8; 32],
+    z: &[u8; 32],
+    workspace: &mut MlKemKeygenWorkspace,
+) -> Result<(EncapsulationKey<PK>, SecretBytes<SK>)> {
+    let mut pk_bytes = [0_u8; PK];
+    let mut sk_bytes = [0_u8; SK];
+    let result =
+        engine::keygen_with_workspace(kernel, shape, d, z, &mut pk_bytes, &mut sk_bytes, workspace);
+    let sk = SecretBytes::from_array(sk_bytes);
+    zeroize_volatile(&mut sk_bytes);
+    match result {
+        Ok(()) => Ok((EncapsulationKey(pk_bytes), sk)),
+        Err(error) => {
+            zeroize_volatile(&mut pk_bytes);
+            Err(error)
+        }
+    }
+}
+
 fn encaps_derand_generic<const PK: usize, const CT: usize>(
     shape: Shape,
     ek: &EncapsulationKey<PK>,
@@ -175,6 +204,35 @@ fn encaps_derand_with<const PK: usize, const CT: usize, K: MlKemKernel>(
     }
 }
 
+fn encaps_derand_with_workspace<const PK: usize, const CT: usize, K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    ek: &EncapsulationKey<PK>,
+    message: &[u8; 32],
+    workspace: &mut MlKemEncapsWorkspace,
+) -> Result<(Ciphertext<CT>, SecretBytes<32>)> {
+    let mut ct_bytes = [0_u8; CT];
+    let mut shared_bytes = [0_u8; 32];
+    let result = engine::encaps_with_workspace(
+        kernel,
+        shape,
+        ek.as_ref(),
+        message,
+        &mut ct_bytes,
+        &mut shared_bytes,
+        workspace,
+    );
+    let shared = SecretBytes::from_array(shared_bytes);
+    zeroize_volatile(&mut shared_bytes);
+    match result {
+        Ok(()) => Ok((Ciphertext(ct_bytes), shared)),
+        Err(error) => {
+            zeroize_volatile(&mut ct_bytes);
+            Err(error)
+        }
+    }
+}
+
 fn decaps_generic<const SK: usize, const CT: usize>(
     shape: Shape,
     dk: &SecretBytes<SK>,
@@ -196,6 +254,27 @@ fn decaps_with<const SK: usize, const CT: usize, K: MlKemKernel>(
         dk.as_secret_slice(),
         ciphertext.as_ref(),
         &mut shared_bytes,
+    );
+    let shared = SecretBytes::from_array(shared_bytes);
+    zeroize_volatile(&mut shared_bytes);
+    result.map(|()| shared)
+}
+
+fn decaps_with_workspace<const SK: usize, const CT: usize, K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    dk: &SecretBytes<SK>,
+    ciphertext: &Ciphertext<CT>,
+    workspace: &mut MlKemDecapsWorkspace,
+) -> Result<SecretBytes<32>> {
+    let mut shared_bytes = [0_u8; 32];
+    let result = engine::decaps_with_workspace(
+        kernel,
+        shape,
+        dk.as_secret_slice(),
+        ciphertext.as_ref(),
+        &mut shared_bytes,
+        workspace,
     );
     let shared = SecretBytes::from_array(shared_bytes);
     zeroize_volatile(&mut shared_bytes);
@@ -249,6 +328,57 @@ impl ParameterSet for MlKem512 {
 }
 
 impl MlKem512 {
+    /// Deterministic key generation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or kernel failures.
+    pub fn keygen_derand_with_workspace(
+        d: &[u8; 32],
+        z: &[u8; 32],
+        workspace: &mut MlKemKeygenWorkspace,
+    ) -> Result<(MlKem512EncapsulationKey, SecretBytes<1632>)> {
+        keygen_derand_with_workspace(&PortableMlKemKernel::new(), SHAPE_512, d, z, workspace)
+    }
+
+    /// Deterministic encapsulation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a malformed encapsulation key or propagates kernel failures.
+    pub fn encaps_derand_with_workspace(
+        ek: &MlKem512EncapsulationKey,
+        message: &[u8; 32],
+        workspace: &mut MlKemEncapsWorkspace,
+    ) -> Result<(MlKem512Ciphertext, SecretBytes<32>)> {
+        encaps_derand_with_workspace(
+            &PortableMlKemKernel::new(),
+            SHAPE_512,
+            ek,
+            message,
+            workspace,
+        )
+    }
+
+    /// Decapsulation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid decapsulation key or propagates internal failures.
+    pub fn decaps_with_workspace(
+        dk: &SecretBytes<1632>,
+        ciphertext: &MlKem512Ciphertext,
+        workspace: &mut MlKemDecapsWorkspace,
+    ) -> Result<SecretBytes<32>> {
+        decaps_with_workspace(
+            &PortableMlKemKernel::new(),
+            SHAPE_512,
+            dk,
+            ciphertext,
+            workspace,
+        )
+    }
+
     /// Deterministically generates a key pair from `d` and `z`.
     ///
     /// # Errors
@@ -422,6 +552,57 @@ impl ParameterSet for MlKem768 {
 }
 
 impl MlKem768 {
+    /// Deterministic key generation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or kernel failures.
+    pub fn keygen_derand_with_workspace(
+        d: &[u8; 32],
+        z: &[u8; 32],
+        workspace: &mut MlKemKeygenWorkspace,
+    ) -> Result<(MlKem768EncapsulationKey, SecretBytes<2400>)> {
+        keygen_derand_with_workspace(&PortableMlKemKernel::new(), SHAPE_768, d, z, workspace)
+    }
+
+    /// Deterministic encapsulation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a malformed encapsulation key or propagates kernel failures.
+    pub fn encaps_derand_with_workspace(
+        ek: &MlKem768EncapsulationKey,
+        message: &[u8; 32],
+        workspace: &mut MlKemEncapsWorkspace,
+    ) -> Result<(MlKem768Ciphertext, SecretBytes<32>)> {
+        encaps_derand_with_workspace(
+            &PortableMlKemKernel::new(),
+            SHAPE_768,
+            ek,
+            message,
+            workspace,
+        )
+    }
+
+    /// Decapsulation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid decapsulation key or propagates internal failures.
+    pub fn decaps_with_workspace(
+        dk: &SecretBytes<2400>,
+        ciphertext: &MlKem768Ciphertext,
+        workspace: &mut MlKemDecapsWorkspace,
+    ) -> Result<SecretBytes<32>> {
+        decaps_with_workspace(
+            &PortableMlKemKernel::new(),
+            SHAPE_768,
+            dk,
+            ciphertext,
+            workspace,
+        )
+    }
+
     /// Deterministically generates a key pair from `d` and `z`.
     ///
     /// # Errors
@@ -595,6 +776,57 @@ impl ParameterSet for MlKem1024 {
 }
 
 impl MlKem1024 {
+    /// Deterministic key generation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Propagates internal hash or kernel failures.
+    pub fn keygen_derand_with_workspace(
+        d: &[u8; 32],
+        z: &[u8; 32],
+        workspace: &mut MlKemKeygenWorkspace,
+    ) -> Result<(MlKem1024EncapsulationKey, SecretBytes<3168>)> {
+        keygen_derand_with_workspace(&PortableMlKemKernel::new(), SHAPE_1024, d, z, workspace)
+    }
+
+    /// Deterministic encapsulation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a malformed encapsulation key or propagates kernel failures.
+    pub fn encaps_derand_with_workspace(
+        ek: &MlKem1024EncapsulationKey,
+        message: &[u8; 32],
+        workspace: &mut MlKemEncapsWorkspace,
+    ) -> Result<(MlKem1024Ciphertext, SecretBytes<32>)> {
+        encaps_derand_with_workspace(
+            &PortableMlKemKernel::new(),
+            SHAPE_1024,
+            ek,
+            message,
+            workspace,
+        )
+    }
+
+    /// Decapsulation with a caller-owned workspace.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid decapsulation key or propagates internal failures.
+    pub fn decaps_with_workspace(
+        dk: &SecretBytes<3168>,
+        ciphertext: &MlKem1024Ciphertext,
+        workspace: &mut MlKemDecapsWorkspace,
+    ) -> Result<SecretBytes<32>> {
+        decaps_with_workspace(
+            &PortableMlKemKernel::new(),
+            SHAPE_1024,
+            dk,
+            ciphertext,
+            workspace,
+        )
+    }
+
     /// Deterministically generates a key pair from `d` and `z`.
     ///
     /// # Errors

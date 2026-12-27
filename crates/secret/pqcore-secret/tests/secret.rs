@@ -44,6 +44,12 @@ fn zeroize_clears_every_byte() {
     let mut words_i32 = [-1_i32; 8];
     pqcore_secret::zeroize_volatile_i32(&mut words_i32);
     assert!(words_i32.iter().all(|word| *word == 0));
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct Wrapper(u64);
+    let mut wrapped = [Wrapper(0xAAAA_BBBB_CCCC_DDDD); 4];
+    pqcore_secret::zeroize_volatile_copy(&mut wrapped, Wrapper(0));
+    assert!(wrapped.iter().all(|value| *value == Wrapper(0)));
 }
 
 // REQ: PQC-FIPS-010

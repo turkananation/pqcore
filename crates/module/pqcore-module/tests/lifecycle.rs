@@ -58,7 +58,8 @@ fn services_require_the_operational_state() -> Result<()> {
         let mut operational = module.operational()?;
         let mut output = [0_u8; 32];
         let service = operational.sha256(b"abc", &mut output)?;
-        assert_eq!(service.indicator(), ServiceIndicator::NonApproved);
+        // NIST-approved algorithms report Approved with committed evidence.
+        assert_eq!(service.indicator(), ServiceIndicator::Approved);
         assert_eq!(service.written(), 32);
         assert_eq!(
             output,

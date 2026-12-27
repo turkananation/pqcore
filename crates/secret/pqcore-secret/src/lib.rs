@@ -1,7 +1,8 @@
 //! Volatile zeroization and fixed-size secret containers.
 //!
 //! This is the only core-tier crate allowed `unsafe` (PQC-RES-001). The unsafe
-//! surface is one volatile write in [`zeroize_volatile`], justified inline.
+//! surface is the volatile writes in the `zeroize_volatile*` helpers,
+//! justified inline.
 //! Secret types deliberately do not implement `Eq`, `Ord`, `Index`, `Copy`,
 //! `Clone`, or a content-revealing `Debug` (PQC-CT-002). Comparison goes
 //! through [`SecretBytes::ct_eq`].
@@ -82,6 +83,23 @@ pub fn zeroize_volatile_i32(words: &mut [i32]) {
         // SAFETY: `word` is a valid, aligned, exclusive reference to one i32 for
         // the duration of the write, and a volatile write is permitted on it.
         unsafe { core::ptr::write_volatile(word, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// Overwrites a slice of plain `Copy` values with `zero` using volatile
+/// writes, then fences.
+///
+/// This lets crates that forbid `unsafe` volatile-zeroize plain wrapper
+/// types (such as integer-backed fixed-point values) without relying on an
+/// optimizer-visible ordinary assignment. `zero` must be a valid value of `T`
+/// (normally the all-zero bit pattern), and `T` must not contain padding
+/// bytes that could retain secret data.
+pub fn zeroize_volatile_copy<T: Copy>(values: &mut [T], zero: T) {
+    for value in values.iter_mut() {
+        // SAFETY: `value` is a valid, aligned, exclusive reference to one `T`
+        // for the duration of the write, and `zero` is a valid `T`.
+        unsafe { core::ptr::write_volatile(value, zero) };
     }
     compiler_fence(Ordering::SeqCst);
 }

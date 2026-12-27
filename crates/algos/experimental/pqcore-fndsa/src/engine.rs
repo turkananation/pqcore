@@ -487,6 +487,7 @@ pub fn wipe_fp(values: &mut [Fp]) {
 /// # Errors
 ///
 /// Propagates malformed keys or a signing failure.
+#[allow(clippy::too_many_arguments)]
 pub fn sign_with_reader_with_workspace<const N: usize>(
     f: &[i8; N],
     g: &[i8; N],
@@ -544,20 +545,20 @@ pub fn sign_padded_with_workspace<
         ws.zeroize();
         return Err(Error::invalid_length(DETAIL_SIGNATURE));
     }
-    let (f, g, big_f) = decode_secret_key::<N>(secret_key, logn).inspect_err(|e| {
+    let (f, g, big_f) = decode_secret_key::<N>(secret_key, logn).inspect_err(|_| {
         ws.zeroize();
     })?;
-    let big_g = complete_private_key::<N>(&f, &g, &big_f, logn).inspect_err(|e| {
+    let big_g = complete_private_key::<N>(&f, &g, &big_f, logn).inspect_err(|_| {
         ws.zeroize();
     })?;
-    let mut message_hash = hash_message(nonce, message).inspect_err(|e| {
+    let mut message_hash = hash_message(nonce, message).inspect_err(|_| {
         ws.zeroize();
     })?;
     let mut point = [0_u16; N];
-    hash_to_point_vartime(&mut message_hash, &mut point).inspect_err(|e| {
+    hash_to_point_vartime(&mut message_hash, &mut point).inspect_err(|_| {
         ws.zeroize();
     })?;
-    let mut reader = sampler_reader(seed).inspect_err(|e| {
+    let mut reader = sampler_reader(seed).inspect_err(|_| {
         ws.zeroize();
     })?;
     // The padded format is fixed length: retry with fresh sampler randomness

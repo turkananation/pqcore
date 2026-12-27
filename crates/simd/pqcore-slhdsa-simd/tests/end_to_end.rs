@@ -122,7 +122,9 @@ macro_rules! level {
                         )?,
                     },
                     Interface::PreHash(prehash) => match opt_rand {
-                        Some(value) => <$type>::hash_sign_with_kernel(
+                        // ACVP vectors intentionally exercise weak pre-hash/category
+                        // combinations; use the non-production entry point.
+                        Some(value) => <$type>::hash_sign_allow_weak_prehash_with_kernel(
                             kernel,
                             &secret,
                             message,
@@ -131,7 +133,7 @@ macro_rules! level {
                             &randomizer::<$n>(Some(value), secret.as_secret_slice())?,
                             &mut signature,
                         )?,
-                        None => <$type>::hash_sign_deterministic_with_kernel(
+                        None => <$type>::hash_sign_deterministic_allow_weak_prehash_with_kernel(
                             kernel,
                             &secret,
                             message,
@@ -168,14 +170,16 @@ macro_rules! level {
                         context,
                         &signature,
                     ),
-                    Interface::PreHash(prehash) => <$type>::hash_verify_with_kernel(
-                        kernel,
-                        &public_key,
-                        message,
-                        context,
-                        prehash,
-                        &signature,
-                    ),
+                    Interface::PreHash(prehash) => {
+                        <$type>::hash_verify_allow_weak_prehash_with_kernel(
+                            kernel,
+                            &public_key,
+                            message,
+                            context,
+                            prehash,
+                            &signature,
+                        )
+                    }
                 }
             }
         }

@@ -80,6 +80,12 @@ impl MulScratch {
     }
 }
 
+impl Default for MulScratch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Drop for MulScratch {
     fn drop(&mut self) {
         self.zeroize();

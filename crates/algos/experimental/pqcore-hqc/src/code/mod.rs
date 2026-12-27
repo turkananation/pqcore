@@ -49,6 +49,7 @@ impl CodeWork {
 }
 
 /// Encodes a message with the concatenated code.
+#[cfg(test)]
 pub(crate) fn encode(shape: Shape, codeword: &mut [u8], message: &[u8]) -> Result<()> {
     let mut work = CodeWork::new();
     let r = encode_with_work(shape, codeword, message, &mut work);
@@ -74,6 +75,7 @@ pub(crate) fn encode_with_work(
 }
 
 /// Decodes a codeword with the concatenated code (best effort).
+#[cfg(test)]
 pub(crate) fn decode<K: HqcKernel>(
     kernel: &K,
     shape: Shape,

@@ -457,42 +457,6 @@ hqc_parameter_set!(
     Hqc256Ciphertext
 );
 
-#[cfg(test)]
-mod tests {
-    use super::{Hqc128, Hqc192, Hqc256, HqcParams};
-    use pqcore_types::ParameterSet;
-
-    #[test]
-    fn metadata_matches_the_specification() {
-        assert_eq!(Hqc128::N, 17_669);
-        assert_eq!(Hqc128::NAME, "HQC-128");
-        assert_eq!(Hqc128::PUBLIC_KEY_BYTES, 2241);
-        assert_eq!(Hqc192::N, 35_851);
-        assert_eq!(Hqc192::PUBLIC_KEY_BYTES, 4514);
-        assert_eq!(Hqc256::N, 57_637);
-        assert_eq!(Hqc256::PUBLIC_KEY_BYTES, 7237);
-    }
-
-    #[test]
-    fn derived_shape_matches_the_size_table() {
-        let shape = crate::params::SHAPE_128;
-        assert_eq!(shape.n.div_ceil(64), 277);
-        assert_eq!(shape.n1n2_bytes, 2208);
-        assert_eq!(shape.ct_bytes, 4433);
-        assert_eq!(shape.n.wrapping_sub(shape.n1n2_bytes.wrapping_mul(8)), 5);
-        let shape = crate::params::SHAPE_192;
-        assert_eq!(shape.n.div_ceil(64), 561);
-        assert_eq!(shape.n1n2_bytes, 4480);
-        assert_eq!(shape.ct_bytes, 8978);
-        assert_eq!(shape.n.wrapping_sub(shape.n1n2_bytes.wrapping_mul(8)), 11);
-        let shape = crate::params::SHAPE_256;
-        assert_eq!(shape.n.div_ceil(64), 901);
-        assert_eq!(shape.n1n2_bytes, 7200);
-        assert_eq!(shape.ct_bytes, 14421);
-        assert_eq!(shape.n.wrapping_sub(shape.n1n2_bytes.wrapping_mul(8)), 37);
-    }
-}
-
 impl Hqc128 {
     /// Deterministically generates a key pair using a caller-owned workspace.
     ///
@@ -539,11 +503,15 @@ impl Hqc128 {
         let result = kem::encaps_derand_with_workspace(
             &PortableHqcKernel::new(),
             SHAPE_128,
-            ek.as_ref(),
-            message,
-            salt,
-            &mut ct,
-            &mut shared,
+            kem::EncapsRequest {
+                ek: ek.as_ref(),
+                message,
+                salt,
+            },
+            kem::EncapsOutput {
+                ct: &mut ct,
+                ss: &mut shared,
+            },
             ws,
         );
         let secret = SecretBytes::from_array(shared);
@@ -623,11 +591,15 @@ impl Hqc192 {
         let result = kem::encaps_derand_with_workspace(
             &PortableHqcKernel::new(),
             SHAPE_192,
-            ek.as_ref(),
-            message,
-            salt,
-            &mut ct,
-            &mut shared,
+            kem::EncapsRequest {
+                ek: ek.as_ref(),
+                message,
+                salt,
+            },
+            kem::EncapsOutput {
+                ct: &mut ct,
+                ss: &mut shared,
+            },
             ws,
         );
         let secret = SecretBytes::from_array(shared);
@@ -703,11 +675,15 @@ impl Hqc256 {
         let result = kem::encaps_derand_with_workspace(
             &PortableHqcKernel::new(),
             SHAPE_256,
-            ek.as_ref(),
-            message,
-            salt,
-            &mut ct,
-            &mut shared,
+            kem::EncapsRequest {
+                ek: ek.as_ref(),
+                message,
+                salt,
+            },
+            kem::EncapsOutput {
+                ct: &mut ct,
+                ss: &mut shared,
+            },
             ws,
         );
         let secret = SecretBytes::from_array(shared);
@@ -742,5 +718,41 @@ impl Hqc256 {
         let secret = SecretBytes::from_array(shared);
         zeroize_volatile(&mut shared);
         result.map(|()| secret)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Hqc128, Hqc192, Hqc256, HqcParams};
+    use pqcore_types::ParameterSet;
+
+    #[test]
+    fn metadata_matches_the_specification() {
+        assert_eq!(Hqc128::N, 17_669);
+        assert_eq!(Hqc128::NAME, "HQC-128");
+        assert_eq!(Hqc128::PUBLIC_KEY_BYTES, 2241);
+        assert_eq!(Hqc192::N, 35_851);
+        assert_eq!(Hqc192::PUBLIC_KEY_BYTES, 4514);
+        assert_eq!(Hqc256::N, 57_637);
+        assert_eq!(Hqc256::PUBLIC_KEY_BYTES, 7237);
+    }
+
+    #[test]
+    fn derived_shape_matches_the_size_table() {
+        let shape = crate::params::SHAPE_128;
+        assert_eq!(shape.n.div_ceil(64), 277);
+        assert_eq!(shape.n1n2_bytes, 2208);
+        assert_eq!(shape.ct_bytes, 4433);
+        assert_eq!(shape.n.wrapping_sub(shape.n1n2_bytes.wrapping_mul(8)), 5);
+        let shape = crate::params::SHAPE_192;
+        assert_eq!(shape.n.div_ceil(64), 561);
+        assert_eq!(shape.n1n2_bytes, 4480);
+        assert_eq!(shape.ct_bytes, 8978);
+        assert_eq!(shape.n.wrapping_sub(shape.n1n2_bytes.wrapping_mul(8)), 11);
+        let shape = crate::params::SHAPE_256;
+        assert_eq!(shape.n.div_ceil(64), 901);
+        assert_eq!(shape.n1n2_bytes, 7200);
+        assert_eq!(shape.ct_bytes, 14421);
+        assert_eq!(shape.n.wrapping_sub(shape.n1n2_bytes.wrapping_mul(8)), 37);
     }
 }

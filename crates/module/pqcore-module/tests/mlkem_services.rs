@@ -64,21 +64,21 @@ fn self_test_reports_all_casts() -> Result<()> {
 
 // REQ: PQC-ALG-001
 #[test]
-fn mlkem512_services_roundtrip_with_nonapproved_indicator() -> Result<()> {
+fn mlkem512_services_roundtrip_with_approved_indicator() -> Result<()> {
     let mut module = initialized()?;
     let mut operational = module.operational()?;
     let (ek, dk, keygen) = operational.mlkem512_keygen()?;
-    assert_eq!(keygen.indicator(), ServiceIndicator::NonApproved);
+    assert_eq!(keygen.indicator(), ServiceIndicator::Approved);
     assert_eq!(keygen.written(), 2432);
     let (ek_again, _dk_again, _) = operational.mlkem512_keygen()?;
     assert_ne!(ek.as_bytes(), ek_again.as_bytes());
 
     let (ct, shared, encaps) = operational.mlkem512_encaps(&ek)?;
-    assert_eq!(encaps.indicator(), ServiceIndicator::NonApproved);
+    assert_eq!(encaps.indicator(), ServiceIndicator::Approved);
     assert_eq!(encaps.written(), 800);
     assert_eq!(ct.as_bytes().len(), 768);
     let (recovered, decaps) = operational.mlkem512_decaps(&dk, &ct)?;
-    assert_eq!(decaps.indicator(), ServiceIndicator::NonApproved);
+    assert_eq!(decaps.indicator(), ServiceIndicator::Approved);
     assert_eq!(decaps.written(), 32);
     assert_eq!(recovered.as_secret_slice(), shared.as_secret_slice());
     Ok(())
@@ -218,11 +218,11 @@ fn keygen_pairwise_consistency_holds_for_generated_keys() -> Result<()> {
 
 // REQ: PQC-ALG-002
 #[test]
-fn mldsa_services_roundtrip_with_nonapproved_indicator() -> Result<()> {
+fn mldsa_services_roundtrip_with_approved_indicator() -> Result<()> {
     let mut module = initialized()?;
     let mut operational = module.operational()?;
     let (public_key, secret_key, keygen) = operational.mldsa44_keygen()?;
-    assert_eq!(keygen.indicator(), ServiceIndicator::NonApproved);
+    assert_eq!(keygen.indicator(), ServiceIndicator::Approved);
     assert_eq!(keygen.written(), 3872);
     let (signature, sign) = operational.mldsa44_sign(&secret_key, b"message", b"ctx")?;
     assert_eq!(sign.written(), 2420);

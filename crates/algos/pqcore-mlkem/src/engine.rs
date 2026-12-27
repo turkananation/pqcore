@@ -68,7 +68,7 @@ pub(crate) const SHAPE_1024: Shape = Shape {
     ciphertext_bytes: 1568,
 };
 
-struct KeygenWork {
+pub struct KeygenWork {
     s_hat: [Poly; MAX_K],
     t_hat: [Poly; MAX_K],
     scratch: Poly,
@@ -77,7 +77,7 @@ struct KeygenWork {
 }
 
 impl KeygenWork {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             s_hat: [[0; N]; MAX_K],
             t_hat: [[0; N]; MAX_K],
@@ -87,12 +87,18 @@ impl KeygenWork {
         }
     }
 
-    fn zeroize(&mut self) {
+    pub fn zeroize(&mut self) {
         zeroize_polys(&mut self.s_hat);
         zeroize_polys(&mut self.t_hat);
         zeroize_volatile_u16(&mut self.scratch);
         zeroize_volatile(&mut self.rho);
         zeroize_volatile(&mut self.sigma);
+    }
+}
+
+impl Default for KeygenWork {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -121,7 +127,7 @@ impl PolyPair {
     }
 }
 
-struct EncryptWork {
+pub struct EncryptWork {
     t_hat: [Poly; MAX_K],
     r_hat: [Poly; MAX_K],
     pair: PolyPair,
@@ -129,7 +135,7 @@ struct EncryptWork {
 }
 
 impl EncryptWork {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             t_hat: [[0; N]; MAX_K],
             r_hat: [[0; N]; MAX_K],
@@ -138,11 +144,17 @@ impl EncryptWork {
         }
     }
 
-    fn zeroize(&mut self) {
+    pub fn zeroize(&mut self) {
         zeroize_polys(&mut self.t_hat);
         zeroize_polys(&mut self.r_hat);
         self.pair.zeroize();
         zeroize_volatile(&mut self.rho);
+    }
+}
+
+impl Default for EncryptWork {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -152,14 +164,14 @@ impl Drop for EncryptWork {
     }
 }
 
-struct DecryptScratch {
+pub(crate) struct DecryptScratch {
     v: Poly,
     accumulator: Poly,
     scratch: Poly,
 }
 
 impl DecryptScratch {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             v: [0; N],
             accumulator: [0; N],
@@ -174,9 +186,10 @@ impl DecryptScratch {
     }
 }
 
-struct DecapsWork {
+pub struct DecapsWork {
     s_hat: [Poly; MAX_K],
     decrypt: DecryptScratch,
+    encrypt: EncryptWork,
     message: [u8; 32],
     kr: [u8; 64],
     k_bar: [u8; 32],
@@ -184,10 +197,11 @@ struct DecapsWork {
 }
 
 impl DecapsWork {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             s_hat: [[0; N]; MAX_K],
             decrypt: DecryptScratch::new(),
+            encrypt: EncryptWork::new(),
             message: [0; 32],
             kr: [0; 64],
             k_bar: [0; 32],
@@ -195,13 +209,20 @@ impl DecapsWork {
         }
     }
 
-    fn zeroize(&mut self) {
+    pub fn zeroize(&mut self) {
         zeroize_polys(&mut self.s_hat);
         self.decrypt.zeroize();
+        self.encrypt.zeroize();
         zeroize_volatile(&mut self.message);
         zeroize_volatile(&mut self.kr);
         zeroize_volatile(&mut self.k_bar);
         zeroize_volatile(&mut self.c_prime);
+    }
+}
+
+impl Default for DecapsWork {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -591,6 +612,27 @@ fn pack_secret_key(
     result
 }
 
+pub(crate) fn keygen_with_workspace<K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    d: &[u8; 32],
+    z: &[u8; 32],
+    public_key: &mut [u8],
+    secret_key: &mut [u8],
+    work: &mut KeygenWork,
+) -> Result<()> {
+    work.zeroize();
+    let result = (|| {
+        require_len(public_key.len(), shape.public_key_bytes)?;
+        require_len(secret_key.len(), shape.secret_key_bytes)?;
+        let k_byte = small_index(shape.k)?;
+        derive_rho_sigma(work, d, k_byte)?;
+        keygen_body(kernel, shape, z, work, public_key, secret_key)
+    })();
+    work.zeroize();
+    result
+}
+
 pub(crate) fn keygen_with<K: MlKemKernel>(
     kernel: &K,
     shape: Shape,
@@ -599,14 +641,8 @@ pub(crate) fn keygen_with<K: MlKemKernel>(
     public_key: &mut [u8],
     secret_key: &mut [u8],
 ) -> Result<()> {
-    require_len(public_key.len(), shape.public_key_bytes)?;
-    require_len(secret_key.len(), shape.secret_key_bytes)?;
     let mut work = KeygenWork::new();
-    let k_byte = small_index(shape.k)?;
-    let mut result = derive_rho_sigma(&mut work, d, k_byte);
-    if result.is_ok() {
-        result = keygen_body(kernel, shape, z, &mut work, public_key, secret_key);
-    }
+    let result = keygen_with_workspace(kernel, shape, d, z, public_key, secret_key, &mut work);
     work.zeroize();
     result
 }
@@ -617,14 +653,16 @@ fn copy_key(out: &mut [u8; 32], key: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn encaps_with<K: MlKemKernel>(
+pub(crate) fn encaps_with_workspace<K: MlKemKernel>(
     kernel: &K,
     shape: Shape,
     public_key: &[u8],
     message: &[u8; 32],
     ciphertext: &mut [u8],
     shared_secret: &mut [u8; 32],
+    work: &mut EncryptWork,
 ) -> Result<()> {
+    work.zeroize();
     validate_public_bytes(shape, public_key)?;
     require_len(ciphertext.len(), shape.ciphertext_bytes)?;
     let mut h_pk = [0_u8; 32];
@@ -638,7 +676,7 @@ pub(crate) fn encaps_with<K: MlKemKernel>(
     if result.is_ok() {
         result = match (kr.get(..32), kr.get(32..64)) {
             (Some(key), Some(coins)) => {
-                encrypt_body(kernel, shape, public_key, message, coins, ciphertext)
+                encrypt_work(kernel, shape, public_key, message, coins, ciphertext, work)
                     .and_then(|()| copy_key(shared_secret, key))
             }
             _ => Err(Error::internal(DETAIL_INTERNAL)),
@@ -646,6 +684,29 @@ pub(crate) fn encaps_with<K: MlKemKernel>(
     }
     zeroize_volatile(&mut h_pk);
     zeroize_volatile(&mut kr);
+    work.zeroize();
+    result
+}
+
+pub(crate) fn encaps_with<K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    public_key: &[u8],
+    message: &[u8; 32],
+    ciphertext: &mut [u8],
+    shared_secret: &mut [u8; 32],
+) -> Result<()> {
+    let mut work = EncryptWork::new();
+    let result = encaps_with_workspace(
+        kernel,
+        shape,
+        public_key,
+        message,
+        ciphertext,
+        shared_secret,
+        &mut work,
+    );
+    work.zeroize();
     result
 }
 
@@ -744,25 +805,6 @@ fn compute_v<K: MlKemKernel>(
     zeroize_volatile_u16(&mut pair.accumulator);
     zeroize_volatile_u16(&mut pair.scratch);
     Ok(())
-}
-
-fn encrypt_body<K: MlKemKernel>(
-    kernel: &K,
-    shape: Shape,
-    public_key: &[u8],
-    message: &[u8; 32],
-    coins: &[u8],
-    ciphertext: &mut [u8],
-) -> Result<()> {
-    require_len(coins.len(), 32)?;
-    require_len(public_key.len(), shape.public_key_bytes)?;
-    require_len(ciphertext.len(), shape.ciphertext_bytes)?;
-    let mut work = EncryptWork::new();
-    let result = encrypt_work(
-        kernel, shape, public_key, message, coins, ciphertext, &mut work,
-    );
-    work.zeroize();
-    result
 }
 
 fn encrypt_work<K: MlKemKernel>(
@@ -929,17 +971,36 @@ fn decaps_inner<K: MlKemKernel>(
         .c_prime
         .get_mut(..ciphertext.len())
         .ok_or(Error::invalid_length(DETAIL_LENGTH))?;
-    encrypt_body(
+    encrypt_work(
         kernel,
         shape,
         parts.pk_bytes,
         &work.message,
         coins,
         c_prime_slot,
+        &mut work.encrypt,
     )?;
     shake256_into(&[parts.z_bytes, ciphertext], &mut work.k_bar)?;
     let mask = equal_mask(ciphertext, c_prime_slot)?;
     select_shared(mask, key_prime, &work.k_bar, shared_secret)
+}
+
+pub(crate) fn decaps_with_workspace<K: MlKemKernel>(
+    kernel: &K,
+    shape: Shape,
+    secret_key: &[u8],
+    ciphertext: &[u8],
+    shared_secret: &mut [u8; 32],
+    work: &mut DecapsWork,
+) -> Result<()> {
+    work.zeroize();
+    let result = (|| {
+        validate_decapsulation_key(shape, secret_key)?;
+        validate_ciphertext(shape, ciphertext)?;
+        decaps_inner(kernel, shape, secret_key, ciphertext, work, shared_secret)
+    })();
+    work.zeroize();
+    result
 }
 
 pub(crate) fn decaps_with<K: MlKemKernel>(
@@ -949,16 +1010,14 @@ pub(crate) fn decaps_with<K: MlKemKernel>(
     ciphertext: &[u8],
     shared_secret: &mut [u8; 32],
 ) -> Result<()> {
-    validate_decapsulation_key(shape, secret_key)?;
-    validate_ciphertext(shape, ciphertext)?;
     let mut work = DecapsWork::new();
-    let result = decaps_inner(
+    let result = decaps_with_workspace(
         kernel,
         shape,
         secret_key,
         ciphertext,
-        &mut work,
         shared_secret,
+        &mut work,
     );
     work.zeroize();
     result

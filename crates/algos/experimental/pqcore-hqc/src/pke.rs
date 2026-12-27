@@ -137,6 +137,37 @@ fn seed_array(bytes: &[u8]) -> Result<&[u8; SEED_BYTES]> {
         .ok_or_else(length_error)
 }
 
+/// Computes the public vector `s = h * y + x` in the keygen workspace.
+fn compute_public_vector<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    ws: &mut PkeKeygenWorkspace,
+    mul: &mut MulScratch,
+) -> Result<()> {
+    let vec_bytes = shape.n.div_ceil(8);
+    let product =
+        ws.s.as_mut_secret_slice()
+            .get_mut(..vec_bytes)
+            .ok_or_else(length_error)?;
+    kernel.mul_with_work(
+        shape.n,
+        product,
+        ws.h.as_secret_slice()
+            .get(..vec_bytes)
+            .ok_or_else(length_error)?,
+        ws.y.as_secret_slice()
+            .get(..vec_bytes)
+            .ok_or_else(length_error)?,
+        mul,
+    )?;
+    poly::xor_assign(
+        product,
+        ws.x.as_secret_slice()
+            .get(..vec_bytes)
+            .ok_or_else(length_error)?,
+    )
+}
+
 /// Generates the HQC-PKE key pair from `seed_pke` using a caller-owned workspace.
 ///
 /// `ek` receives `seed_ek || s` and `dk` receives `seed_dk`.
@@ -179,30 +210,7 @@ pub(crate) fn keygen_with_workspace<K: HqcKernel>(
         )?;
         let mut ek_reader = xof_reader(&[seed_ek])?;
         poly::sample_vect(&mut ek_reader, shape, ws.h.as_mut_secret_slice())?;
-        {
-            let vec_bytes = shape.n.div_ceil(8);
-            let product =
-                ws.s.as_mut_secret_slice()
-                    .get_mut(..vec_bytes)
-                    .ok_or_else(length_error)?;
-            kernel.mul_with_work(
-                shape.n,
-                product,
-                ws.h.as_secret_slice()
-                    .get(..vec_bytes)
-                    .ok_or_else(length_error)?,
-                ws.y.as_secret_slice()
-                    .get(..vec_bytes)
-                    .ok_or_else(length_error)?,
-                mul,
-            )?;
-            poly::xor_assign(
-                product,
-                ws.x.as_secret_slice()
-                    .get(..vec_bytes)
-                    .ok_or_else(length_error)?,
-            )?;
-        }
+        compute_public_vector(kernel, shape, ws, mul)?;
         copy_key(ek, seed_ek, ws.s.as_secret_slice(), shape)?;
         for (slot, value) in dk.iter_mut().zip(seed_dk.iter()) {
             *slot = *value;
@@ -212,25 +220,6 @@ pub(crate) fn keygen_with_workspace<K: HqcKernel>(
     ws.zeroize();
     mul.zeroize();
     result
-}
-
-/// Generates the HQC-PKE key pair from `seed_pke`.
-///
-/// `ek` receives `seed_ek || s` and `dk` receives `seed_dk`.
-#[allow(dead_code)]
-pub(crate) fn keygen<K: HqcKernel>(
-    kernel: &K,
-    shape: Shape,
-    seed: &[u8; SEED_BYTES],
-    ek: &mut [u8],
-    dk: &mut [u8; SEED_BYTES],
-) -> Result<()> {
-    let mut ws = PkeKeygenWorkspace::new();
-    let mut mul = MulScratch::new();
-    let r = keygen_with_workspace(kernel, shape, seed, ek, dk, &mut ws, &mut mul);
-    ws.zeroize();
-    mul.zeroize();
-    r
 }
 
 /// Splits the 64-byte `I` output into the decryption and encryption seeds.
@@ -270,27 +259,25 @@ fn parse_encapsulation_key(shape: Shape, ek: &[u8], h: &mut [u8], s: &mut [u8]) 
     poly::mask_last_byte(shape, target)
 }
 
-/// Encrypts `message` under `ek` with randomness `theta` using a caller-owned workspace.
-pub(crate) fn encrypt_with_workspace<K: HqcKernel>(
-    kernel: &K,
-    shape: Shape,
-    ek: &[u8],
-    message: &[u8],
-    theta: &[u8; SEED_BYTES],
-    u: &mut [u8],
-    v: &mut [u8],
-    ws: &mut PkeEncryptWorkspace,
-    mul: &mut MulScratch,
-    code_work: &mut code::CodeWork,
-) -> Result<()> {
-    ws.zeroize();
-    mul.zeroize();
-    code_work.zeroize();
-    let result = (|| {
-        let vec_bytes = shape.n.div_ceil(8);
-        if u.len() != vec_bytes || v.len() != shape.n1n2_bytes || message.len() != shape.k_bytes {
-            return Err(length_error());
-        }
+/// Borrowed workspace and parameters for HQC-PKE encryption.
+pub(crate) struct EncryptContext<'a, K: HqcKernel> {
+    pub(crate) kernel: &'a K,
+    pub(crate) shape: Shape,
+    pub(crate) ws: &'a mut PkeEncryptWorkspace,
+    pub(crate) mul: &'a mut MulScratch,
+    pub(crate) code: &'a mut code::CodeWork,
+}
+
+impl<K: HqcKernel> EncryptContext<'_, K> {
+    fn zeroize(&mut self) {
+        self.ws.zeroize();
+        self.mul.zeroize();
+        self.code.zeroize();
+    }
+
+    fn prepare(&mut self, ek: &[u8], theta: &[u8; SEED_BYTES]) -> Result<()> {
+        let shape = self.shape;
+        let ws = &mut *self.ws;
         parse_encapsulation_key(
             shape,
             ek,
@@ -315,7 +302,15 @@ pub(crate) fn encrypt_with_workspace<K: HqcKernel>(
             shape,
             shape.omega_r,
             ws.r1.as_mut_secret_slice(),
-        )?;
+        )
+    }
+
+    fn compute_u(&mut self, u: &mut [u8]) -> Result<()> {
+        let kernel = self.kernel;
+        let shape = self.shape;
+        let ws = &mut *self.ws;
+        let mul = &mut *self.mul;
+        let vec_bytes = shape.n.div_ceil(8);
         kernel.mul_with_work(
             shape.n,
             u,
@@ -334,7 +329,16 @@ pub(crate) fn encrypt_with_workspace<K: HqcKernel>(
                 .as_secret_slice()
                 .get(..vec_bytes)
                 .ok_or_else(length_error)?,
-        )?;
+        )
+    }
+
+    fn compute_v(&mut self, message: &[u8], v: &mut [u8]) -> Result<()> {
+        let kernel = self.kernel;
+        let shape = self.shape;
+        let ws = &mut *self.ws;
+        let mul = &mut *self.mul;
+        let code_work = &mut *self.code;
+        let vec_bytes = shape.n.div_ceil(8);
         code::encode_with_work(shape, v, message, code_work)?;
         let tmp_slice = ws
             .tmp
@@ -364,15 +368,50 @@ pub(crate) fn encrypt_with_workspace<K: HqcKernel>(
             v,
             tmp_slice.get(..shape.n1n2_bytes).ok_or_else(length_error)?,
         )
+    }
+}
+
+/// Encrypts `message` under `ek` with randomness `theta` using a caller-owned workspace.
+pub(crate) fn encrypt_with_workspace<K: HqcKernel>(
+    ctx: &mut EncryptContext<'_, K>,
+    ek: &[u8],
+    message: &[u8],
+    theta: &[u8; SEED_BYTES],
+    u: &mut [u8],
+    v: &mut [u8],
+) -> Result<()> {
+    ctx.zeroize();
+    let result = (|| {
+        let shape = ctx.shape;
+        let vec_bytes = shape.n.div_ceil(8);
+        if u.len() != vec_bytes || v.len() != shape.n1n2_bytes || message.len() != shape.k_bytes {
+            return Err(length_error());
+        }
+        ctx.prepare(ek, theta)?;
+        ctx.compute_u(u)?;
+        ctx.compute_v(message, v)
     })();
-    ws.zeroize();
-    mul.zeroize();
-    code_work.zeroize();
+    ctx.zeroize();
     result
 }
 
-/// Encrypts `message` under `ek` with randomness `theta`.
-#[allow(dead_code)]
+#[cfg(test)]
+pub(crate) fn keygen<K: HqcKernel>(
+    kernel: &K,
+    shape: Shape,
+    seed: &[u8; SEED_BYTES],
+    ek: &mut [u8],
+    dk: &mut [u8; SEED_BYTES],
+) -> Result<()> {
+    let mut ws = PkeKeygenWorkspace::new();
+    let mut mul = MulScratch::new();
+    let r = keygen_with_workspace(kernel, shape, seed, ek, dk, &mut ws, &mut mul);
+    ws.zeroize();
+    mul.zeroize();
+    r
+}
+
+#[cfg(test)]
 pub(crate) fn encrypt<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
@@ -385,40 +424,49 @@ pub(crate) fn encrypt<K: HqcKernel>(
     let mut ws = PkeEncryptWorkspace::new();
     let mut mul = MulScratch::new();
     let mut code_work = code::CodeWork::new();
-    let r = encrypt_with_workspace(
+    let mut ctx = EncryptContext {
         kernel,
         shape,
-        ek,
-        message,
-        theta,
-        u,
-        v,
-        &mut ws,
-        &mut mul,
-        &mut code_work,
-    );
-    ws.zeroize();
-    mul.zeroize();
-    code_work.zeroize();
+        ws: &mut ws,
+        mul: &mut mul,
+        code: &mut code_work,
+    };
+    let r = encrypt_with_workspace(&mut ctx, ek, message, theta, u, v);
+    ctx.zeroize();
     r
+}
+/// Borrowed workspace and parameters for HQC-PKE decryption.
+pub(crate) struct DecryptContext<'a, K: HqcKernel> {
+    pub(crate) kernel: &'a K,
+    pub(crate) shape: Shape,
+    pub(crate) ws: &'a mut PkeDecryptWorkspace,
+    pub(crate) mul: &'a mut MulScratch,
+    pub(crate) code: &'a mut code::CodeWork,
+}
+
+impl<K: HqcKernel> DecryptContext<'_, K> {
+    fn zeroize(&mut self) {
+        self.ws.zeroize();
+        self.mul.zeroize();
+        self.code.zeroize();
+    }
 }
 
 /// Decrypts the ciphertext `(u, v)` into `message` using a caller-owned workspace.
 pub(crate) fn decrypt_with_workspace<K: HqcKernel>(
-    kernel: &K,
-    shape: Shape,
+    ctx: &mut DecryptContext<'_, K>,
     dk: &[u8; SEED_BYTES],
     u: &[u8],
     v: &[u8],
     message: &mut [u8],
-    ws: &mut PkeDecryptWorkspace,
-    mul: &mut MulScratch,
-    code_work: &mut code::CodeWork,
 ) -> Result<()> {
-    ws.zeroize();
-    mul.zeroize();
-    code_work.zeroize();
+    ctx.zeroize();
     let result = (|| {
+        let kernel = ctx.kernel;
+        let shape = ctx.shape;
+        let ws = &mut *ctx.ws;
+        let mul = &mut *ctx.mul;
+        let code_work = &mut *ctx.code;
         let vec_bytes = shape.n.div_ceil(8);
         if u.len() != vec_bytes || v.len() != shape.n1n2_bytes || message.len() != shape.k_bytes {
             return Err(length_error());
@@ -461,14 +509,12 @@ pub(crate) fn decrypt_with_workspace<K: HqcKernel>(
             code_work,
         )
     })();
-    ws.zeroize();
-    mul.zeroize();
-    code_work.zeroize();
+    ctx.zeroize();
     result
 }
 
 /// Decrypts the ciphertext `(u, v)` into `message`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn decrypt<K: HqcKernel>(
     kernel: &K,
     shape: Shape,
@@ -480,20 +526,15 @@ pub(crate) fn decrypt<K: HqcKernel>(
     let mut ws = PkeDecryptWorkspace::new();
     let mut mul = MulScratch::new();
     let mut code_work = code::CodeWork::new();
-    let r = decrypt_with_workspace(
+    let mut ctx = DecryptContext {
         kernel,
         shape,
-        dk,
-        u,
-        v,
-        message,
-        &mut ws,
-        &mut mul,
-        &mut code_work,
-    );
-    ws.zeroize();
-    mul.zeroize();
-    code_work.zeroize();
+        ws: &mut ws,
+        mul: &mut mul,
+        code: &mut code_work,
+    };
+    let r = decrypt_with_workspace(&mut ctx, dk, u, v, message);
+    ctx.zeroize();
     r
 }
 

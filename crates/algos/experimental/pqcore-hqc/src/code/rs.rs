@@ -44,6 +44,7 @@ impl Drop for Parity {
 }
 
 /// Systematic shortened Reed-Solomon encoding with an LFSR.
+#[cfg(test)]
 pub(crate) fn encode(shape: Shape, codeword: &mut [u8], message: &[u8]) -> Result<()> {
     let mut register = Parity::new();
     let r = encode_with_work(shape, codeword, message, &mut register);
@@ -352,6 +353,7 @@ fn correct_errors(
 ///
 /// Decoding is deterministic and best effort: it never signals a failure and
 /// returns the corrected message part. Every loop has a fixed bound.
+#[cfg(test)]
 pub(crate) fn decode<K: HqcKernel>(
     kernel: &K,
     shape: Shape,

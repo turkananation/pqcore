@@ -604,9 +604,9 @@ impl Operational<'_> {
 
     /// Generates an ML-KEM-512 key pair from the boundary DRBG.
     ///
-    /// The returned service indicator is `NonApproved` while the ML-KEM-512
-    /// registry row remains `draft`. `written` counts the encoded public and
-    /// secret keys.
+    /// The returned service indicator reflects the ML-KEM-512 registry row
+    /// (`Approved` with committed evidence). `written` counts the encoded
+    /// public and secret keys.
     ///
     /// # Errors
     ///

@@ -311,7 +311,9 @@ macro_rules! level {
                         }
                     },
                     Interface::PreHash(prehash) => match opt_rand {
-                        Some(value) => <$type>::hash_sign(
+                        // ACVP vectors intentionally exercise weak pre-hash/category
+                        // combinations; use the non-production entry point.
+                        Some(value) => <$type>::hash_sign_allow_weak_prehash(
                             &secret,
                             message,
                             context,
@@ -319,7 +321,7 @@ macro_rules! level {
                             &fixed(value)?,
                             &mut signature,
                         )?,
-                        None => <$type>::hash_sign_deterministic(
+                        None => <$type>::hash_sign_deterministic_allow_weak_prehash(
                             &secret,
                             message,
                             context,
@@ -345,9 +347,13 @@ macro_rules! level {
                         <$type>::verify_internal(&public_key, message, &signature)
                     }
                     Interface::Pure => <$type>::verify(&public_key, message, context, &signature),
-                    Interface::PreHash(prehash) => {
-                        <$type>::hash_verify(&public_key, message, context, prehash, &signature)
-                    }
+                    Interface::PreHash(prehash) => <$type>::hash_verify_allow_weak_prehash(
+                        &public_key,
+                        message,
+                        context,
+                        prehash,
+                        &signature,
+                    ),
                 }
             }
         }
