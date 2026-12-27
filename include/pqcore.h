@@ -461,7 +461,7 @@ struct pqcore_error_t pqcore_module_shake256(pqcore_module_t handle,
                                              struct pqcore_service_output_t *service_out);
 
 /**
- * Applies Keccak-f[1600] to one or more 25-word states in place.
+ * Applies Keccak-f\[1600\] to one or more 25-word states in place.
  *
  * `state_count` must be 1, 2, or 4. Each state is 25 little-endian `u64`
  * lanes (200 bytes).

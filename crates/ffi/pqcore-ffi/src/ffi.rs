@@ -557,7 +557,7 @@ pub unsafe extern "C" fn pqcore_module_shake256(
     }
 }
 
-/// Applies Keccak-f[1600] to one or more 25-word states in place.
+/// Applies Keccak-f\[1600\] to one or more 25-word states in place.
 ///
 /// `state_count` must be 1, 2, or 4. Each state is 25 little-endian `u64`
 /// lanes (200 bytes).
