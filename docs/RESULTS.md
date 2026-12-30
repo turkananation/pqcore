@@ -3,6 +3,19 @@
 Evidence produced in this environment. Nothing here is a validation or
 certification result.
 
+## 2026-12-30 update
+
+The 2026-12-27 workspace refactor (`9c69537`) moved FN-DSA keygen to a
+caller-owned `KeygenWorkspace` (NTRU solver scratch out of stack, identical
+algorithm, zeroized on drop) and ML-KEM keygen/encaps/decaps to caller-owned
+`MlKem*Workspace` types; pqfirmware leases them from static BSS (`SCRATCH`
+union, fail-closed RAII leases, zeroized on acquire/drop). Current qemu
+measurements (`pqfirmware/scripts/ci/stack_budget.json`, re-verified
+2026-12-30): RV32 123 ops max 39,844 B (HQC-256 encaps), RV64 119 ops max
+40,312 B; FN-DSA-512/1024 keygen 20,356/28,148 B RV32 and 20,928/28,720 B RV64;
+ML-KEM-1024 keygen 14,836/15,080 B. All measured RV32/RV64/ARM/AArch64
+operations fit 64 KiB with no heap.
+
 ## Environment
 
 | Item | Value |
@@ -32,7 +45,7 @@ certification result.
 | Big-endian compile | `cargo build -p pqcore-hash -p pqcore-math --target s390x-unknown-linux-gnu --release` | pass (compile only) |
 | Size budgets | `scripts/check-size.sh` | pass: riscv32imac `.text` hash 37,017/38,912 B, math 5,838/8,192 B, drbg 1,904/4,096 B, mlkem 15,551/20,480 B, entropy 1,029/4,096 B, mlkem-simd 2,304/8,192 B, module 60,898/65,536 B |
 | Stack measurement | `scripts/check-stack.sh` | pass: ML-KEM worst-case stack 40,960 B (<= 40 KiB) against the 64 KiB normative embedded budget |
-| Stack measurement (ML-DSA) | `scripts/check-stack-riscv32.sh` | pass: ML-DSA-87 verify RV32IMAC high-water 46,228 B (down from 116,484 B), within the 48 KiB target and the 64 KiB normative embedded budget |
+| Stack measurement (ML-DSA) | `scripts/check-stack-riscv32.sh` | pass (2026-12-23 historical): ML-DSA-87 verify RV32IMAC high-water 46,228 B (down from 116,484 B), within 64 KiB. Current pqfirmware shim matrix (2026-12-27/30): ML-DSA-87 verify 16,276 B RV32 / 16,520 B RV64; all measured RV32/RV64 ops fit 64 KiB. |
 | Kani (math) | `cargo kani -p pqcore-math` | pass: 9/9 harnesses (Barrett bounds/congruence, NTT roundtrip, ML-KEM field ops, compress/decompress identity, strict 12-bit decode range check, CBD centering at eta 2, lenient 12-bit multiply, compression bounds) |
 | Kani (hash) | `cargo kani -p pqcore-hash` | pass: 6/6 harnesses (sponge rates, padding/squeeze positions, named and unknown rate names, invalid rate rejection) |
 | Kani (ct) | `cargo kani -p pqcore-ct` | pass: 8/8 harnesses (equality/wide masks, less-than mask, selects, boolean masks, `eq_bytes`, FO selection, full-byte-range selection) |
@@ -68,7 +81,7 @@ the paint to report the high-water mark. It uses the firmware profile
 
 | Operation | Before | After |
 | --- | ---: | ---: |
-| ML-DSA-87 verify | 116,484 B | 46,228 B |
+| ML-DSA-87 verify | 116,484 B (2026-12-23 pre-reduction) | 46,228 B (2026-12-23 post-streaming); current shim matrix 16,276 B RV32 / 16,520 B RV64 (2026-12-30) |
 | Control build (no verify) | 20 B | 20 B |
 
 The 64 KiB normative budget is the target; the 48 KiB ML-DSA goal is the
