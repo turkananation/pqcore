@@ -482,7 +482,7 @@ impl Operational<'_> {
         ))
     }
 
-    /// Applies Keccak-f[1600] to one or more 25-word states in place.
+    /// Applies Keccak-f\[1600\] to one or more 25-word states in place.
     ///
     /// # Errors
     ///
