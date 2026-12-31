@@ -147,14 +147,14 @@ Two reductions landed in this branch:
 | ML-DSA-87 keygen | 115,872 | 59,776 | 56,096 |
 | ML-DSA-87 sign | 226,240 | 171,696 | 54,544 |
 | ML-DSA-87 verify | 46,244 | 46,244 | 0 |
-| SLH-DSA-128f sign | 24,228 | 24,228 | 0 (no change) |
+| SLH-DSA-128f sign | 24,228 | 24,228 | 0 (no change in this probe table) |
 | HQC-128 keygen | 98,952 | 53,620 | 45,332 |
 | HQC-128 decaps | 167,172 | 122,228 | 44,944 |
 | HQC-256 decaps | 199,476 | 199,444 | 0 (layout noise) |
-| FN-DSA-512 keygen | 299,640 | 299,640 | 0 (no change) |
-| FN-DSA-512 sign | 180,688 | 180,688 | 0 (no change) |
-| FN-DSA-1024 keygen | 301,576 | 301,576 | 0 (no change) |
-| FN-DSA-1024 sign | 290,576 | 290,576 | 0 (no change) |
+| FN-DSA-512 keygen | 299,640 | (superseded by workspace refactor) | see 2026-12-30 update above: 20,356 B RV32 / 20,928 B RV64 (shim matrix) |
+| FN-DSA-512 sign | 180,688 | (superseded) | 19,964 B RV32 / 18,536 B RV64 (shim matrix) |
+| FN-DSA-1024 keygen | 301,576 | (superseded by workspace refactor) | 28,148 B RV32 / 28,720 B RV64 (shim matrix) |
+| FN-DSA-1024 sign | 290,576 | (superseded) | 29,180 B RV32 / 26,168 B RV64 (shim matrix) |
 
 Notes:
 
@@ -166,9 +166,10 @@ Notes:
   (RV32) / 95,824 B (RV64); the per-set buffer removes the 32,768 B
   `MAX_SIGNATURE` excess for 128f. Reliable full-call-chain stack figures are
   the firmware measurements in `pqfirmware`, not this probe table.
-- FN-DSA is unchanged: the plan's decision matrix assigns it to a static
-  arena or a larger per-platform budget, not to a local refactor that can be
-  verified here.
+- FN-DSA rows above are pre-2026-12-27 probe values. The 2026-12-27 refactor
+  moved FN-DSA keygen to caller-owned `KeygenWorkspace` (and ML-KEM to
+  caller-owned `MlKem*Workspace`s); pqfirmware leases static BSS workspaces.
+  Current measured shim-matrix values are listed in the 2026-12-30 update above.
 
 ## Kani harness tally
 
